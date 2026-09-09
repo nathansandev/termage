@@ -1,0 +1,47 @@
+# Working area — plans, notes, scratch. Never shipped, never committed.
+dev/
+tmp/
+
+# Rust binding build artifacts
+bindings/rust/target/
+
+# Build output — all build systems (cmake, make, cargo, go) output here.
+# Standard layout: build/ (default), build/gcc, build/san, build/fuzz, build/rust.
+build*/
+
+# C / C++ / Rust object files and libraries
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.rlib
+*.rmeta
+
+# Compiled binaries (C / C++ / Go)
+*.exe
+*.out
+*.test
+*.test.exe
+
+# Go build artifacts
+bindings/go/bin/
+samples/go/bin/
+
+# Release packaging output (scripts/make-release.sh) — dist/termage.{c,h}
+# amalgamation itself is committed on purpose.
+dist/release/
+
+# Python — caches, bytecode, virtualenvs, tooling
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/

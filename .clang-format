@@ -1,0 +1,20 @@
+# DStyle formatting for termage. See /part/repos/vx/styles/DStyle-C.md and
+# /part/repos/vx/styles/DStyle-C-ABI.md.
+BasedOnStyle: LLVM
+IndentWidth: 4
+UseTab: Never
+TabWidth: 4
+ColumnLimit: 100
+BreakBeforeBraces: Allman
+AllowShortIfStatementsOnASingleLine: false
+AllowShortLoopsOnASingleLine: false
+AllowShortFunctionsOnASSingleLine: None
+AllowShortBlocksOnASingleLine: Never
+BreakBeforeBinaryOperators: NonAssignment
+PointerAlignment: Right
+SpacesBeforeTrailingComments: 1
+MaxEmptyLinesToKeep: 1
+IncludeBlocks: Preserve
+SortIncludes: false
+AlignAfterOpenBracket: Align
+ContinuationIndentWidth: 4

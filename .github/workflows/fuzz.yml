@@ -1,0 +1,63 @@
+# Weekly per-target fuzz soak (1 hour each when libFuzzer exists).
+# On runners without the fuzzer runtime this job degrades to compile-only,
+# matching the TERMAGE_FUZZING CMake fallback.
+name: fuzz
+
+on:
+  schedule:
+    # Mondays 06:00 UTC
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  soak:
+    name: soak-ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 400
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build
+      - name: Record corpus sizes
+        run: |
+          echo "Fuzz seed corpora:"
+          for d in resp png jpeg webp gif; do
+            dir="tests/fuzz/corpora/${d}"
+            n=$(find "$dir" -type f | wc -l)
+            bytes=$(find "$dir" -type f -print0 | xargs -0 cat 2>/dev/null | wc -c)
+            echo "  ${d}: ${n} files, ${bytes} bytes"
+          done
+      - name: Configure + build fuzz targets
+        run: |
+          cmake -B build/fuzz -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_FUZZING=ON \
+            -DTERMAGE_BUILD_TESTS=OFF \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON
+          cmake --build build/fuzz -j
+      - name: Per-target soak (1h) or compile-only note
+        run: |
+          set -euo pipefail
+          ran=0
+          for target in fuzz_resp_parser fuzz_png fuzz_jpeg fuzz_webp fuzz_gif; do
+            bin="build/fuzz/fuzz/${target}"
+            if [ -x "$bin" ]; then
+              case "$target" in
+                fuzz_resp_parser) corpus=tests/fuzz/corpora/resp ;;
+                fuzz_png)         corpus=tests/fuzz/corpora/png ;;
+                fuzz_jpeg)        corpus=tests/fuzz/corpora/jpeg ;;
+                fuzz_webp)        corpus=tests/fuzz/corpora/webp ;;
+                fuzz_gif)         corpus=tests/fuzz/corpora/gif ;;
+              esac
+              echo "Soak: ${target} for 3600s on ${corpus}"
+              "$bin" "$corpus" -max_total_time=3600 -timeout=10 -print_final_stats=1
+              ran=$((ran + 1))
+            else
+              echo "Compile-only: ${target} (libFuzzer runtime unavailable — soak skipped)"
+            fi
+          done
+          if [ "$ran" -eq 0 ]; then
+            echo "No runnable fuzz binaries; soak was compile-verified only."
+          fi

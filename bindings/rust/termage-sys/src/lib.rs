@@ -1,0 +1,244 @@
+//! Raw FFI bindings to the termage C ABI.
+//!
+//! These declarations mirror `include/termage.h` exactly. They are
+//! hand-maintained (pregenerated fallback) so consumers do not
+//! need libclang. Every public `termage_*` symbol is covered.
+
+#![allow(non_camel_case_types)]
+#![allow(non_snake_case)]
+#![allow(clippy::all)]
+
+use std::os::raw::{c_char, c_int, c_void};
+
+pub const TERMAGE_VERSION_MAJOR: u32 = 0;
+pub const TERMAGE_VERSION_MINOR: u32 = 1;
+pub const TERMAGE_VERSION_PATCH: u32 = 0;
+pub const TERMAGE_VERSION_STRING: &str = "0.1.0";
+
+pub const TERMAGE_DEFAULT_PROBE_TIMEOUT_MS: c_int = 200;
+pub const TERMAGE_MAX_IMAGE_DIMENSION: u32 = 16384;
+pub const TERMAGE_MAX_IMAGE_PIXELS: u32 = 67_108_864;
+pub const TERMAGE_DEFAULT_BG_RGBA: u32 = 0xFF00_0000;
+pub const TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW: u32 = 3072;
+
+pub type termage_status = c_int;
+
+pub const TERMAGE_STATUS_OK: termage_status = 0;
+pub const TERMAGE_STATUS_INVALID_ARGUMENT: termage_status = 1;
+pub const TERMAGE_STATUS_OUT_OF_MEMORY: termage_status = 2;
+pub const TERMAGE_STATUS_IO: termage_status = 3;
+pub const TERMAGE_STATUS_TIMEOUT: termage_status = 4;
+pub const TERMAGE_STATUS_UNSUPPORTED: termage_status = 5;
+pub const TERMAGE_STATUS_DECODE: termage_status = 6;
+pub const TERMAGE_STATUS_ENCODE: termage_status = 7;
+pub const TERMAGE_STATUS_PROTOCOL: termage_status = 8;
+
+pub type termage_protocol = c_int;
+
+pub const TERMAGE_PROTOCOL_NONE: termage_protocol = 0;
+pub const TERMAGE_PROTOCOL_HALFBLOCK: termage_protocol = 1;
+pub const TERMAGE_PROTOCOL_SIXEL: termage_protocol = 2;
+pub const TERMAGE_PROTOCOL_ITERM2: termage_protocol = 3;
+pub const TERMAGE_PROTOCOL_KITTY_GRAPHICS: termage_protocol = 4;
+
+/// Write callback. Return 0 on success, nonzero on error.
+pub type termage_write_fn = Option<
+    unsafe extern "C" fn(user_data: *mut c_void, data: *const c_void, size: usize) -> c_int,
+>;
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct termage_config {
+    pub write_fd: c_int,
+    pub write_fn: termage_write_fn,
+    pub write_user_data: *mut c_void,
+    pub probe_timeout_ms: c_int,
+    pub protocol_override: c_int,
+    pub color_depth_hint: c_int,
+    pub background_rgba: u32,
+    pub sixel_dither: c_int,
+}
+
+impl Default for termage_config {
+    fn default() -> Self {
+        Self {
+            write_fd: -1,
+            write_fn: None,
+            write_user_data: std::ptr::null_mut(),
+            probe_timeout_ms: 0,
+            protocol_override: 0,
+            color_depth_hint: 0,
+            background_rgba: 0,
+            sixel_dither: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone, Default)]
+pub struct termage_cell_metrics {
+    pub cell_width_px: u32,
+    pub cell_height_px: u32,
+    pub grid_cols: u32,
+    pub grid_rows: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct termage_placement {
+    pub cols: u32,
+    pub rows: u32,
+    pub preserve_aspect: c_int,
+    pub halign: i32,
+    pub valign: i32,
+    pub z_index: i32,
+    pub offset_x_px: u32,
+    pub offset_y_px: u32,
+}
+
+impl Default for termage_placement {
+    fn default() -> Self {
+        Self {
+            cols: 0,
+            rows: 0,
+            preserve_aspect: 1,
+            halign: 0,
+            valign: 0,
+            z_index: 0,
+            offset_x_px: 0,
+            offset_y_px: 0,
+        }
+    }
+}
+
+#[repr(C)]
+pub struct termage_context {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
+pub struct termage_image {
+    _private: [u8; 0],
+}
+
+extern "C" {
+    pub fn termage_version() -> *const c_char;
+    pub fn termage_status_string(status: termage_status) -> *const c_char;
+
+    pub fn termage_context_create(
+        context: *mut *mut termage_context,
+        config: *const termage_config,
+    ) -> termage_status;
+    pub fn termage_context_destroy(context: *mut termage_context);
+    pub fn termage_context_get_protocol(
+        context: *const termage_context,
+        protocol: *mut termage_protocol,
+    ) -> termage_status;
+    pub fn termage_context_get_cell_metrics(
+        context: *const termage_context,
+        metrics: *mut termage_cell_metrics,
+    ) -> termage_status;
+
+    pub fn termage_detect(context: *mut termage_context, tty_fd: c_int) -> termage_status;
+    pub fn termage_probe_begin(context: *mut termage_context) -> termage_status;
+    pub fn termage_probe_feed(
+        context: *mut termage_context,
+        data: *const c_void,
+        size: usize,
+    ) -> termage_status;
+    pub fn termage_probe_end(
+        context: *mut termage_context,
+        protocol: *mut termage_protocol,
+    ) -> termage_status;
+
+    pub fn termage_image_load(
+        context: *mut termage_context,
+        data: *const c_void,
+        size: usize,
+        image: *mut *mut termage_image,
+    ) -> termage_status;
+    pub fn termage_image_load_file(
+        context: *mut termage_context,
+        path: *const c_char,
+        image: *mut *mut termage_image,
+    ) -> termage_status;
+    pub fn termage_image_load_png(
+        context: *mut termage_context,
+        data: *const c_void,
+        size: usize,
+        image: *mut *mut termage_image,
+    ) -> termage_status;
+    pub fn termage_image_load_png_file(
+        context: *mut termage_context,
+        path: *const c_char,
+        image: *mut *mut termage_image,
+    ) -> termage_status;
+    pub fn termage_image_load_jpeg(
+        context: *mut termage_context,
+        data: *const c_void,
+        size: usize,
+        image: *mut *mut termage_image,
+    ) -> termage_status;
+    pub fn termage_image_load_webp(
+        context: *mut termage_context,
+        data: *const c_void,
+        size: usize,
+        image: *mut *mut termage_image,
+    ) -> termage_status;
+    pub fn termage_image_create_rgba(
+        context: *mut termage_context,
+        rgba: *const u8,
+        width: u32,
+        height: u32,
+        stride: u32,
+        image: *mut *mut termage_image,
+    ) -> termage_status;
+    pub fn termage_image_get_size(
+        image: *const termage_image,
+        width: *mut u32,
+        height: *mut u32,
+    ) -> termage_status;
+    pub fn termage_image_destroy(image: *mut termage_image);
+
+    pub fn termage_draw(
+        context: *mut termage_context,
+        image: *const termage_image,
+        placement: *const termage_placement,
+    ) -> termage_status;
+    pub fn termage_clear_screen(context: *mut termage_context) -> termage_status;
+    pub fn termage_clear_region(
+        context: *mut termage_context,
+        col: u32,
+        row: u32,
+        cols: u32,
+        rows: u32,
+    ) -> termage_status;
+    pub fn termage_flush(context: *mut termage_context) -> termage_status;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CStr;
+
+    #[test]
+    fn version_smoke() {
+        unsafe {
+            let ptr = termage_version();
+            assert!(!ptr.is_null());
+            let s = CStr::from_ptr(ptr).to_string_lossy();
+            assert!(s.contains('0'), "unexpected version string: {s}");
+            assert_eq!(s.as_ref(), TERMAGE_VERSION_STRING);
+        }
+    }
+
+    #[test]
+    fn status_string_ok() {
+        unsafe {
+            let ptr = termage_status_string(TERMAGE_STATUS_OK);
+            assert!(!ptr.is_null());
+            let s = CStr::from_ptr(ptr).to_string_lossy();
+            assert!(!s.is_empty());
+        }
+    }
+}

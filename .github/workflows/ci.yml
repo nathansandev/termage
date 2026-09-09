@@ -1,0 +1,224 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    name: build-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            sudo apt-get update
+            sudo apt-get install -y clang cmake ninja-build
+          else
+            brew install cmake ninja
+          fi
+      - name: Configure
+        run: cmake -B build -G Ninja -DCMAKE_C_COMPILER=clang -DTERMAGE_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build -j
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  gcc:
+    name: gcc-ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc cmake ninja-build
+      - name: Configure
+        run: cmake -B build/gcc -G Ninja -DCMAKE_C_COMPILER=gcc -DTERMAGE_WARNINGS_AS_ERRORS=OFF
+      - name: Build
+        run: cmake --build build/gcc -j
+      - name: Test
+        run: ctest --test-dir build/gcc --output-on-failure
+
+  sanitize:
+    name: sanitize-ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build
+      - name: Configure
+        run: |
+          cmake -B build/san -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+      - name: Build
+        run: cmake --build build/san -j
+      - name: Test
+        run: ctest --test-dir build/san --output-on-failure
+
+  amalgamate:
+    name: amalgamate-ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang python3
+      - name: Amalgamate
+        run: |
+          python3 tools/amalgamate.py
+          python3 tools/amalgamate.py
+          cmp dist/termage.c dist/termage.c
+      - name: Compile and run self-test
+        run: |
+          clang -std=c17 -Wall -Wextra -Wpedantic -Werror \
+            -DTERMAGE_AMALGAMATION \
+            -o /tmp/t dist/termage.c
+          /tmp/t
+
+  # Fuzz compile + short smoke when libFuzzer exists.
+  fuzz:
+    name: fuzz-ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build
+      - name: Record corpus sizes
+        run: |
+          echo "Fuzz seed corpora:"
+          for d in resp png jpeg webp gif; do
+            dir="tests/fuzz/corpora/${d}"
+            if [ -d "$dir" ]; then
+              n=$(find "$dir" -type f | wc -l)
+              bytes=$(find "$dir" -type f -print0 | xargs -0 cat 2>/dev/null | wc -c)
+              echo "  ${d}: ${n} files, ${bytes} bytes"
+            else
+              echo "  ${d}: MISSING"
+              exit 1
+            fi
+          done
+      - name: Configure fuzz build
+        run: |
+          cmake -B build/fuzz -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_FUZZING=ON \
+            -DTERMAGE_BUILD_TESTS=OFF \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON
+      - name: Build fuzz targets
+        run: cmake --build build/fuzz -j
+      - name: Smoke run (libFuzzer only)
+        run: |
+          set -euo pipefail
+          # CMake caches whether libFuzzer linked successfully.
+          if grep -q '^TERMAGE_HAVE_LIBFUZZER:INTERNAL=1$' build/fuzz/CMakeCache.txt 2>/dev/null \
+             || grep -q 'libFuzzer available' build/fuzz/CMakeFiles/CMakeOutput.log 2>/dev/null; then
+            :
+          fi
+          # Prefer detecting runnable binaries under build/fuzz/fuzz/.
+          ran=0
+          for target in fuzz_resp_parser fuzz_png fuzz_jpeg fuzz_webp fuzz_gif; do
+            bin="build/fuzz/fuzz/${target}"
+            if [ -x "$bin" ]; then
+              case "$target" in
+                fuzz_resp_parser) corpus=tests/fuzz/corpora/resp ;;
+                fuzz_png)         corpus=tests/fuzz/corpora/png ;;
+                fuzz_jpeg)        corpus=tests/fuzz/corpora/jpeg ;;
+                fuzz_webp)        corpus=tests/fuzz/corpora/webp ;;
+                fuzz_gif)         corpus=tests/fuzz/corpora/gif ;;
+              esac
+              echo "Smoke: ${target} (${corpus}) max_total_time=15"
+              "$bin" "$corpus" -max_total_time=15 -timeout=5 -print_final_stats=1
+              ran=$((ran + 1))
+            else
+              echo "Compile-only: ${target} (no runnable fuzzer binary on this runner)"
+            fi
+          done
+          if [ "$ran" -eq 0 ]; then
+            echo "All fuzz targets compile-verified only (libFuzzer runtime unavailable)."
+          else
+            echo "Ran ${ran} fuzz target smoke(s)."
+          fi
+
+  # Binding CI: build, test, and lint all language bindings.
+  bindings-rust:
+    name: bindings-rust
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bindings/rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        run: |
+          rustup show
+          rustup component add clippy rustfmt
+      - name: cargo build
+        run: cargo build --workspace
+      - name: cargo test
+        run: cargo test --workspace
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  bindings-go:
+    name: bindings-go
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bindings/go/termage
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+      # Go compiles bindings/go/termage/contrib; fail if it drifts from src/.
+      - name: Check contrib snapshot parity
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          diff -rq src bindings/go/termage/contrib/src
+          symbols=$(grep -oE 'termage_animation_[a-z0-9_]+|termage_image_load_gif' include/termage.h | sort -u)
+          for s in $symbols; do
+            grep -q "$s" bindings/go/termage/contrib/termage.h || { echo "missing symbol: $s"; exit 1; }
+          done
+          echo "contrib snapshot is in sync"
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+
+  bindings-cpp:
+    name: bindings-cpp
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build g++
+      - name: Build libtermage
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_BUILD_TESTS=OFF \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON
+          cmake --build build -j
+      - name: Compile + run C++ smoke
+        run: |
+          clang++ -std=c++20 -Wall -Wextra -Wpedantic -Werror \
+            -I bindings/cpp/include -I include \
+            samples/cpp/smoke.cpp -o /tmp/termage_cpp_smoke \
+            build/libtermage.a -lm
+          /tmp/termage_cpp_smoke samples/data/chicky_512.png

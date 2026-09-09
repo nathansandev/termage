@@ -1,0 +1,428 @@
+#include "core.h"
+#include "geometry.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+/* Color helpers live in src/core/color.c (no public header; internal only). */
+typedef struct ColorSpec
+{
+    uint16_t mode; /* 24, 256, or 16 — uint16 so 256 fits */
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+    uint8_t idx;
+} ColorSpec;
+
+void Color_ToSpec24(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec);
+void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec);
+void Color_ToSpec16(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec);
+
+/* UTF-8 for U+2580 UPPER HALF BLOCK (▀). */
+static const uint8_t s_halfBlockUtf8[3] = {0xE2u, 0x96u, 0x80u};
+
+static termage_status Halfblock_EmitCString(Context *context, const char *text)
+{
+    return Context_Emit(context, text, strlen(text));
+}
+
+static termage_status Halfblock_EmitCUP(Context *context, uint32_t row,
+                                        uint32_t col)
+{
+    char seq[64];
+    int length;
+
+    /* CSI row ; col H */
+    length = snprintf(seq, sizeof seq, "\x1b[%u;%uH", row, col);
+
+    if (length < 0 || (size_t)length >= sizeof seq)
+    {
+        return TERMAGE_STATUS_ENCODE;
+    }
+
+    return Context_Emit(context, seq, (size_t)length);
+}
+
+static void Halfblock_ToSpec(int depth, uint8_t r, uint8_t g, uint8_t b,
+                             ColorSpec *spec)
+{
+    if (depth == 16)
+    {
+        Color_ToSpec16(r, g, b, spec);
+    }
+    else if (depth == 256)
+    {
+        Color_ToSpec256(r, g, b, spec);
+    }
+    else
+    {
+        Color_ToSpec24(r, g, b, spec);
+    }
+}
+
+static termage_status Halfblock_EmitSGR(Context *context, const ColorSpec *fg,
+                                        const ColorSpec *bg)
+{
+    char seq[96];
+    int length;
+
+    if (fg->mode == 16)
+    {
+        unsigned fgCode;
+        unsigned bgCode;
+
+        if (fg->idx < 8U)
+        {
+            fgCode = 30U + (unsigned)fg->idx;
+        }
+        else
+        {
+            fgCode = 90U + (unsigned)(fg->idx - 8U);
+        }
+
+        if (bg->idx < 8U)
+        {
+            bgCode = 40U + (unsigned)bg->idx;
+        }
+        else
+        {
+            bgCode = 100U + (unsigned)(bg->idx - 8U);
+        }
+
+        length = snprintf(seq, sizeof seq, "\x1b[%u;%um", fgCode, bgCode);
+    }
+    else if (fg->mode == 256)
+    {
+        length = snprintf(seq, sizeof seq, "\x1b[38;5;%u;48;5;%um",
+                          (unsigned)fg->idx, (unsigned)bg->idx);
+    }
+    else
+    {
+        length = snprintf(seq, sizeof seq, "\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um",
+                          (unsigned)fg->r, (unsigned)fg->g, (unsigned)fg->b,
+                          (unsigned)bg->r, (unsigned)bg->g, (unsigned)bg->b);
+    }
+
+    if (length < 0 || (size_t)length >= sizeof seq)
+    {
+        return TERMAGE_STATUS_ENCODE;
+    }
+
+    return Context_Emit(context, seq, (size_t)length);
+}
+
+static bool Halfblock_SpecEqual(const ColorSpec *a, const ColorSpec *b)
+{
+    if (a->mode != b->mode)
+    {
+        return false;
+    }
+
+    if (a->mode == 24)
+    {
+        return a->r == b->r && a->g == b->g && a->b == b->b;
+    }
+
+    return a->idx == b->idx;
+}
+
+static void Halfblock_AverageSpan(const Image *sample, uint32_t x0, uint32_t x1,
+                                  uint32_t y, uint8_t *outRgb)
+{
+    uint64_t sumR = 0;
+    uint64_t sumG = 0;
+    uint64_t sumB = 0;
+    uint64_t count = 0;
+    uint32_t x;
+    const uint8_t *row;
+
+    if (y >= sample->height)
+    {
+        y = sample->height - 1U;
+    }
+
+    if (x1 > sample->width)
+    {
+        x1 = sample->width;
+    }
+
+    if (x0 >= x1)
+    {
+        if (x0 >= sample->width)
+        {
+            x0 = sample->width - 1U;
+        }
+
+        x1 = x0 + 1U;
+    }
+
+    row = sample->pixels + (size_t)y * (size_t)sample->stride;
+
+    for (x = x0; x < x1; ++x)
+    {
+        const uint8_t *px = row + (size_t)x * 4U;
+
+        sumR += px[0];
+        sumG += px[1];
+        sumB += px[2];
+        count += 1ULL;
+    }
+
+    if (count == 0ULL)
+    {
+        outRgb[0] = 0;
+        outRgb[1] = 0;
+        outRgb[2] = 0;
+        return;
+    }
+
+    outRgb[0] = (uint8_t)((sumR + count / 2ULL) / count);
+    outRgb[1] = (uint8_t)((sumG + count / 2ULL) / count);
+    outRgb[2] = (uint8_t)((sumB + count / 2ULL) / count);
+}
+
+static termage_status Halfblock_Draw(Context *context, const Image *image,
+                                     const termage_placement *placement)
+{
+    Place_Input placeIn;
+    Place_Result placeOut;
+    termage_status status;
+    Image *sample = NULL;
+    uint32_t cellW;
+    uint32_t cellH;
+    uint32_t sampleW;
+    uint32_t sampleH;
+    uint32_t row;
+    int depth;
+    ColorSpec lastFg;
+    ColorSpec lastBg;
+    bool haveLast;
+
+    /* Draw buffers into context->emitBuffer only. Caller flushes via
+     * termage_flush / termage_draw path — we do not flush here. */
+
+    if (context == NULL || image == NULL || placement == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    (void)placement->z_index;
+    (void)placement->offset_x_px;
+    (void)placement->offset_y_px;
+
+    cellW = context->metrics.cell_width_px;
+    cellH = context->metrics.cell_height_px;
+
+    if (!context->metricsExact || cellW == 0U || cellH == 0U)
+    {
+        cellW = 8U;
+        cellH = 16U;
+    }
+
+    memset(&placeIn, 0, sizeof placeIn);
+    placeIn.imageW = image->width;
+    placeIn.imageH = image->height;
+    placeIn.targetCols = placement->cols;
+    placeIn.targetRows = placement->rows;
+    placeIn.preserveAspect = placement->preserve_aspect != 0;
+    placeIn.halign = placement->halign;
+    placeIn.valign = placement->valign;
+    placeIn.metrics.cell_width_px = cellW;
+    placeIn.metrics.cell_height_px = cellH;
+    placeIn.metrics.grid_cols = context->metrics.grid_cols;
+    placeIn.metrics.grid_rows = context->metrics.grid_rows;
+
+    status = Place_Compute(&placeIn, &placeOut);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
+
+    /* Halfblock samples: cellCols horizontal display pixels grouped by cellW,
+     * and exactly two vertical samples per cell row (upper=fg, lower=bg).
+     * Scaling to cellRows*2 avoids an odd-row special case. */
+    sampleW = placeOut.cellCols * cellW;
+    sampleH = placeOut.cellRows * 2U;
+
+    if (sampleW == 0U || sampleH == 0U)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    status = Scale_BoxTo(image, sampleW, sampleH, &sample);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
+
+    Composite_OverBg(sample, context->backgroundRgba);
+
+    depth = context->colorDepthHint;
+
+    if (depth != 16 && depth != 256 && depth != 24)
+    {
+        depth = 24;
+    }
+
+    /* Draw at the current cursor: no absolute CUP on row 0. A plain newline
+     * after every rendered row keeps the next row relative to the caller's
+     * cursor and avoids CUD/CUB clamping at the bottom of the screen. */
+    haveLast = false;
+    memset(&lastFg, 0, sizeof lastFg);
+    memset(&lastBg, 0, sizeof lastBg);
+
+    for (row = 0U; row < placeOut.cellRows; ++row)
+    {
+        uint32_t col;
+
+        for (col = 0U; col < placeOut.cellCols; ++col)
+        {
+            uint8_t upper[3];
+            uint8_t lower[3];
+            ColorSpec fg;
+            ColorSpec bg;
+            uint32_t x0 = col * cellW;
+            uint32_t x1 = x0 + cellW;
+
+            Halfblock_AverageSpan(sample, x0, x1, row * 2U, upper);
+            Halfblock_AverageSpan(sample, x0, x1, row * 2U + 1U, lower);
+
+            Halfblock_ToSpec(depth, upper[0], upper[1], upper[2], &fg);
+            Halfblock_ToSpec(depth, lower[0], lower[1], lower[2], &bg);
+
+            if (!haveLast || !Halfblock_SpecEqual(&fg, &lastFg) ||
+                !Halfblock_SpecEqual(&bg, &lastBg))
+            {
+                status = Halfblock_EmitSGR(context, &fg, &bg);
+
+                if (status != TERMAGE_STATUS_OK)
+                {
+                    Image_Destroy(sample);
+                    return status;
+                }
+
+                lastFg = fg;
+                lastBg = bg;
+                haveLast = true;
+            }
+
+            status = Context_Emit(context, s_halfBlockUtf8, sizeof s_halfBlockUtf8);
+
+            if (status != TERMAGE_STATUS_OK)
+            {
+                Image_Destroy(sample);
+                return status;
+            }
+        }
+
+        /* Reset SGR before the row newline. Many terminals implement BCE
+         * (background color erase): an active SGR background is extended to
+         * the right margin on LF, which looks like the image "bleeds" or
+         * blurs across the full terminal width past cellCols. */
+        status = Halfblock_EmitCString(context, "\x1b[0m\n");
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            Image_Destroy(sample);
+            return status;
+        }
+
+        haveLast = false;
+    }
+
+    Image_Destroy(sample);
+
+    /* Each row already reset SGR before its newline. No extra cursor move;
+     * the caller's trailing newline owns final cursor parking. */
+    return TERMAGE_STATUS_OK;
+}
+
+static termage_status Halfblock_ClearScreen(Context *context)
+{
+    termage_status status;
+
+    if (context == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    /* ED 2 (erase entire display) then CUP home. */
+    status = Halfblock_EmitCString(context, "\x1b[2J");
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
+
+    return Halfblock_EmitCString(context, "\x1b[H");
+}
+
+static termage_status Halfblock_ClearRegion(Context *context, uint32_t col,
+                                            uint32_t row, uint32_t cols,
+                                            uint32_t rows)
+{
+    uint32_t r;
+    termage_status status;
+
+    if (context == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (cols == 0U || rows == 0U)
+    {
+        return TERMAGE_STATUS_OK;
+    }
+
+    /* Per-row CUP + ECH (erase characters) covers a rectangular cell region. */
+    for (r = 0U; r < rows; ++r)
+    {
+        char seq[48];
+        int length;
+
+        status = Halfblock_EmitCUP(context, row + r, col);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            return status;
+        }
+
+        length = snprintf(seq, sizeof seq, "\x1b[%uX", cols);
+
+        if (length < 0 || (size_t)length >= sizeof seq)
+        {
+            return TERMAGE_STATUS_ENCODE;
+        }
+
+        status = Context_Emit(context, seq, (size_t)length);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            return status;
+        }
+    }
+
+    return TERMAGE_STATUS_OK;
+}
+
+static termage_status Halfblock_DeleteAll(Context *context)
+{
+    (void)context;
+    /* Halfblock has no server-side image store. */
+    return TERMAGE_STATUS_OK;
+}
+
+static const BackendVTable s_halfblockVTable = {
+    TERMAGE_PROTOCOL_HALFBLOCK,
+    Halfblock_Draw,
+    Halfblock_ClearScreen,
+    Halfblock_ClearRegion,
+    Halfblock_DeleteAll
+};
+
+const BackendVTable *Halfblock_GetVTable(void)
+{
+    return &s_halfblockVTable;
+}

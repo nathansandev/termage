@@ -1,0 +1,268 @@
+# Embedding guide
+
+termage never owns the event loop or the tty lifetime. This guide shows
+how to integrate detection, drawing, and animation into host programs.
+
+## Rules of thumb
+
+1. **You own I/O.** Supply `write_fd` and/or `write_fn`. Call
+   `termage_flush` when you need bytes on the wire.
+2. **One context per thread.** Contexts are not thread-safe.
+3. **Detect once, re-probe on resize.** Cache stays on the context;
+   `SIGWINCH` → update metrics (re-run detect or probe).
+4. **Restore the terminal.** If you enter raw mode yourself, restore on
+   every exit path. `termage_detect` saves/restores termios around its
+   own probe; the feed API does not change termios.
+
+## Detection
+
+- Call `termage_detect` once, right after `termage_context_create`. The
+  resolved protocol and cell metrics are stored on the context and reused
+  by every draw; read them back with `termage_context_get_protocol`.
+- The library reads the `TERMAGE_PROTOCOL` env var
+  (`kitty|iterm2|sixel|halfblock|auto|none`) during detection. Here `kitty`
+  is the short selector for the Kitty graphics protocol. A named protocol
+  skips all probing and is forced; `auto` runs normal detection.
+- Active probing is gated on the `tty_fd` argument (not on whether stdout
+  is a tty). A non-tty `tty_fd` skips probes only; the env scan still runs
+and can resolve the Kitty graphics protocol, iTerm2, or SIXEL from the
+environment into a pipe.
+  Hosts that want deterministic piped output typically force halfblock
+  themselves when stdout is not a tty (see `samples/*/showpng`).
+- If nothing conclusive is found, resolution falls back to halfblock,
+  which always renders. See [terminals.md](terminals.md) for the
+  per-terminal matrix and ranking.
+
+## Quick path (blocking detect)
+
+```c
+#include "termage.h"
+#include <unistd.h>
+
+int show_file(const char *path)
+{
+    termage_config cfg = {0};
+    termage_context *ctx = NULL;
+    termage_image *img = NULL;
+    termage_status st;
+
+    cfg.write_fd = STDOUT_FILENO;
+    st = termage_context_create(&ctx, &cfg);
+    if (st != TERMAGE_STATUS_OK)
+        return 1;
+
+    st = termage_detect(ctx, STDOUT_FILENO);
+    if (st != TERMAGE_STATUS_OK && st != TERMAGE_STATUS_TIMEOUT) {
+        /* still may work with protocol_override or halfblock fallback */
+    }
+
+    st = termage_image_load_file(ctx, path, &img);
+    if (st != TERMAGE_STATUS_OK) {
+        termage_context_destroy(ctx);
+        return 1;
+    }
+
+    st = termage_draw(ctx, img, NULL);
+    (void)termage_flush(ctx);
+
+    termage_image_destroy(img);
+    termage_context_destroy(ctx);
+    return st == TERMAGE_STATUS_OK ? 0 : 1;
+}
+```
+
+## Probe-feed pattern (host event loop)
+
+Use when the host already reads the tty (editors, multiplexers, async
+apps). termage only emits queries and parses responses you forward.
+
+### Worked epoll sketch (Linux)
+
+```c
+/* snippet: embedding-epoll
+ * Build: clang -std=c17 -c -Iinclude -o /dev/null -x c - <<'EOF' is done in CI
+ * via tools that extract between snippet markers when present.
+ */
+#include "termage.h"
+
+#include <sys/epoll.h>
+#include <unistd.h>
+#include <string.h>
+#include <stdint.h>
+
+/* Illustrative only: error handling elided. */
+static int write_stdout(void *user, const void *data, size_t size)
+{
+    (void)user;
+    const uint8_t *p = data;
+    size_t off = 0;
+    while (off < size) {
+        ssize_t n = write(STDOUT_FILENO, p + off, size - off);
+        if (n < 0)
+            return -1;
+        off += (size_t)n;
+    }
+    return 0;
+}
+
+int probe_with_epoll(int tty_fd)
+{
+    termage_config cfg;
+    termage_context *ctx = NULL;
+    termage_protocol proto = TERMAGE_PROTOCOL_NONE;
+    struct epoll_event ev, got;
+    int ep = -1;
+    uint8_t buf[512];
+    int done = 0;
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.write_fn = write_stdout;
+    if (termage_context_create(&ctx, &cfg) != TERMAGE_STATUS_OK)
+        return -1;
+
+    ep = epoll_create1(0);
+    if (ep < 0)
+        goto fail;
+    memset(&ev, 0, sizeof ev);
+    ev.events = EPOLLIN;
+    ev.data.fd = tty_fd;
+    if (epoll_ctl(ep, EPOLL_CTL_ADD, tty_fd, &ev) < 0)
+        goto fail;
+
+    if (termage_probe_begin(ctx) != TERMAGE_STATUS_OK)
+        goto fail;
+    (void)termage_flush(ctx);
+
+    while (!done) {
+        int n = epoll_wait(ep, &got, 1, /*timeout_ms*/ 200);
+        if (n == 0) {
+            /* deadline: finalize with whatever was seen */
+            break;
+        }
+        if (n < 0)
+            goto fail;
+        {
+            ssize_t r = read(tty_fd, buf, sizeof buf);
+            if (r > 0)
+                (void)termage_probe_feed(ctx, buf, (size_t)r);
+            else
+                break;
+        }
+        /* Optional: stop early if probe_end would succeed — call end once. */
+        done = 1;
+    }
+
+    (void)termage_probe_end(ctx, &proto);
+    close(ep);
+    termage_context_destroy(ctx);
+    return (int)proto;
+
+fail:
+    if (ep >= 0)
+        close(ep);
+    termage_context_destroy(ctx);
+    return -1;
+}
+```
+
+### Worked Rust-async sketch
+
+```rust
+// snippet: embedding-rust-async
+// Uses the safe `termage` crate over termage-sys.
+use termage::{Context, Config, Protocol};
+
+pub async fn probe_async<R, W>(
+    mut reader: R,
+    writer: W,
+) -> termage::Result<Protocol>
+where
+    R: tokio::io::AsyncReadExt + Unpin,
+    W: termage::WriteSink, // crate adapter around termage_write_fn
+{
+    let mut cfg = Config::default();
+    cfg.set_write_sink(writer);
+    let mut ctx = Context::create(&cfg)?;
+    ctx.probe_begin()?;
+    // Host flushes via sink.
+    let mut buf = [0u8; 512];
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(200);
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        match tokio::time::timeout(left, reader.read(&mut buf)).await {
+            Ok(Ok(0)) | Err(_) => break,
+            Ok(Ok(n)) => ctx.probe_feed(&buf[..n])?,
+            Ok(Err(e)) => return Err(e.into()),
+        }
+    }
+    ctx.probe_end()
+}
+```
+
+The Rust binding names above match the crate layout; if a symbol
+differs slightly in tree, prefer the crate’s own docs — the **pattern**
+(begin → feed until deadline → end) is the contract.
+
+## Raw-mode etiquette
+
+| Actor | What it touches |
+| --- | --- |
+| `termage_detect` | Temporarily sets the tty raw/non-canonical for probing; always restores on return (including error paths) |
+| `termage_probe_*` | Does **not** change termios; host must already be able to read responses |
+| Draw / animation | Emits bytes only; no termios |
+
+Host checklist when you own raw mode:
+
+1. Save termios before entering raw.
+2. Install `atexit` / signal-safe restore where practical (best-effort for
+   `SIGTERM`; unavoidable for `SIGKILL`).
+3. On `SIGWINCH`, refresh cell metrics.
+4. Leave alternate screen / mouse / paste modes as you found them —
+   termage does not enable mouse tracking.
+
+## Restore-on-exit checklist
+
+- [ ] `termage_animation_stop` on any playing animation
+- [ ] `termage_clear_screen` or region clear if you painted over the UI
+- [ ] `termage_flush`
+- [ ] destroy animations, images, context
+- [ ] restore termios if the host changed it
+- [ ] leave the cursor visible if you hid it
+
+## Signals
+
+| Signal | Action |
+| --- | --- |
+| `SIGWINCH` | Re-query metrics (`termage_detect` or ioctl + manual metrics if you skip probes) |
+| `SIGINT` / `SIGTERM` | Run the restore checklist; avoid calling non-async-signal-safe APIs from the handler itself — set a flag |
+
+## tmux nesting
+
+termage detects outer tmux and wraps graphics sequences with passthrough
+DCS when needed. Host still must ensure the tmux server allows
+passthrough (`allow-passthrough on`). Half-block always works as plain
+text without passthrough.
+
+## Animation host loop
+
+```c
+uint64_t now = host_monotonic_ms();
+uint64_t next = 0;
+termage_animation_play(anim, &placement, now, &next);
+for (;;) {
+    host_sleep_until(next);
+    now = host_monotonic_ms();
+    if (termage_animation_tick(anim, now, &next) != TERMAGE_STATUS_OK)
+        break;
+    if (next == 0)
+        break; /* finished finite loop */
+    termage_flush(ctx);
+}
+```
+
+With the Kitty graphics protocol, `tick` may no-op while the terminal drives
+the animation;
+`stop` ends it.

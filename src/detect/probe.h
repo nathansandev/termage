@@ -1,0 +1,38 @@
+#ifndef TERMAGE_PROBE_H
+#define TERMAGE_PROBE_H
+
+#include <stddef.h>
+
+#include "core/core.h"
+#include "detect/resp_parser.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+#define PROBE_RESOLVED_KITTY_GRAPHICS 0x01
+#define PROBE_RESOLVED_SIXEL 0x02
+#define PROBE_RESOLVED_CELL 0x04
+#define PROBE_RESOLVED_GRID 0x08
+
+/* Which queries Probe_Begin emits. 0 on Context.probeQueryMask means ALL. */
+#define PROBE_QUERY_KITTY_GRAPHICS 0x01
+#define PROBE_QUERY_DA1 0x02
+#define PROBE_QUERY_CELL 0x04
+#define PROBE_QUERY_GRID 0x08
+#define PROBE_QUERY_WINDOW 0x10
+#define PROBE_QUERY_ALL 0x1F
+
+termage_status Probe_Run(Context *ctx, int fd);
+termage_status Probe_Begin(Context *ctx);
+termage_status Probe_Feed(Context *ctx, const void *data, size_t size);
+termage_status Probe_End(Context *ctx);
+void Probe_Discard(Context *ctx);
+bool Probe_IsComplete(const Context *ctx);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* TERMAGE_PROBE_H */

@@ -1,0 +1,20 @@
+[package]
+name = "termage-sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Low-level FFI bindings to the termage C library"
+links = "termage"
+readme = "README.md"
+
+[features]
+default = ["static"]
+# Compile the in-tree C sources + vendored codecs via the `cc` crate.
+# Disable to link an external libtermage instead.
+static = []
+
+[build-dependencies]
+cc = "1.2"
+
+[dev-dependencies]

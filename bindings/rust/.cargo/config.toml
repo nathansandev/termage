@@ -1,0 +1,4 @@
+# All cargo artifacts go to <repo>/build/rust — never into the source tree.
+# (Relative paths resolve against this file's directory: bindings/rust/.cargo/)
+[build]
+target-dir = "../../build/rust"
