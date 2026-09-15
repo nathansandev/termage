@@ -176,13 +176,12 @@ int main(int argc, char **argv)
     std::cout << '\n' << std::flush;
 
     /* Viewer semantics: do NOT destroy the context on the success path.
-     * ~Context() emits the backend's DeleteAll (a=d,d=a for the Kitty
-     * graphics protocol) and
-     * flushes it to the terminal, which would erase the image we just drew.
-     * Like `kitty +kitten icat`, the image must persist after we exit;
-     * Release() leaks the C context and the OS reclaims it at process exit.
-     * The error paths above still destroy the context — nothing was drawn
-     * yet, so the DeleteAll is harmless there. */
+     * ~Context() removes the Kitty IDs owned by this context and flushes the
+     * cleanup to the terminal, which would erase the image we just drew. Like
+     * `kitty +kitten icat`, the image must persist after we exit; Release()
+     * leaks the C context and the OS reclaims it at process exit. The error
+     * paths above still destroy the context — nothing was drawn yet, so the
+     * cleanup is harmless there. */
     (void)context.Release();
 
     return 0;

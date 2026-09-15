@@ -46,12 +46,15 @@ rust-sample-run: rust-sample-build
 	cd bindings/rust && cargo run -q -p termage --example showpng -- ../../$(IMG) $(COLS)
 
 # Build the Go showpng sample -> build/showpng_go (workdir samples/go/showpng)
-go-sample-build:
-	cd samples/go/showpng && $(HOME)/.local/bin/go build -o ../../../build/showpng_go .
+# The Go binding links the installed library via pkg-config; stage an install
+# from the existing build tree first.
+go-sample-build: lib
+	cmake --install build --prefix build/stage >/dev/null
+	cd samples/go/showpng && PKG_CONFIG_PATH="$(CURDIR)/build/stage/lib/pkgconfig" LD_LIBRARY_PATH="$(CURDIR)/build/stage/lib" $(HOME)/.local/bin/go build -o ../../../build/showpng_go .
 
 # Run the Go sample: build/showpng_go $(IMG) $(COLS)
 go-sample-run: go-sample-build
-	build/showpng_go $(IMG) $(COLS)
+	LD_LIBRARY_PATH="$(CURDIR)/build/stage/lib" build/showpng_go $(IMG) $(COLS)
 
 # Cross-language byte-parity check: all 4 langs x 8 scenarios
 parity:

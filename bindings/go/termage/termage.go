@@ -5,9 +5,10 @@
 
 // Package termage is the idiomatic Go binding for the termage C library.
 //
-// It wraps the frozen C ABI (include/termage.h) via cgo, compiling the
-// library sources from contrib/ directly into the package — no external
-// libtermage install is required.
+// It wraps the frozen C ABI (include/termage.h) via cgo and links the
+// installed libtermage through pkg-config — the same model termage-sys uses
+// by default. Install the library first (`cmake --install build`) or point
+// PKG_CONFIG_PATH at a staging prefix; the package contains no C sources.
 //
 // Ownership:
 //   - Context and Image are caller-owned. Call Close when finished.
@@ -18,14 +19,8 @@
 package termage
 
 /*
-#cgo CFLAGS: -std=c17 -D_POSIX_C_SOURCE=200809L -DHAVE_CONFIG_H
-#cgo CFLAGS: -I${SRCDIR}/contrib -I${SRCDIR}/contrib/include
-#cgo CFLAGS: -I${SRCDIR}/contrib/src -I${SRCDIR}/contrib/src/core
-#cgo CFLAGS: -I${SRCDIR}/contrib/src/backends -I${SRCDIR}/contrib/src/codec
-#cgo CFLAGS: -I${SRCDIR}/contrib/src/detect -I${SRCDIR}/contrib/src/passthrough
-#cgo CFLAGS: -I${SRCDIR}/contrib/vendor/miniz -I${SRCDIR}/contrib/vendor/jpeg
-#cgo CFLAGS: -I${SRCDIR}/contrib/vendor/webp
-#cgo LDFLAGS: -lm
+#cgo pkg-config: termage
+#cgo CFLAGS: -std=c17 -D_POSIX_C_SOURCE=200809L
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -75,6 +70,36 @@ const (
 	ProtocolSixel     Protocol = Protocol(C.TERMAGE_PROTOCOL_SIXEL)
 	ProtocolITerm2    Protocol = Protocol(C.TERMAGE_PROTOCOL_ITERM2)
 	ProtocolKittyGraphics     Protocol = Protocol(C.TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+)
+
+// Version and resource-limit constants mirror the public C header macros.
+const (
+	VersionMajor              = 0
+	VersionMinor              = 1
+	VersionPatch              = 0
+	VersionString             = "0.1.0"
+	DefaultProbeTimeoutMs     = 200
+	MaxImageDimension         = uint32(16384)
+	MaxImagePixels            = uint32(67108864)
+	MaxPngUncompressedBytes   = uint32(268435456)
+	DefaultBackgroundRGBA     = uint32(0xFF000000)
+	KittyGraphicsMaxChunkRaw  = uint32(3072)
+)
+
+// Status mirrors termage_status values from the C ABI.
+type Status int
+
+// Status values mirror TERMAGE_STATUS_*.
+const (
+	StatusOK              Status = Status(C.TERMAGE_STATUS_OK)
+	StatusInvalidArgument Status = Status(C.TERMAGE_STATUS_INVALID_ARGUMENT)
+	StatusOutOfMemory     Status = Status(C.TERMAGE_STATUS_OUT_OF_MEMORY)
+	StatusIO              Status = Status(C.TERMAGE_STATUS_IO)
+	StatusTimeout         Status = Status(C.TERMAGE_STATUS_TIMEOUT)
+	StatusUnsupported     Status = Status(C.TERMAGE_STATUS_UNSUPPORTED)
+	StatusDecode          Status = Status(C.TERMAGE_STATUS_DECODE)
+	StatusEncode          Status = Status(C.TERMAGE_STATUS_ENCODE)
+	StatusProtocol        Status = Status(C.TERMAGE_STATUS_PROTOCOL)
 )
 
 // String returns a stable name for the protocol.
@@ -158,19 +183,27 @@ func DefaultPlacement(cols uint32) Placement {
 // Context is an owning handle around termage_context.
 // It is not safe for concurrent use.
 type Context struct {
-	ptr         *C.termage_context
-	closed      atomic.Uint32
-	writeHandle cgo.Handle // 0 if unused
+	ptr              *C.termage_context
+	closed           atomic.Uint32
+	writeHandle      cgo.Handle // 0 if unused
+	activeAnimations atomic.Int64
 }
 
 // Image is an owning handle around termage_image (RGBA8 canonical form).
 type Image struct {
 	ptr    *C.termage_image
 	closed atomic.Uint32
-	// ctx keeps the creating Context reachable while the image is live so
-	// callers can Draw without the context being collected early. The C
-	// implementation currently treats images as independently owned.
-	ctx *Context
+}
+
+// Animation is an owning handle around termage_animation.
+//
+// An Animation keeps its Context reachable and must be closed before the
+// Context. Context.Close returns ErrAnimationLive rather than violating the C
+// ABI's bound-handle lifetime rule.
+type Animation struct {
+	ptr    *C.termage_animation
+	closed atomic.Uint32
+	ctx    *Context
 }
 
 // Version returns the library version string (static storage in C).
@@ -220,6 +253,12 @@ func NewContext(cfg *Config) (*Context, error) {
 		}
 		return nil, err
 	}
+	if ptr == nil {
+		if handle != 0 {
+			handle.Delete()
+		}
+		return nil, ErrOutOfMemory
+	}
 
 	ctx := &Context{ptr: ptr, writeHandle: handle}
 	runtime.SetFinalizer(ctx, contextFinalizer)
@@ -233,14 +272,26 @@ func contextFinalizer(ctx *Context) {
 	if ctx.closed.Load() != 0 {
 		return
 	}
+	if ctx.activeAnimations.Load() != 0 {
+		// Finalizer order is not guaranteed. Keep the finalizer installed so an
+		// Animation finalizer can release its C handle first and the context can
+		// then be reclaimed without leaking the bound C context.
+		log.Print("termage: Context finalized with live Animation; deferring destroy")
+		runtime.SetFinalizer(ctx, contextFinalizer)
+		return
+	}
 	log.Print("termage: Context finalized without Close; destroying")
 	_ = ctx.Close()
 }
 
-// Close destroys the context. It is safe to call more than once.
+// Close destroys the context. It is safe to call more than once, but returns
+// ErrAnimationLive until all animations created from it are closed.
 func (ctx *Context) Close() error {
 	if ctx == nil {
 		return nil
+	}
+	if ctx.activeAnimations.Load() != 0 {
+		return ErrAnimationLive
 	}
 	if !ctx.closed.CompareAndSwap(0, 1) {
 		return nil
@@ -344,6 +395,28 @@ func (ctx *Context) ProbeEnd() (Protocol, error) {
 	return Protocol(p), nil
 }
 
+// ProbeReadPassthrough reads and consumes bytes which were not capability
+// replies. Call after ProbeEnd to recover mixed-stream input losslessly.
+func (ctx *Context) ProbeReadPassthrough(capacity int) ([]byte, error) {
+	if err := ctx.live(); err != nil {
+		return nil, err
+	}
+	if capacity < 0 {
+		return nil, ErrInvalidArgument
+	}
+	buf := make([]byte, capacity)
+	var ptr unsafe.Pointer
+	if len(buf) != 0 {
+		ptr = unsafe.Pointer(&buf[0])
+	}
+	var n C.size_t
+	st := C.termage_probe_read_passthrough(ctx.ptr, ptr, C.size_t(len(buf)), &n)
+	if err := statusError(st); err != nil {
+		return nil, err
+	}
+	return buf[:int(n)], nil
+}
+
 // Load sniffs image format from magic bytes and decodes into an Image.
 func (ctx *Context) Load(data []byte) (*Image, error) {
 	return ctx.load(func(out **C.termage_image) C.termage_status {
@@ -414,9 +487,31 @@ func (ctx *Context) LoadWebP(data []byte) (*Image, error) {
 	})
 }
 
+// LoadGIF decodes the first/composited GIF frame into an Image.
+func (ctx *Context) LoadGIF(data []byte) (*Image, error) {
+	return ctx.load(func(out **C.termage_image) C.termage_status {
+		var ptr unsafe.Pointer
+		var n C.size_t
+		if len(data) > 0 {
+			ptr = unsafe.Pointer(&data[0])
+			n = C.size_t(len(data))
+		}
+		return C.termage_image_load_gif(ctx.ptr, ptr, n, out)
+	})
+}
+
 // CreateRGBA copies an RGBA8 buffer into a new Image.
 // stride is bytes per row; pass width*4 for tightly packed pixels.
 func (ctx *Context) CreateRGBA(rgba []byte, width, height, stride uint32) (*Image, error) {
+	if width == 0 || height == 0 || uint64(stride) < uint64(width)*4 {
+		return nil, ErrInvalidArgument
+	}
+	// Check the complete source span before handing the borrowed Go slice to C.
+	// This prevents Image_CreateRgba's row copy from reading beyond rgba.
+	needed := uint64(stride) * uint64(height)
+	if uint64(len(rgba)) < needed {
+		return nil, ErrInvalidArgument
+	}
 	return ctx.load(func(out **C.termage_image) C.termage_status {
 		var ptr *C.uint8_t
 		if len(rgba) > 0 {
@@ -436,7 +531,10 @@ func (ctx *Context) load(fn func(**C.termage_image) C.termage_status) (*Image, e
 	if err := statusError(st); err != nil {
 		return nil, err
 	}
-	img := &Image{ptr: ptr, ctx: ctx}
+	if ptr == nil {
+		return nil, ErrOutOfMemory
+	}
+	img := &Image{ptr: ptr}
 	runtime.SetFinalizer(img, imageFinalizer)
 	return img, nil
 }
@@ -465,7 +563,6 @@ func (img *Image) Close() error {
 		C.termage_image_destroy(img.ptr)
 		img.ptr = nil
 	}
-	img.ctx = nil
 	return nil
 }
 
@@ -533,8 +630,263 @@ func (ctx *Context) Flush() error {
 	return statusError(C.termage_flush(ctx.ptr))
 }
 
+// CreateAnimation creates an empty animation bound to ctx.
+func (ctx *Context) CreateAnimation() (*Animation, error) {
+	if err := ctx.live(); err != nil {
+		return nil, err
+	}
+	var ptr *C.termage_animation
+	st := C.termage_animation_create(ctx.ptr, &ptr)
+	if err := statusError(st); err != nil {
+		return nil, err
+	}
+	if ptr == nil {
+		return nil, ErrOutOfMemory
+	}
+	ctx.activeAnimations.Add(1)
+	anim := &Animation{ptr: ptr, ctx: ctx}
+	runtime.SetFinalizer(anim, animationFinalizer)
+	return anim, nil
+}
+
+// LoadGIFAnimation decodes all GIF frames into an animation bound to ctx.
+func (ctx *Context) LoadGIFAnimation(data []byte) (*Animation, error) {
+	return ctx.loadAnimation(func(out **C.termage_animation) C.termage_status {
+		var ptr unsafe.Pointer
+		var n C.size_t
+		if len(data) > 0 {
+			ptr = unsafe.Pointer(&data[0])
+			n = C.size_t(len(data))
+		}
+		return C.termage_animation_load_gif(ctx.ptr, ptr, n, out)
+	})
+}
+
+// LoadWebPAnimation decodes all animated WebP frames into an animation bound
+// to ctx.
+func (ctx *Context) LoadWebPAnimation(data []byte) (*Animation, error) {
+	return ctx.loadAnimation(func(out **C.termage_animation) C.termage_status {
+		var ptr unsafe.Pointer
+		var n C.size_t
+		if len(data) > 0 {
+			ptr = unsafe.Pointer(&data[0])
+			n = C.size_t(len(data))
+		}
+		return C.termage_animation_load_webp(ctx.ptr, ptr, n, out)
+	})
+}
+
+func (ctx *Context) loadAnimation(fn func(**C.termage_animation) C.termage_status) (*Animation, error) {
+	if err := ctx.live(); err != nil {
+		return nil, err
+	}
+	var ptr *C.termage_animation
+	st := fn(&ptr)
+	if err := statusError(st); err != nil {
+		return nil, err
+	}
+	if ptr == nil {
+		return nil, ErrOutOfMemory
+	}
+	ctx.activeAnimations.Add(1)
+	anim := &Animation{ptr: ptr, ctx: ctx}
+	runtime.SetFinalizer(anim, animationFinalizer)
+	return anim, nil
+}
+
+func animationFinalizer(anim *Animation) {
+	if anim == nil {
+		return
+	}
+	if anim.closed.Load() != 0 {
+		return
+	}
+	log.Print("termage: Animation finalized without Close; destroying")
+	_ = anim.Close()
+}
+
+// Close destroys the animation. It is safe to call more than once.
+func (anim *Animation) Close() error {
+	if anim == nil {
+		return nil
+	}
+	if !anim.closed.CompareAndSwap(0, 1) {
+		return nil
+	}
+	runtime.SetFinalizer(anim, nil)
+	if anim.ptr != nil {
+		C.termage_animation_destroy(anim.ptr)
+		anim.ptr = nil
+	}
+	if anim.ctx != nil {
+		anim.ctx.activeAnimations.Add(-1)
+		anim.ctx = nil
+	}
+	return nil
+}
+
+func (anim *Animation) live() error {
+	if anim == nil || anim.closed.Load() != 0 || anim.ptr == nil || anim.ctx == nil {
+		return ErrClosed
+	}
+	return anim.ctx.live()
+}
+
+// FeedFrame copies an RGBA8 frame into the animation.
+func (anim *Animation) FeedFrame(rgba []byte, width, height, stride, delayMs uint32) error {
+	if err := anim.live(); err != nil {
+		return err
+	}
+	rowBytes := uint64(width) * 4
+	if uint64(stride) < rowBytes || uint64(stride)*uint64(height) > uint64(len(rgba)) {
+		return ErrInvalidArgument
+	}
+	var ptr *C.uint8_t
+	if len(rgba) != 0 {
+		ptr = (*C.uint8_t)(unsafe.Pointer(&rgba[0]))
+	}
+	return statusError(C.termage_animation_feed_frame(anim.ptr, ptr,
+		C.uint32_t(width), C.uint32_t(height), C.uint32_t(stride), C.uint32_t(delayMs)))
+}
+
+// SetLoop sets the playback loop count; zero means infinite.
+func (anim *Animation) SetLoop(loopCount uint32) error {
+	if err := anim.live(); err != nil {
+		return err
+	}
+	return statusError(C.termage_animation_set_loop(anim.ptr, C.uint32_t(loopCount)))
+}
+
+// FrameCount returns the number of copied frames.
+func (anim *Animation) FrameCount() (uint32, error) {
+	if err := anim.live(); err != nil {
+		return 0, err
+	}
+	var count C.uint32_t
+	if err := statusError(C.termage_animation_get_frame_count(anim.ptr, &count)); err != nil {
+		return 0, err
+	}
+	return uint32(count), nil
+}
+
+// Size returns the common frame dimensions in pixels.
+func (anim *Animation) Size() (width, height uint32, err error) {
+	if e := anim.live(); e != nil {
+		return 0, 0, e
+	}
+	var w, h C.uint32_t
+	if e := statusError(C.termage_animation_get_size(anim.ptr, &w, &h)); e != nil {
+		return 0, 0, e
+	}
+	return uint32(w), uint32(h), nil
+}
+
+// FrameDelay returns a frame delay in milliseconds.
+func (anim *Animation) FrameDelay(index uint32) (uint32, error) {
+	if err := anim.live(); err != nil {
+		return 0, err
+	}
+	var delay C.uint32_t
+	if err := statusError(C.termage_animation_get_frame_delay(anim.ptr,
+		C.uint32_t(index), &delay)); err != nil {
+		return 0, err
+	}
+	return uint32(delay), nil
+}
+
+// FramePixels borrows a frame's RGBA8 bytes until the animation is mutated or
+// closed. The returned stride is bytes per row.
+func (anim *Animation) FramePixels(index uint32) ([]byte, uint32, error) {
+	if err := anim.live(); err != nil {
+		return nil, 0, err
+	}
+	var ptr *C.uint8_t
+	var stride C.uint32_t
+	if err := statusError(C.termage_animation_get_frame_pixels(anim.ptr,
+		C.uint32_t(index), &ptr, &stride)); err != nil {
+		return nil, 0, err
+	}
+	_, height, err := anim.Size()
+	if err != nil {
+		return nil, 0, err
+	}
+	length := uint64(stride) * uint64(height)
+	maxInt := uint64(^uint(0) >> 1)
+	if length > maxInt || (length != 0 && ptr == nil) {
+		return nil, 0, ErrProtocol
+	}
+	if length == 0 {
+		return []byte{}, uint32(stride), nil
+	}
+	return unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(length)), uint32(stride), nil
+}
+
+// Play starts playback and returns the next host deadline. Zero means the
+// terminal is driving playback or a finite animation has stopped.
+func (anim *Animation) Play(placement *Placement, nowMs uint64) (uint64, error) {
+	if err := anim.live(); err != nil {
+		return 0, err
+	}
+	var cPlace C.termage_placement
+	var cPlacePtr *C.termage_placement
+	if placement != nil {
+		cPlace.cols = C.uint32_t(placement.Cols)
+		cPlace.rows = C.uint32_t(placement.Rows)
+		if placement.PreserveAspect {
+			cPlace.preserve_aspect = 1
+		}
+		cPlace.halign = C.int32_t(placement.HAlign)
+		cPlace.valign = C.int32_t(placement.VAlign)
+		cPlace.z_index = C.int32_t(placement.ZIndex)
+		cPlace.offset_x_px = C.uint32_t(placement.OffsetXPx)
+		cPlace.offset_y_px = C.uint32_t(placement.OffsetYPx)
+		cPlacePtr = &cPlace
+	}
+	var next C.uint64_t
+	if err := statusError(C.termage_animation_play(anim.ptr, cPlacePtr,
+		C.uint64_t(nowMs), &next)); err != nil {
+		return 0, err
+	}
+	return uint64(next), nil
+}
+
+// Tick advances host-driven playback and returns the next host deadline.
+func (anim *Animation) Tick(nowMs uint64) (uint64, error) {
+	if err := anim.live(); err != nil {
+		return 0, err
+	}
+	var next C.uint64_t
+	if err := statusError(C.termage_animation_tick(anim.ptr, C.uint64_t(nowMs), &next)); err != nil {
+		return 0, err
+	}
+	return uint64(next), nil
+}
+
+// Stop stops playback.
+func (anim *Animation) Stop() error {
+	if err := anim.live(); err != nil {
+		return err
+	}
+	return statusError(C.termage_animation_stop(anim.ptr))
+}
+
+// Flush pushes bytes emitted by host-driven playback through the bound context.
+func (anim *Animation) Flush() error {
+	if err := anim.live(); err != nil {
+		return err
+	}
+	return statusError(C.termage_flush(anim.ctx.ptr))
+}
+
 //export termageGoWrite
-func termageGoWrite(userHandle C.uintptr_t, data unsafe.Pointer, size C.size_t) C.int {
+func termageGoWrite(userHandle C.uintptr_t, data unsafe.Pointer, size C.size_t) (ret C.int) {
+	ret = 1
+	defer func() {
+		if recover() != nil {
+			/* A Go panic must never cross the C callback boundary. */
+			ret = 1
+		}
+	}()
 	if userHandle == 0 {
 		return 1
 	}

@@ -7,6 +7,7 @@ use std::ptr;
 
 use termage_sys as sys;
 
+use crate::animation::Animation;
 use crate::config::{Config, WriteFn};
 use crate::error::{check, Result};
 use crate::image::Image;
@@ -130,6 +131,23 @@ impl Context {
         Ok(Protocol::from_raw(protocol))
     }
 
+    /// Read and consume bytes that were not capability replies.
+    ///
+    /// Call after `probe_end` to recover mixed-stream keystrokes and malformed
+    /// or incomplete escape sequences without losing their original bytes.
+    pub fn probe_read_passthrough(&mut self, data: &mut [u8]) -> Result<usize> {
+        let mut size = 0usize;
+        let ptr = if data.is_empty() {
+            ptr::null_mut()
+        } else {
+            data.as_mut_ptr().cast::<c_void>()
+        };
+        check(unsafe {
+            sys::termage_probe_read_passthrough(self.raw, ptr, data.len(), &mut size)
+        })?;
+        Ok(size)
+    }
+
     /// Cached protocol (`None` until detect/probe/override resolves).
     pub fn protocol(&self) -> Result<Protocol> {
         let mut protocol: sys::termage_protocol = sys::TERMAGE_PROTOCOL_NONE;
@@ -193,6 +211,13 @@ impl Context {
         })
     }
 
+    /// Load a still/composited GIF frame from bytes.
+    pub fn load_gif(&mut self, data: &[u8]) -> Result<Image> {
+        self.load_with(|ctx, out| unsafe {
+            sys::termage_image_load_gif(ctx, data.as_ptr().cast::<c_void>(), data.len(), out)
+        })
+    }
+
     /// Create an image from tightly or strided RGBA8 pixels (copied by C).
     pub fn create_rgba(
         &mut self,
@@ -242,6 +267,51 @@ impl Context {
         check(unsafe { sys::termage_flush(self.raw) })
     }
 
+    /// Create an empty animation bound to this context.
+    ///
+    /// The returned lifetime keeps this context alive and exclusively borrowed
+    /// until the animation is dropped, matching the C ABI requirement that an
+    /// animation be destroyed before its context.
+    pub fn create_animation(&mut self) -> Result<Animation<'_>> {
+        self.load_animation_with(|ctx, out| unsafe {
+            sys::termage_animation_create(ctx, out)
+        })
+    }
+
+    /// Load a GIF animation bound to this context.
+    pub fn load_gif_animation(&mut self, data: &[u8]) -> Result<Animation<'_>> {
+        self.load_animation_with(|ctx, out| unsafe {
+            sys::termage_animation_load_gif(
+                ctx,
+                data.as_ptr().cast::<c_void>(),
+                data.len(),
+                out,
+            )
+        })
+    }
+
+    /// Alias for [`Context::load_gif_animation`].
+    pub fn load_animation_gif(&mut self, data: &[u8]) -> Result<Animation<'_>> {
+        self.load_gif_animation(data)
+    }
+
+    /// Load an animated WebP bound to this context.
+    pub fn load_webp_animation(&mut self, data: &[u8]) -> Result<Animation<'_>> {
+        self.load_animation_with(|ctx, out| unsafe {
+            sys::termage_animation_load_webp(
+                ctx,
+                data.as_ptr().cast::<c_void>(),
+                data.len(),
+                out,
+            )
+        })
+    }
+
+    /// Alias for [`Context::load_webp_animation`].
+    pub fn load_animation_webp(&mut self, data: &[u8]) -> Result<Animation<'_>> {
+        self.load_webp_animation(data)
+    }
+
     /// Borrow the raw C handle.
     pub fn as_raw(&self) -> *mut sys::termage_context {
         self.raw
@@ -259,6 +329,24 @@ impl Context {
         }
         // SAFETY: C transferred ownership of a non-null image on OK.
         Ok(unsafe { Image::from_raw(image) })
+    }
+
+    fn load_animation_with<'ctx, F>(&'ctx mut self, f: F) -> Result<Animation<'ctx>>
+    where
+        F: FnOnce(
+            *mut sys::termage_context,
+            *mut *mut sys::termage_animation,
+        ) -> sys::termage_status,
+    {
+        let mut animation: *mut sys::termage_animation = ptr::null_mut();
+        let status = f(self.raw, &mut animation);
+        check(status)?;
+        if animation.is_null() {
+            return Err(crate::Error::from_status(crate::Status::OutOfMemory));
+        }
+        // SAFETY: C transferred ownership of a non-null animation on OK, and
+        // the lifetime marker binds it to this live context.
+        Ok(unsafe { Animation::from_raw(animation, self.raw) })
     }
 }
 

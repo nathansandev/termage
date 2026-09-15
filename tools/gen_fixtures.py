@@ -1,5 +1,18 @@
 #!/usr/bin/env python3
-"""Generate the small, deterministic PNG decoder golden files."""
+"""Generate deterministic PNG decoder and halfblock golden fixtures.
+
+Plan 020 fixture harness (no network, pure stdlib). Re-run after changing
+expected SGR layouts or decoder color-type cases:
+
+    python3 tools/gen_fixtures.py
+
+Outputs:
+  - tests/golden/png/*           decoder color-type / Adam7 goldens
+  - tests/golden/halfblock/*     exact halfblock SGR streams + quad PNG
+
+Half-block streams must stay byte-identical to the string constants in
+tests/unit/test_halfblock.c (truecolor / 256 / 16 for the 2x2 quad).
+"""
 
 from pathlib import Path
 import struct
@@ -8,6 +21,10 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "tests" / "golden" / "png"
+HALFBLOCK_OUT = ROOT / "tests" / "golden" / "halfblock"
+
+# U+2580 UPPER HALF BLOCK
+HALF = b"\xE2\x96\x80"
 
 
 def chunk(chunk_type: bytes, payload: bytes) -> bytes:
@@ -67,6 +84,7 @@ def write_png(
     palette: list[tuple[int, int, int]] | None = None,
     transparency: bytes | None = None,
     interlace: bool = False,
+    output_dir: Path | None = None,
 ) -> None:
     if interlace:
         raw = adam7_rows(rows)
@@ -81,7 +99,9 @@ def write_png(
         png += chunk(b"tRNS", transparency)
     png += chunk(b"IDAT", zlib.compress(raw, 9))
     png += chunk(b"IEND", b"")
-    (OUTPUT / name).write_bytes(png)
+    dest = output_dir if output_dir is not None else OUTPUT
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / name).write_bytes(png)
 
 
 def main() -> None:
@@ -133,6 +153,53 @@ def main() -> None:
         for y in range(5)
     ]
     write_png("adam7_rgba.png", 5, 5, 6, 8, adam7_rgba, interlace=True)
+
+    # Halfblock end-to-end quad: red/lime over blue/white (2x2 RGBA).
+    HALFBLOCK_OUT.mkdir(parents=True, exist_ok=True)
+    quad = [
+        [(255, 0, 0, 255), (0, 255, 0, 255)],
+        [(0, 0, 255, 255), (255, 255, 255, 255)],
+    ]
+    write_png(
+        "halfblock_quad.png", 2, 2, 6, 8, quad, output_dir=HALFBLOCK_OUT
+    )
+
+    # Exact SGR streams matching tests/unit/test_halfblock.c (cell 1x2, 2x1).
+    truecolor = (
+        b"\x1b[38;2;255;0;0;48;2;0;0;255m"
+        + HALF
+        + b"\x1b[38;2;0;255;0;48;2;255;255;255m"
+        + HALF
+        + b"\x1b[0m\n"
+    )
+    xterm256 = (
+        b"\x1b[38;5;9;48;5;12m"
+        + HALF
+        + b"\x1b[38;5;10;48;5;15m"
+        + HALF
+        + b"\x1b[0m\n"
+    )
+    xterm16 = (
+        b"\x1b[91;104m"
+        + HALF
+        + b"\x1b[92;107m"
+        + HALF
+        + b"\x1b[0m\n"
+    )
+    (HALFBLOCK_OUT / "truecolor_2x1.bin").write_bytes(truecolor)
+    (HALFBLOCK_OUT / "xterm256_2x1.bin").write_bytes(xterm256)
+    (HALFBLOCK_OUT / "xterm16_2x1.bin").write_bytes(xterm16)
+
+    # SGR run-length collapse: two identical red/blue cells → one SGR.
+    collapse = (
+        b"\x1b[38;2;255;0;0;48;2;0;0;255m" + HALF + HALF + b"\x1b[0m\n"
+    )
+    (HALFBLOCK_OUT / "truecolor_collapse_2x1.bin").write_bytes(collapse)
+
+    print(
+        f"wrote PNG goldens under {OUTPUT.relative_to(ROOT)} and "
+        f"halfblock goldens under {HALFBLOCK_OUT.relative_to(ROOT)}"
+    )
 
 
 if __name__ == "__main__":

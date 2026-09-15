@@ -13,7 +13,7 @@ import (
 	"runtime"
 	"testing"
 
-	"termage"
+	"github.com/nathansandev/termage/bindings/go/termage"
 )
 
 func TestVersion(t *testing.T) {
@@ -93,6 +93,105 @@ func TestCreateRGBADrawHalfblock(t *testing.T) {
 	}
 	if out.Len() == 0 {
 		t.Fatal("expected halfblock output bytes")
+	}
+}
+
+func TestCreateRGBARejectsShortBuffer(t *testing.T) {
+	ctx, err := termage.NewContext(&termage.Config{WriteFD: -1})
+	if err != nil {
+		t.Fatalf("NewContext: %v", err)
+	}
+	defer ctx.Close()
+
+	if _, err := ctx.CreateRGBA(make([]byte, 7), 2, 2, 8); !errors.Is(err, termage.ErrInvalidArgument) {
+		t.Fatalf("err = %v, want ErrInvalidArgument", err)
+	}
+}
+
+func TestAnimationOwnershipAndMetadata(t *testing.T) {
+	ctx, err := termage.NewContext(&termage.Config{
+		WriteFD:          -1,
+		ProtocolOverride: termage.ProtocolHalfblock,
+	})
+	if err != nil {
+		t.Fatalf("NewContext: %v", err)
+	}
+	anim, err := ctx.CreateAnimation()
+	if err != nil {
+		_ = ctx.Close()
+		t.Fatalf("CreateAnimation: %v", err)
+	}
+	frame0 := []byte{255, 0, 0, 255}
+	frame1 := []byte{0, 255, 0, 255}
+	if err := anim.FeedFrame(frame0, 1, 1, 4, 40); err != nil {
+		t.Fatalf("FeedFrame 0: %v", err)
+	}
+	if err := anim.FeedFrame(frame1, 1, 1, 4, 0); err != nil {
+		t.Fatalf("FeedFrame 1: %v", err)
+	}
+	if err := anim.SetLoop(2); err != nil {
+		t.Fatalf("SetLoop: %v", err)
+	}
+	if count, err := anim.FrameCount(); err != nil || count != 2 {
+		t.Fatalf("FrameCount = %d, %v", count, err)
+	}
+	if delay, err := anim.FrameDelay(1); err != nil || delay != 100 {
+		t.Fatalf("FrameDelay = %d, %v", delay, err)
+	}
+	pixels, stride, err := anim.FramePixels(1)
+	if err != nil || stride != 4 || !bytes.Equal(pixels, frame1) {
+		t.Fatalf("FramePixels = %v/%d, %v", pixels, stride, err)
+	}
+	if err := ctx.Close(); !errors.Is(err, termage.ErrAnimationLive) {
+		t.Fatalf("Close with live animation = %v, want ErrAnimationLive", err)
+	}
+	if err := anim.Close(); err != nil {
+		t.Fatalf("Animation.Close: %v", err)
+	}
+	if err := ctx.Close(); err != nil {
+		t.Fatalf("Context.Close: %v", err)
+	}
+}
+
+func TestAnimationFramePixelsReturnsCopiedFrame(t *testing.T) {
+	ctx, err := termage.NewContext(&termage.Config{
+		WriteFD:          -1,
+		ProtocolOverride: termage.ProtocolHalfblock,
+	})
+	if err != nil {
+		t.Fatalf("NewContext: %v", err)
+	}
+	defer ctx.Close()
+
+	anim, err := ctx.CreateAnimation()
+	if err != nil {
+		t.Fatalf("CreateAnimation: %v", err)
+	}
+	defer anim.Close()
+
+	frame0 := []byte{
+		255, 0, 0, 255, 0, 255, 0, 255,
+		0, 0, 255, 255, 255, 255, 0, 255,
+	}
+	frame1 := []byte{
+		0, 255, 255, 255, 255, 0, 255, 255,
+		255, 255, 255, 255, 0, 0, 0, 255,
+	}
+	want := append([]byte(nil), frame1...)
+	if err := anim.FeedFrame(frame0, 2, 2, 8, 40); err != nil {
+		t.Fatalf("FeedFrame 0: %v", err)
+	}
+	if err := anim.FeedFrame(frame1, 2, 2, 8, 0); err != nil {
+		t.Fatalf("FeedFrame 1: %v", err)
+	}
+	frame1[0] = 99
+
+	pixels, stride, err := anim.FramePixels(1)
+	if err != nil {
+		t.Fatalf("FramePixels: %v", err)
+	}
+	if stride != 8 || len(pixels) != len(want) || !bytes.Equal(pixels, want) {
+		t.Fatalf("FramePixels = %v/%d, want %v/8", pixels, stride, want)
 	}
 }
 
@@ -206,6 +305,28 @@ func TestCloseIdempotent(t *testing.T) {
 	}
 }
 
+func TestImageOutlivesContext(t *testing.T) {
+	ctx, err := termage.NewContext(nil)
+	if err != nil {
+		t.Fatalf("NewContext: %v", err)
+	}
+	img, err := ctx.CreateRGBA([]byte{1, 2, 3, 255}, 1, 1, 4)
+	if err != nil {
+		ctx.Close()
+		t.Fatalf("CreateRGBA: %v", err)
+	}
+
+	if err := ctx.Close(); err != nil {
+		t.Fatalf("Close context: %v", err)
+	}
+	if w, h, err := img.Size(); err != nil || w != 1 || h != 1 {
+		t.Fatalf("image after context close = %dx%d, %v", w, h, err)
+	}
+	if err := img.Close(); err != nil {
+		t.Fatalf("Close image: %v", err)
+	}
+}
+
 func TestFinalizerSafetyNet(t *testing.T) {
 	// Ensure finalizer path does not panic under GC pressure.
 	// We deliberately skip Close and force GC; the finalizer logs + destroys.
@@ -230,7 +351,6 @@ func findGoldenPNG(t *testing.T) string {
 	dir := filepath.Dir(file)
 	candidates := []string{
 		filepath.Join(dir, "../../../tests/golden/png/rgb_gradient.png"),
-		filepath.Join(dir, "contrib/../../../../tests/golden/png/rgb_gradient.png"),
 	}
 	for _, c := range candidates {
 		if st, err := os.Stat(c); err == nil && !st.IsDir() {

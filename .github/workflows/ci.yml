@@ -28,6 +28,450 @@ jobs:
         run: cmake --build build -j
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: ABI baseline check
+        run: |
+          # Header vs frozen baseline; on Linux also check shared exports.
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            scripts/abi-check.sh build/libtermage.so
+          else
+            scripts/abi-check.sh
+          fi
+
+  # Plan 055: keep the default/off feature leg explicit so the core build does
+  # not accidentally acquire a dynamic SVG dependency.
+  svg-off:
+    name: svg-off-default
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build
+      - name: Configure SVG-disabled build
+        run: |
+          cmake -B build/svg-off -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_SVG=OFF \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON
+      - name: Build and exercise disabled mapping
+        run: |
+          set -euo pipefail
+          cmake --build build/svg-off -j --target termage_shared test_svg test_iterm2
+          if ldd build/svg-off/libtermage.so | grep -E 'librsvg|libcairo|libgobject'; then
+            echo "error: TERMAGE_SVG=OFF shared library links an SVG runtime" >&2
+            exit 1
+          fi
+          out=$(build/svg-off/tests/test_svg 2>&1)
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" | grep -q 'SVG runtime is disabled or unavailable'
+          echo "ok: SVG remains disabled without runtime probing"
+
+  # Plan 055: a runtime leg is intentionally strict. Unit tests return 77 and
+  # print SKIP loudly when a distro image cannot provide the shared runtime;
+  # this job converts that skip into a failure so coverage is not implied.
+  svg-runtime:
+    name: svg-runtime-librsvg-cairo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SVG runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build \
+            librsvg2-2 libcairo2 libglib2.0-0
+      - name: Configure runtime-enabled build
+        run: |
+          cmake -B build/svg-runtime -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_SVG=ON \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON
+      - name: Build SVG tests
+        run: |
+          cmake --build build/svg-runtime -j --target termage_shared test_svg test_iterm2
+      - name: Verify runtime is dlopen-only
+        run: |
+          set -euo pipefail
+          if ldd build/svg-runtime/libtermage.so | grep -E 'librsvg|libcairo|libgobject'; then
+            echo "error: librsvg/cairo/gobject appeared as a link-time dependency" >&2
+            exit 1
+          fi
+          echo "ok: SVG runtime is not a link-time dependency"
+      - name: Require runtime coverage (no silent skip)
+        run: |
+          set -euo pipefail
+          for test_bin in build/svg-runtime/tests/test_svg \
+                          build/svg-runtime/tests/test_iterm2; do
+            set +e
+            output=$("$test_bin" 2>&1)
+            status=$?
+            set -e
+            printf '%s\n' "$output"
+            if [ "$status" -eq 77 ] || printf '%s\n' "$output" | grep -q 'SKIP:'; then
+              echo "error: SVG runtime test skipped: $test_bin" >&2
+              exit 1
+            fi
+            if [ "$status" -ne 0 ]; then
+              echo "error: SVG runtime test failed: $test_bin" >&2
+              exit "$status"
+            fi
+          done
+          echo "ok: librsvg/cairo SVG pipeline and iTerm2 PNG fallback ran"
+
+  conformance:
+    name: conformance-fake-pty
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build
+      - name: Configure with conformance harness
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON \
+            -DTERMAGE_BUILD_CONFORMANCE=ON
+      - name: Build harness + tools + unit contracts
+        run: |
+          cmake --build build -j --target \
+            termage_fake_terminal probecap test_kitty_graphics
+      - name: Fake PTY profiles
+        run: ctest --test-dir build -L conformance --output-on-failure
+      - name: Protocol conformance scripts (offline legs)
+        run: |
+          set -euo pipefail
+          # Non-tty CI: scripts must use harness/unit/probecap legs and not
+          # hard-fail; exit 77 only when nothing at all is runnable.
+          sh scripts/kitty-conformance.sh
+          sh scripts/iterm-conformance.sh
+          sh scripts/tmux-conformance.sh
+      - name: probecap --kitty-verbose flag
+        run: |
+          set -euo pipefail
+          out=$(build/tools/probecap --kitty-verbose --json)
+          echo "$out"
+          echo "$out" | grep -q '"kitty_verbose":true'
+      - name: ABI check (conformance tree)
+        run: scripts/abi-check.sh build/libtermage.so
+
+  codec-matrix:
+    name: codec-${{ matrix.jpeg }}-${{ matrix.webp }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - jpeg: vendor
+            webp: vendor
+          - jpeg: system
+            webp: vendor
+          - jpeg: vendor
+            webp: system
+          - jpeg: system
+            webp: system
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libjpeg-dev libwebp-dev
+      - name: Configure selected codec backends
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON \
+            -DTERMAGE_JPEG=${{ matrix.jpeg }} \
+            -DTERMAGE_WEBP=${{ matrix.webp }}
+      - name: Build
+        run: cmake --build build -j
+      - name: Unit and parity corpus
+        run: ctest --test-dir build --output-on-failure
+      - name: probecap reports selected codecs
+        run: |
+          build/tools/probecap --json > /tmp/probecap.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          value = json.loads(Path('/tmp/probecap.json').read_text())
+          expected = {
+              'jpeg_backend': '${{ matrix.jpeg }}',
+              'webp_backend': '${{ matrix.webp }}',
+          }
+          for key, wanted in expected.items():
+              if value.get(key) != wanted:
+                  raise SystemExit(f'{key}: expected {wanted}, got {value.get(key)}')
+          print('codec metadata:', expected)
+          PY
+      - name: Check system codec metadata
+        if: matrix.jpeg == 'system' || matrix.webp == 'system'
+        run: |
+          cmake --install build --prefix "$PWD/stage"
+          pc="stage/lib/pkgconfig/termage.pc"
+          test -f "$pc"
+          grep -q '^Requires.private:' "$pc"
+          if [ "${{ matrix.jpeg }}" = system ]; then
+            grep -Eq '(^|[[:space:]])libjpeg([[:space:]]|$)' "$pc"
+          fi
+          if [ "${{ matrix.webp }}" = system ]; then
+            grep -Eq '(^|[[:space:]])libwebp([[:space:]]|$)' "$pc"
+            grep -Eq '(^|[[:space:]])libwebpdemux([[:space:]]|$)' "$pc"
+          fi
+
+  codec-parity:
+    name: codec-parity-vendor-vs-system
+    runs-on: ubuntu-latest
+    needs: codec-matrix
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libjpeg-dev libwebp-dev python3
+      - name: Build vendored reference
+        run: |
+          cmake -B build/vendor -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON \
+            -DTERMAGE_JPEG=vendor -DTERMAGE_WEBP=vendor
+          cmake --build build/vendor --target test_parity -j
+          build/vendor/tests/parity/test_parity --output /tmp/termage-vendor.parity
+      - name: Build system comparison
+        run: |
+          cmake -B build/system -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON \
+            -DTERMAGE_JPEG=system -DTERMAGE_WEBP=system
+          cmake --build build/system --target test_parity -j
+          build/system/tests/parity/test_parity --output /tmp/termage-system.parity
+      - name: Enforce parity contract
+        run: |
+          python3 tests/parity/compare_parity.py \
+            /tmp/termage-vendor.parity /tmp/termage-system.parity
+
+  docs:
+    name: docs-and-links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3
+      - name: API doc coverage (check_docs.py)
+        run: python3 tools/check_docs.py
+      - name: Required docs present
+        run: |
+          set -euo pipefail
+          for f in \
+            docs/STYLE.md \
+            docs/api.md \
+            docs/embedding.md \
+            docs/terminals.md \
+            docs/packaging.md \
+            docs/vendoring.md \
+            docs/SECURITY.md \
+            docs/formats.md \
+            docs/sixel-conformance.md \
+            docs/iterm-conformance.md \
+            docs/kitty-conformance.md \
+            docs/tmux-conformance.md \
+            docs/abi-review.md \
+            vendor/jpeg/SELECTION.md \
+            vendor/webp/SOURCELIST.md \
+            LICENSE \
+            README.md \
+            scripts/iterm-conformance.sh \
+             scripts/kitty-conformance.sh \
+             scripts/tmux-conformance.sh \
+             scripts/sixel-conformance.sh \
+             scripts/check-bindings-abi.py \
+             scripts/publish-dry-run.sh \
+             scripts/abi-check.sh \
+             scripts/abi-baseline.txt \
+             tests/golden/crosslang/README.md \
+             tests/golden/crosslang/golden.hashes \
+             tests/golden/crosslang/run.sh; do
+            test -f "$f" || { echo "missing: $f"; exit 1; }
+          done
+          echo "required docs present"
+      - name: Plan 040/050 conformance + ABI soft-freeze strings
+        run: |
+          set -euo pipefail
+          grep -q -- '--kitty-verbose' tools/probecap.c
+          grep -q 'kitty_verbose' tools/probecap.c
+          grep -q 'kitty_graphics_error: yes' tests/conformance/fake_terminal.c
+          grep -q 'TestTwoContextTeardownIsolation' tests/unit/test_kitty_graphics.c
+          grep -q 'a=d,d=i' tests/unit/test_kitty_graphics.c
+          grep -q 'protocol-wide `d=a`' docs/kitty-conformance.md
+          grep -q 'Two-context isolation' docs/kitty-conformance.md
+          grep -q 'Soft-freeze' docs/abi-review.md
+          grep -q 'abi-baseline.txt' docs/abi-review.md
+          grep -q 'Feature verification log' docs/terminals.md
+          grep -q 'scripts/kitty-conformance.sh' docs/terminals.md
+          test -x scripts/iterm-conformance.sh
+          test -x scripts/kitty-conformance.sh
+          test -x scripts/tmux-conformance.sh
+          echo "ok: Plan 040/050 conformance/ABI/perf strings present"
+      - name: Plan 045 codec policy docs
+        run: |
+          set -euo pipefail
+          # formats.md: sniffing order, EXIF knob, CMYK note, system knobs.
+          grep -q 'TERMAGE_EXIF=off' docs/formats.md
+          grep -q 'EXIF orientation' docs/formats.md
+          grep -q 'TERMAGE_JPEG=vendor' docs/formats.md
+          grep -q 'TERMAGE_WEBP=vendor' docs/formats.md
+          grep -q 'CMYK' docs/formats.md
+          grep -q 'FF D8 FF' docs/formats.md
+          grep -q 'qoif' docs/formats.md
+          # packaging.md: CMake knobs + probecap codec fields.
+          grep -q 'TERMAGE_JPEG' docs/packaging.md
+          grep -q 'TERMAGE_WEBP' docs/packaging.md
+          grep -q 'jpeg_backend' docs/packaging.md
+          grep -q 'webp_backend' docs/packaging.md
+          grep -q 'Requires.private' docs/packaging.md
+          # vendoring.md: pins, bump policy, amalgamation always-vendor.
+          grep -q 'bump policy' docs/vendoring.md
+          grep -q 'libwebp' docs/vendoring.md
+          grep -q 'SELECTION.md' docs/vendoring.md
+          grep -q 'SOURCELIST.md' docs/vendoring.md
+          grep -q 'amalgamation' docs/vendoring.md
+          # Sample keeps the showpng name and documents --format=.
+          grep -q -- '--format=auto|png|jpeg|webp' samples/c/showpng.c
+          grep -q 'SHOW_FORMAT_QOI' samples/c/showpng.c
+          # probecap JSON schema includes codec backends.
+          grep -q 'jpeg_backend' tools/probecap.c
+          grep -q 'webp_backend' tools/probecap.c
+          echo "ok: Plan 045 codec policy docs and sample/tool strings present"
+      - name: Plan 055 SVG policy docs and wiring
+        run: |
+          set -euo pipefail
+          grep -q 'TERMAGE_SVG=ON' README.md
+          grep -q 'TERMAGE_SVG=OFF' docs/formats.md
+          grep -q 'dlopen' docs/packaging.md
+          grep -q 'premultiplied' docs/formats.md
+          grep -q 'iTerm2' docs/formats.md
+          test -f src/codec/svg.c
+          test -f src/codec/codec_svg.h
+          test -f tests/unit/test_svg.c
+          test -f tests/golden/svg/basic.svg
+          echo "ok: Plan 055 SVG docs, source, tests, and fixtures present"
+      - name: STYLE.md canonical DStyle links resolve
+        run: |
+          set -euo pipefail
+          # docs/STYLE.md points at the public DStyle repository on GitHub;
+          # the termage checkout never contains that tree.
+          test -f docs/STYLE.md
+          grep -q 'github.com/nathansandev/dstyle' docs/STYLE.md || {
+            echo "error: docs/STYLE.md must link github.com/nathansandev/dstyle" >&2
+            exit 1
+          }
+          for name in DStyle-C.md DStyle-C-ABI.md DStyle-C-Ownership.md DStyle-Cpp.md; do
+            grep -q "$name" docs/STYLE.md || {
+              echo "error: docs/STYLE.md must reference $name" >&2
+              exit 1
+            }
+          done
+          echo "ok: STYLE.md references the public DStyle repository"
+      - name: README internal markdown links
+        run: |
+          set -euo pipefail
+          # Resolve relative markdown links targets from README.md.
+          python3 - <<'PY'
+          import re, sys
+          from pathlib import Path
+          root = Path(".")
+          text = (root / "README.md").read_text(encoding="utf-8")
+          # [text](path) — skip URLs and pure anchors
+          links = re.findall(r"\[[^\]]*\]\(([^)]+)\)", text)
+          missing = []
+          for link in links:
+              target = link.strip()
+              if target.startswith(("http://", "https://", "mailto:", "#")):
+                  continue
+              target = target.split("#", 1)[0]
+              if not target:
+                  continue
+              path = (root / target).resolve()
+              try:
+                  path.relative_to(root.resolve())
+              except ValueError:
+                  # allow monorepo-absolute style only if exists
+                  pass
+              if not path.is_file():
+                  missing.append(link)
+          if missing:
+              print("broken README links:", file=sys.stderr)
+              for m in missing:
+                  print(f"  {m}", file=sys.stderr)
+              sys.exit(1)
+          print(f"ok: {len(links)} README link(s) checked")
+          PY
+
+  readme-sample:
+    name: readme-and-sample-compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build python3
+      - name: Configure + build library
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON
+          cmake --build build -j
+      - name: Compile README Example block verbatim
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re, sys
+          from pathlib import Path
+          text = Path("README.md").read_text(encoding="utf-8")
+          # First fenced C block under ## Example (or any ```c block that includes termage.h)
+          blocks = re.findall(r"```c\n(.*?)```", text, flags=re.S)
+          example = None
+          for b in blocks:
+              if "termage_context_create" in b and '#include "termage.h"' in b:
+                  example = b
+                  break
+          if example is None:
+              print("error: no README C example block found", file=sys.stderr)
+              sys.exit(1)
+          Path("/tmp/readme_example.c").write_text(example, encoding="utf-8")
+          print(f"extracted {len(example)} bytes to /tmp/readme_example.c")
+          PY
+          clang -std=c17 -Wall -Wextra -Wpedantic -Werror \
+            -Iinclude /tmp/readme_example.c build/libtermage.a -lm \
+            -o /tmp/readme_example
+          echo "README example linked ok"
+      - name: Compile samples/c/showpng.c
+        run: |
+          clang -std=c17 -Wall -Wextra -Wpedantic -Werror \
+            -Iinclude samples/c/showpng.c build/libtermage.a -lm \
+            -o /tmp/showpng_ci
+          echo "samples/c/showpng.c linked ok"
+      - name: showpng --format help surface
+        run: |
+          set -euo pipefail
+          /tmp/showpng_ci --help | grep -q -- '--format=auto|png|jpeg|webp'
+          /tmp/showpng_ci --help | grep -q 'qoi'
+          # Pinned wrong-format must not silently succeed via another codec.
+          if /tmp/showpng_ci --format=jpeg samples/data/chicky_512.png 8 4 \
+               >/tmp/showpng_fmt.out 2>/tmp/showpng_fmt.err; then
+            echo "error: --format=jpeg accepted a PNG" >&2
+            cat /tmp/showpng_fmt.err >&2
+            exit 1
+          fi
+          grep -qi 'load failed' /tmp/showpng_fmt.err
+          echo "ok: showpng --format pin rejects wrong codec"
+      - name: ABI check with shared library
+        run: scripts/abi-check.sh build/libtermage.so
 
   gcc:
     name: gcc-ubuntu
@@ -74,19 +518,24 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang python3
-      - name: Amalgamate
+      - name: Determinism — two independent runs byte-identical
         run: |
-          python3 tools/amalgamate.py
-          python3 tools/amalgamate.py
-          cmp dist/termage.c dist/termage.c
+          set -euo pipefail
+          rm -rf /tmp/termage-amalg-a /tmp/termage-amalg-b
+          python3 tools/amalgamate.py --out-dir /tmp/termage-amalg-a
+          python3 tools/amalgamate.py --out-dir /tmp/termage-amalg-b
+          cmp /tmp/termage-amalg-a/termage.c /tmp/termage-amalg-b/termage.c
+          cmp /tmp/termage-amalg-a/termage.h /tmp/termage-amalg-b/termage.h
+          echo "ok: two independent amalgamation runs are byte-identical"
       - name: Compile and run self-test
         run: |
           clang -std=c17 -Wall -Wextra -Wpedantic -Werror \
             -DTERMAGE_AMALGAMATION \
-            -o /tmp/t dist/termage.c
+            -o /tmp/t /tmp/termage-amalg-a/termage.c -lm
           /tmp/t
 
-  # Fuzz compile + short smoke when libFuzzer exists.
+  # Plan 000 gate: each fuzz target runs 60 s with zero findings.
+  # ubuntu-latest must provide libFuzzer; compile-only is not enough here.
   fuzz:
     name: fuzz-ubuntu
     runs-on: ubuntu-latest
@@ -105,6 +554,10 @@ jobs:
               n=$(find "$dir" -type f | wc -l)
               bytes=$(find "$dir" -type f -print0 | xargs -0 cat 2>/dev/null | wc -c)
               echo "  ${d}: ${n} files, ${bytes} bytes"
+              if [ "$n" -lt 1 ]; then
+                echo "error: corpus ${dir} has no seed files" >&2
+                exit 1
+              fi
             else
               echo "  ${d}: MISSING"
               exit 1
@@ -119,38 +572,34 @@ jobs:
             -DTERMAGE_WARNINGS_AS_ERRORS=ON
       - name: Build fuzz targets
         run: cmake --build build/fuzz -j
-      - name: Smoke run (libFuzzer only)
+      - name: Require libFuzzer + 60 s per target (Plan 000)
         run: |
           set -euo pipefail
-          # CMake caches whether libFuzzer linked successfully.
-          if grep -q '^TERMAGE_HAVE_LIBFUZZER:INTERNAL=1$' build/fuzz/CMakeCache.txt 2>/dev/null \
-             || grep -q 'libFuzzer available' build/fuzz/CMakeFiles/CMakeOutput.log 2>/dev/null; then
-            :
+          if ! grep -q '^TERMAGE_HAVE_LIBFUZZER:INTERNAL=1$' build/fuzz/CMakeCache.txt 2>/dev/null; then
+            echo "error: libFuzzer runtime unavailable on ubuntu-latest CI" >&2
+            echo "Plan 000 requires 60 s runnable fuzz per target; compile-only is not a CI pass." >&2
+            echo "See docs/SECURITY.md (local de-scope only)." >&2
+            exit 1
           fi
-          # Prefer detecting runnable binaries under build/fuzz/fuzz/.
           ran=0
           for target in fuzz_resp_parser fuzz_png fuzz_jpeg fuzz_webp fuzz_gif; do
             bin="build/fuzz/fuzz/${target}"
-            if [ -x "$bin" ]; then
-              case "$target" in
-                fuzz_resp_parser) corpus=tests/fuzz/corpora/resp ;;
-                fuzz_png)         corpus=tests/fuzz/corpora/png ;;
-                fuzz_jpeg)        corpus=tests/fuzz/corpora/jpeg ;;
-                fuzz_webp)        corpus=tests/fuzz/corpora/webp ;;
-                fuzz_gif)         corpus=tests/fuzz/corpora/gif ;;
-              esac
-              echo "Smoke: ${target} (${corpus}) max_total_time=15"
-              "$bin" "$corpus" -max_total_time=15 -timeout=5 -print_final_stats=1
-              ran=$((ran + 1))
-            else
-              echo "Compile-only: ${target} (no runnable fuzzer binary on this runner)"
+            if [ ! -x "$bin" ]; then
+              echo "error: missing runnable fuzzer binary: ${bin}" >&2
+              exit 1
             fi
+            case "$target" in
+              fuzz_resp_parser) corpus=tests/fuzz/corpora/resp ;;
+              fuzz_png)         corpus=tests/fuzz/corpora/png ;;
+              fuzz_jpeg)        corpus=tests/fuzz/corpora/jpeg ;;
+              fuzz_webp)        corpus=tests/fuzz/corpora/webp ;;
+              fuzz_gif)         corpus=tests/fuzz/corpora/gif ;;
+            esac
+            echo "Fuzz gate: ${target} (${corpus}) max_total_time=60"
+            "$bin" "$corpus" -max_total_time=60 -timeout=5 -print_final_stats=1
+            ran=$((ran + 1))
           done
-          if [ "$ran" -eq 0 ]; then
-            echo "All fuzz targets compile-verified only (libFuzzer runtime unavailable)."
-          else
-            echo "Ran ${ran} fuzz target smoke(s)."
-          fi
+          echo "ok: ran ${ran} fuzz target(s) for 60 s each (Plan 000 gate)"
 
   # Binding CI: build, test, and lint all language bindings.
   bindings-rust:
@@ -183,20 +632,29 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22.x"
-      # Go compiles bindings/go/termage/contrib; fail if it drifts from src/.
-      - name: Check contrib snapshot parity
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config
+      # The Go binding links the installed library via pkg-config; build and
+      # stage an install from the canonical tree (no committed C sources).
+      - name: Build and install libtermage
         working-directory: ${{ github.workspace }}
         run: |
-          set -euo pipefail
-          diff -rq src bindings/go/termage/contrib/src
-          symbols=$(grep -oE 'termage_animation_[a-z0-9_]+|termage_image_load_gif' include/termage.h | sort -u)
-          for s in $symbols; do
-            grep -q "$s" bindings/go/termage/contrib/termage.h || { echo "missing symbol: $s"; exit 1; }
-          done
-          echo "contrib snapshot is in sync"
+          cmake -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_BUILD_TESTS=OFF
+          cmake --build build -j
+          cmake --install build --prefix "$GITHUB_WORKSPACE/stage"
       - name: go vet
+        env:
+          PKG_CONFIG_PATH: ${{ github.workspace }}/stage/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ github.workspace }}/stage/lib
         run: go vet ./...
       - name: go test
+        env:
+          PKG_CONFIG_PATH: ${{ github.workspace }}/stage/lib/pkgconfig
+          LD_LIBRARY_PATH: ${{ github.workspace }}/stage/lib
         run: go test ./...
 
   bindings-cpp:
@@ -221,4 +679,132 @@ jobs:
             -I bindings/cpp/include -I include \
             samples/cpp/smoke.cpp -o /tmp/termage_cpp_smoke \
             build/libtermage.a -lm
-          /tmp/termage_cpp_smoke samples/data/chicky_512.png
+           /tmp/termage_cpp_smoke samples/data/chicky_512.png
+
+  # Plan 060: the four language surfaces must exercise the same public ABI
+  # operations and produce the same deterministic FNV-1a golden vector.
+  crosslang-golden:
+    name: cross-language-golden
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native and script toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build g++ python3
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+      - name: Configure deterministic C reference build
+        run: |
+          cmake -B build/crosslang -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DTERMAGE_BUILD_TESTS=OFF \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON
+          cmake --build build/crosslang -j --target termage_static
+      - name: Run C/C++/Rust/Go golden contract
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/termage-crosslang-cargo
+        run: bash tests/golden/crosslang/run.sh build/crosslang
+
+  bindings-abi-surface:
+    name: bindings-abi-surface
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check every public ABI symbol in all bindings
+        run: python3 scripts/check-bindings-abi.py
+
+  # Cross compilation is a smoke check only: target binaries are never run on
+  # the host. Missing distro cross packages or Rust targets are loud SKIPs,
+  # not false passes and not failures caused by an unavailable toolchain.
+  cross-compile-smoke:
+    name: cross-compile-${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: aarch64
+            target: aarch64-linux-gnu
+            rust_target: aarch64-unknown-linux-gnu
+            processor: aarch64
+            cc: aarch64-linux-gnu-gcc
+            cxx: aarch64-linux-gnu-g++
+            packages: gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+          - name: armhf
+            target: arm-linux-gnueabihf
+            rust_target: arm-unknown-linux-gnueabihf
+            processor: arm
+            cc: arm-linux-gnueabihf-gcc
+            cxx: arm-linux-gnueabihf-g++
+            packages: gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install or loudly skip unavailable target toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          if ! sudo apt-get install -y cmake ninja-build clang \
+              ${{ matrix.packages }}; then
+            echo "SKIP: ${{ matrix.target }} cross compiler packages are unavailable"
+            exit 0
+          fi
+          if ! command -v "${{ matrix.cc }}" >/dev/null 2>&1 || \
+             ! command -v "${{ matrix.cxx }}" >/dev/null 2>&1; then
+            echo "SKIP: ${{ matrix.target }} compiler commands are unavailable"
+            exit 0
+          fi
+          cmake -B "build/${{ matrix.target }}" -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR="${{ matrix.processor }}" \
+            -DCMAKE_C_COMPILER="${{ matrix.cc }}" \
+            -DCMAKE_CXX_COMPILER="${{ matrix.cxx }}" \
+            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+            -DTERMAGE_BUILD_TESTS=OFF \
+            -DTERMAGE_WARNINGS_AS_ERRORS=ON
+          cmake --build "build/${{ matrix.target }}" -j --target termage_static
+          echo "ok: C cross-compile smoke completed for ${{ matrix.target }}"
+
+      - name: Optional Rust target smoke (loud skip when target is absent)
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/termage-cross-target
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            echo "SKIP: rustup is unavailable; Rust cross-compile not attempted"
+            exit 0
+          fi
+          if ! command -v cargo >/dev/null 2>&1; then
+            echo "SKIP: cargo is unavailable; Rust cross-compile not attempted"
+            exit 0
+          fi
+          if ! rustup target list --installed | grep -qx '${{ matrix.rust_target }}'; then
+            echo "SKIP: Rust target ${{ matrix.rust_target }} is not installed"
+            exit 0
+          fi
+          if ! command -v '${{ matrix.cc }}' >/dev/null 2>&1; then
+            echo "SKIP: ${{ matrix.cc }} is unavailable for Rust target smoke"
+            exit 0
+          fi
+          case '${{ matrix.rust_target }}' in
+            aarch64-unknown-linux-gnu) export CC_aarch64_unknown_linux_gnu='${{ matrix.cc }}' ;;
+            arm-unknown-linux-gnueabihf) export CC_arm_unknown_linux_gnueabihf='${{ matrix.cc }}' ;;
+          esac
+          cargo build --manifest-path bindings/rust/Cargo.toml \
+            --target '${{ matrix.rust_target }}' --workspace
+          echo "ok: Rust cross-compile smoke completed for ${{ matrix.rust_target }}"
+
+  # This job intentionally never uploads. It exercises the release packaging
+  # path and prints the exact artifacts a publish job would upload.
+  publish-dry-run:
+    name: publish-dry-run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packaging toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang python3
+      - name: Build and inspect release artifacts without publishing
+        run: TERMAGE_PUBLISH_DRY_RUN=1 bash scripts/publish-dry-run.sh

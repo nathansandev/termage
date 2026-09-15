@@ -1,6 +1,8 @@
-# Weekly per-target fuzz soak (1 hour each when libFuzzer exists).
-# On runners without the fuzzer runtime this job degrades to compile-only,
-# matching the TERMAGE_FUZZING CMake fallback.
+# Weekly per-target fuzz soak (1 hour each).
+# Requires libFuzzer on ubuntu-latest (same hard gate as PR CI in ci.yml).
+# Local toolchains without libclang_rt.fuzzer may still use CMake's
+# compile-only fallback — that path is not a substitute for this soak.
+# See docs/SECURITY.md.
 name: fuzz
 
 on:
@@ -37,27 +39,29 @@ jobs:
             -DTERMAGE_BUILD_TESTS=OFF \
             -DTERMAGE_WARNINGS_AS_ERRORS=ON
           cmake --build build/fuzz -j
-      - name: Per-target soak (1h) or compile-only note
+      - name: Per-target soak (1h) — libFuzzer required
         run: |
           set -euo pipefail
+          if ! grep -q '^TERMAGE_HAVE_LIBFUZZER:INTERNAL=1$' build/fuzz/CMakeCache.txt 2>/dev/null; then
+            echo "error: libFuzzer runtime unavailable; weekly soak cannot run" >&2
+            exit 1
+          fi
           ran=0
           for target in fuzz_resp_parser fuzz_png fuzz_jpeg fuzz_webp fuzz_gif; do
             bin="build/fuzz/fuzz/${target}"
-            if [ -x "$bin" ]; then
-              case "$target" in
-                fuzz_resp_parser) corpus=tests/fuzz/corpora/resp ;;
-                fuzz_png)         corpus=tests/fuzz/corpora/png ;;
-                fuzz_jpeg)        corpus=tests/fuzz/corpora/jpeg ;;
-                fuzz_webp)        corpus=tests/fuzz/corpora/webp ;;
-                fuzz_gif)         corpus=tests/fuzz/corpora/gif ;;
-              esac
-              echo "Soak: ${target} for 3600s on ${corpus}"
-              "$bin" "$corpus" -max_total_time=3600 -timeout=10 -print_final_stats=1
-              ran=$((ran + 1))
-            else
-              echo "Compile-only: ${target} (libFuzzer runtime unavailable — soak skipped)"
+            if [ ! -x "$bin" ]; then
+              echo "error: missing runnable fuzzer binary: ${bin}" >&2
+              exit 1
             fi
+            case "$target" in
+              fuzz_resp_parser) corpus=tests/fuzz/corpora/resp ;;
+              fuzz_png)         corpus=tests/fuzz/corpora/png ;;
+              fuzz_jpeg)        corpus=tests/fuzz/corpora/jpeg ;;
+              fuzz_webp)        corpus=tests/fuzz/corpora/webp ;;
+              fuzz_gif)         corpus=tests/fuzz/corpora/gif ;;
+            esac
+            echo "Soak: ${target} for 3600s on ${corpus}"
+            "$bin" "$corpus" -max_total_time=3600 -timeout=10 -print_final_stats=1
+            ran=$((ran + 1))
           done
-          if [ "$ran" -eq 0 ]; then
-            echo "No runnable fuzz binaries; soak was compile-verified only."
-          fi
+          echo "ok: soaked ${ran} fuzz target(s) for 1h each"

@@ -8,6 +8,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
+#define STBI_NO_SIMD
 /* Matches TERMAGE_MAX_IMAGE_DIMENSION in include/termage.h (16384). */
 #define STBI_MAX_DIMENSIONS 16384
 

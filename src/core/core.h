@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "termage.h"
 
@@ -38,13 +39,41 @@ void Buffer_Clear(Buffer *buffer);
 
 /* ------------------------------- image -------------------------------- */
 
+/* Internal source format metadata.  This is deliberately not part of the
+ * public ABI: it lets protocol backends choose a lossless transport without
+ * exposing decoder details to callers. */
+typedef enum ImageFormat
+{
+    ImageFormat_Unknown = 0,
+    ImageFormat_Png,
+    ImageFormat_Jpeg,
+    ImageFormat_Webp,
+    ImageFormat_Gif,
+    ImageFormat_Qoi,
+    ImageFormat_Svg
+} ImageFormat;
+
+typedef struct KittyGraphicsLiveId KittyGraphicsLiveId;
+typedef struct SvgRuntime SvgRuntime;
+
 typedef struct Image
 {
     uint8_t *pixels; /* owned: RGBA8, width*4 rows of stride bytes */
     uint32_t width;
     uint32_t height;
     uint32_t stride;
-    uint32_t kittyGraphicsId; /* Kitty graphics image id; 0 = none */
+    uint32_t kittyGraphicsId; /* most recently used Kitty id; 0 = none */
+    uint8_t *sourceBytes; /* owned encoded input; NULL for pixel-created images */
+    size_t sourceSize;
+    ImageFormat sourceFormat;
+    char *sourcePath; /* owned duplicate for file-loaded images; nullable */
+    char *sourceAbsolutePath; /* canonical load-time path; nullable */
+    struct stat sourceFileStat; /* metadata for the bytes loaded from sourcePath */
+    bool sourceFileStatValid;
+    /* Entries remain owned by their Context.  Image destruction detaches the
+     * back-links but deliberately leaves the terminal id live until that
+     * Context performs its per-id cleanup. */
+    KittyGraphicsLiveId *kittyGraphicsBindings;
     bool isOpaque;    /* every alpha byte == 255 (allows RGB fast paths) */
     /* Additive animation metadata. Static images keep
      * frameCount == 1 and delayMs == 0. Multi-frame payloads live on
@@ -63,6 +92,13 @@ termage_status Image_CreateRgba(Image **out, const uint8_t *pixels,
 termage_status Image_CreateOwned(Image **out, uint8_t *pixels,
                                  uint32_t width, uint32_t height,
                                  uint32_t stride, bool isOpaque);
+termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes,
+                                      size_t size, ImageFormat format);
+void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size,
+                             ImageFormat format, char *pathOwned);
+void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
+                                    const struct stat *fileStat);
+char *Image_DuplicatePath(const char *path);
 void Image_Destroy(Image *image);
 
 /* ---------------------------- backend vtable --------------------------- */
@@ -105,17 +141,33 @@ typedef struct Context
     /* emit scratch; flushed by termage_flush / draw */
     Buffer emitBuffer;
 
-    /* Kitty graphics image-id registry. nextKittyGraphicsId is the next value to
-     * hand out; ids are monotonically increasing from 1 and never reused.
-     * 0 on Image.kittyGraphicsId means "unassigned". 32-bit space is treated as
-     * non-wrapping in practice. */
+    /* Bytes read while probing that were not recognized as probe replies.
+     * Keeping this separate from emitBuffer lets host-driven probing consume
+     * a mixed tty stream without losing keystrokes or malformed replies. */
+    Buffer probePassthrough;
+
+    /* Kitty graphics image-id registry.  Entries are owned by this Context;
+     * teardown deletes only these ids, never the terminal's global image set.
+     * nextKittyGraphicsId is the next value to hand out; ids are monotonically
+     * increasing from 1 and never reused within this context. */
     uint32_t nextKittyGraphicsId;
+    KittyGraphicsLiveId *kittyGraphicsLiveIds;
+    size_t kittyGraphicsLiveCount;
 
     /* probe state (filled by detection) */
     struct RespParser *probeParser;
+    /* Reused by the SIXEL cursor query.  Keep it separate from probeParser:
+     * probing and drawing can have independent parser streams. */
+    struct RespParser *sixelParser;
     int probeActive;
     int probeResolvedMask;
     bool tmuxWrap;
+
+    /* Optional SVG runtime. The slot is opaque here so the core/context ABI
+     * never depends on librsvg, cairo, or GLib layouts. It is loaded lazily
+     * by the SVG decoder. Context destruction releases its snapshot; the
+     * process-pinned runtime libraries remain loaded for safe reuse. */
+    SvgRuntime *svgRuntime;
 
     /* Probe policy for the next Probe_Begin/Run (set by detect; not cleared
      * by Probe_Discard). probeQueryMask 0 = send every query; otherwise a
@@ -127,12 +179,30 @@ typedef struct Context
     int probeSkipKittyGraphicsWait;
 } Context;
 
+struct KittyGraphicsLiveId
+{
+    uint32_t id;
+    Context *context;
+    Image *image; /* nullable for Kitty animation ids */
+    KittyGraphicsLiveId *nextContext;
+    KittyGraphicsLiveId *nextImage;
+};
+
 termage_status Context_Init(Context *context, const termage_config *config);
 void Context_Deinit(Context *context);
 termage_status Context_Emit(Context *context, const void *data, size_t size);
 termage_status Context_Flush(Context *context);
 termage_status Context_ResolveBackend(Context *context);
 const BackendVTable *Backend_Get(termage_protocol protocol);
+uint32_t Context_KittyGraphics_AllocateId(Context *context);
+bool Context_KittyGraphics_HasId(const Context *context, uint32_t id);
+uint32_t Context_KittyGraphics_FindImageId(const Context *context,
+                                           const Image *image);
+termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id,
+                                                Image *image);
+void Context_KittyGraphics_UnregisterId(Context *context, uint32_t id);
+void Context_KittyGraphics_DetachImage(Image *image);
+void Context_KittyGraphics_ClearIds(Context *context);
 
 /* ---------------------------- animation ------------------------------- */
 

@@ -1,0 +1,8 @@
+# Cross-language golden contract v1.
+# Format: language FNV-1a-64(stdout), lower-case hexadecimal.
+# The programs deliberately write the 11-byte token "hello world" only after
+# checking the same context/image/animation API results.
+c 779a65e7023cd2e7
+cpp 779a65e7023cd2e7
+rust 779a65e7023cd2e7
+go 779a65e7023cd2e7

@@ -4,8 +4,10 @@ use termage_sys as sys;
 
 use crate::error::{check, Result};
 
-/// An RGBA image owned by the caller (and logically tied to the context that
-/// created it).
+/// An RGBA image independently owned by the caller.
+///
+/// An image may be dropped before or after its [`Context`](crate::Context).
+/// A live context is required only for operations that draw the image.
 ///
 /// Destroyed exactly once on [`Drop`] via `termage_image_destroy`.
 pub struct Image {

@@ -1,6 +1,10 @@
 termage_animation_create
 termage_animation_destroy
 termage_animation_feed_frame
+termage_animation_get_frame_count
+termage_animation_get_frame_delay
+termage_animation_get_frame_pixels
+termage_animation_get_size
 termage_animation_load_gif
 termage_animation_load_webp
 termage_animation_play
@@ -21,6 +25,7 @@ termage_image_destroy
 termage_image_get_size
 termage_image_load
 termage_image_load_file
+termage_image_load_gif
 termage_image_load_jpeg
 termage_image_load_png
 termage_image_load_png_file
@@ -28,5 +33,6 @@ termage_image_load_webp
 termage_probe_begin
 termage_probe_end
 termage_probe_feed
+termage_probe_read_passthrough
 termage_status_string
 termage_version

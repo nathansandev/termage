@@ -1,4 +1,5 @@
 #include "codec/codec.h"
+#include "codec/jpeg_backend.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -136,6 +137,7 @@ static uint8_t Test_SourcePixel(TestPixelKind kind, uint32_t x, uint32_t y,
 static bool Test_MatchesLossy(const Image *image, uint32_t width,
                               uint32_t height, TestPixelKind kind)
 {
+    int tolerance = strcmp(Jpeg_Backend_Name(), "system") == 0 ? 8 : 3;
     size_t pixelCount = (size_t)width * (size_t)height;
     size_t pixelIndex;
 
@@ -156,7 +158,7 @@ static bool Test_MatchesLossy(const Image *image, uint32_t width,
                 difference = -difference;
             }
 
-            if (difference > 3)
+            if (difference > tolerance)
             {
                 fprintf(stderr,
                         "FAIL: lossy pixel %zu channel %zu: got %d expected %d\n",

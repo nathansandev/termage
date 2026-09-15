@@ -1,11 +1,270 @@
 #include "core.h"
 
+#include "codec/codec_svg.h"
 #include "detect/resp_parser.h"
 #include "passthrough/tmux.h"
 
 #include <errno.h>
 #include <stdlib.h>
 #include <unistd.h>
+
+static void Context_KittyGraphics_UnlinkImageEntry(
+    KittyGraphicsLiveId *entry)
+{
+    KittyGraphicsLiveId **cursor;
+
+    if (entry == NULL || entry->image == NULL)
+    {
+        return;
+    }
+
+    cursor = &entry->image->kittyGraphicsBindings;
+
+    while (*cursor != NULL)
+    {
+        if (*cursor == entry)
+        {
+            *cursor = entry->nextImage;
+            break;
+        }
+
+        cursor = &(*cursor)->nextImage;
+    }
+
+    entry->nextImage = NULL;
+    entry->image = NULL;
+}
+
+static void Context_KittyGraphics_UnlinkContextEntry(
+    Context *context, KittyGraphicsLiveId *entry)
+{
+    KittyGraphicsLiveId **cursor;
+
+    if (context == NULL || entry == NULL)
+    {
+        return;
+    }
+
+    cursor = &context->kittyGraphicsLiveIds;
+
+    while (*cursor != NULL)
+    {
+        if (*cursor == entry)
+        {
+            *cursor = entry->nextContext;
+            break;
+        }
+
+        cursor = &(*cursor)->nextContext;
+    }
+
+    entry->nextContext = NULL;
+}
+
+static void Context_KittyGraphics_RemoveEntry(Context *context,
+                                              KittyGraphicsLiveId *entry)
+{
+    if (context == NULL || entry == NULL)
+    {
+        return;
+    }
+
+    Context_KittyGraphics_UnlinkContextEntry(context, entry);
+    Context_KittyGraphics_UnlinkImageEntry(entry);
+
+    if (context->kittyGraphicsLiveCount > 0U)
+    {
+        context->kittyGraphicsLiveCount -= 1U;
+    }
+
+    free(entry);
+}
+
+uint32_t Context_KittyGraphics_AllocateId(Context *context)
+{
+    uint32_t id;
+
+    if (context == NULL)
+    {
+        return 0U;
+    }
+
+    if (context->nextKittyGraphicsId == 0U)
+    {
+        context->nextKittyGraphicsId = 1U;
+    }
+
+    id = context->nextKittyGraphicsId;
+
+    if (context->nextKittyGraphicsId < UINT32_MAX)
+    {
+        context->nextKittyGraphicsId += 1U;
+    }
+
+    return id;
+}
+
+bool Context_KittyGraphics_HasId(const Context *context, uint32_t id)
+{
+    const KittyGraphicsLiveId *entry;
+
+    if (context == NULL || id == 0U)
+    {
+        return false;
+    }
+
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
+         entry = entry->nextContext)
+    {
+        if (entry->id == id)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+uint32_t Context_KittyGraphics_FindImageId(const Context *context,
+                                           const Image *image)
+{
+    const KittyGraphicsLiveId *entry;
+
+    if (context == NULL || image == NULL)
+    {
+        return 0U;
+    }
+
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
+         entry = entry->nextContext)
+    {
+        if (entry->image == image)
+        {
+            return entry->id;
+        }
+    }
+
+    return 0U;
+}
+
+termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id,
+                                                Image *image)
+{
+    KittyGraphicsLiveId *entry;
+
+    if (context == NULL || id == 0U)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
+         entry = entry->nextContext)
+    {
+        if (entry->id == id)
+        {
+            return entry->image == image ? TERMAGE_STATUS_OK
+                                         : TERMAGE_STATUS_INVALID_ARGUMENT;
+        }
+    }
+
+    entry = malloc(sizeof *entry);
+
+    if (entry == NULL)
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    entry->id = id;
+    entry->context = context;
+    entry->image = image;
+    entry->nextContext = context->kittyGraphicsLiveIds;
+    entry->nextImage = NULL;
+    context->kittyGraphicsLiveIds = entry;
+    context->kittyGraphicsLiveCount += 1U;
+
+    if (image != NULL)
+    {
+        entry->nextImage = image->kittyGraphicsBindings;
+        image->kittyGraphicsBindings = entry;
+    }
+
+    return TERMAGE_STATUS_OK;
+}
+
+void Context_KittyGraphics_UnregisterId(Context *context, uint32_t id)
+{
+    KittyGraphicsLiveId *entry;
+
+    if (context == NULL || id == 0U)
+    {
+        return;
+    }
+
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
+         entry = entry->nextContext)
+    {
+        if (entry->id == id)
+        {
+            Context_KittyGraphics_RemoveEntry(context, entry);
+            return;
+        }
+    }
+}
+
+void Context_KittyGraphics_DetachImage(Image *image)
+{
+    KittyGraphicsLiveId *entry;
+
+    if (image == NULL)
+    {
+        return;
+    }
+
+    entry = image->kittyGraphicsBindings;
+    image->kittyGraphicsBindings = NULL;
+
+    while (entry != NULL)
+    {
+        KittyGraphicsLiveId *next = entry->nextImage;
+
+        entry->nextImage = NULL;
+        entry->image = NULL;
+        entry = next;
+    }
+}
+
+void Context_KittyGraphics_ClearIds(Context *context)
+{
+    KittyGraphicsLiveId *entry;
+
+    if (context == NULL)
+    {
+        return;
+    }
+
+    entry = context->kittyGraphicsLiveIds;
+    context->kittyGraphicsLiveIds = NULL;
+    context->kittyGraphicsLiveCount = 0U;
+
+    while (entry != NULL)
+    {
+        KittyGraphicsLiveId *next = entry->nextContext;
+
+        if (entry->image != NULL)
+        {
+            if (entry->image->kittyGraphicsId == entry->id)
+            {
+                entry->image->kittyGraphicsId = 0U;
+            }
+
+            Context_KittyGraphics_UnlinkImageEntry(entry);
+        }
+
+        entry->nextContext = NULL;
+        free(entry);
+        entry = next;
+    }
+}
 
 static termage_status Context_ValidateConfig(const termage_config *config)
 {
@@ -84,6 +343,12 @@ termage_status Context_Init(Context *context, const termage_config *config)
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
+    if (!Buffer_Init(&context->probePassthrough, 0))
+    {
+        Buffer_Destroy(&context->emitBuffer);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
     context->backend = Backend_Get(context->protocol);
 
     return TERMAGE_STATUS_OK;
@@ -99,12 +364,16 @@ void Context_Deinit(Context *context)
     if (context->backend != NULL && context->backend->DeleteAll != NULL &&
         context->protocolResolved)
     {
-        context->backend->DeleteAll(context);
+        (void)context->backend->DeleteAll(context);
     }
 
-    /* Flush pending teardown bytes (e.g. Kitty graphics protocol delete-all) before the emit
-     * buffer is destroyed. */
+    /* Flush pending teardown bytes (e.g. per-id Kitty graphics cleanup) before
+     * the emit buffer is destroyed. */
     (void)Context_Flush(context);
+
+    /* DeleteAll normally clears this list after its command has been buffered.
+     * Keep deinit robust if a backend failed while building cleanup output. */
+    Context_KittyGraphics_ClearIds(context);
 
     if (context->probeParser != NULL)
     {
@@ -113,7 +382,18 @@ void Context_Deinit(Context *context)
         context->probeParser = NULL;
     }
 
+    if (context->sixelParser != NULL)
+    {
+        RespParser_Destroy(context->sixelParser);
+        free(context->sixelParser);
+        context->sixelParser = NULL;
+    }
+
+    Svg_Runtime_Destroy(context->svgRuntime);
+    context->svgRuntime = NULL;
+
     Buffer_Destroy(&context->emitBuffer);
+    Buffer_Destroy(&context->probePassthrough);
     context->backend = NULL;
 }
 
@@ -213,6 +493,18 @@ termage_status Context_Flush(Context *context)
         if (status == TERMAGE_STATUS_OK && remaining == 0u)
         {
             Buffer_Clear(&context->emitBuffer);
+        }
+        else if (offset > 0U && !hasWrappedBuffer)
+        {
+            /* Keep only bytes which the fd has not accepted.  Retaining the
+             * already-written prefix would duplicate output when the caller
+             * retries after a short write followed by an error.  Wrapped
+             * streams cannot be mapped back byte-for-byte (tmux doubles ESC
+             * bytes), so retain the original stream in that case rather than
+             * risk dropping data. */
+            memmove(context->emitBuffer.data,
+                    context->emitBuffer.data + offset, remaining);
+            context->emitBuffer.count = remaining;
         }
     }
     else

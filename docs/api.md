@@ -10,12 +10,41 @@ Within a minor version (`0.1.x`):
 
 - **Additive only.** New functions, new trailing struct fields (with
   zero-init defaults), and new enum values at the end are allowed.
-- **Forbidden without a major bump:** removing symbols, changing
+- **Forbidden without a version/SOVERSION bump:** removing symbols, changing
   signatures, reordering/removing struct fields, renumbering enums,
   changing ownership contracts documented here.
 
-Baseline symbol list: the public API in `include/termage.h` (including the
-animation additions). Enforce with `scripts/abi-check.sh`.
+**Shared-object policy:** CMake sets `SOVERSION` to `PROJECT_VERSION_MINOR`
+(`TERMAGE_VERSION_MINOR`). For `0.1.0` the SONAME is `libtermage.so.1`.
+Additive changes inside `0.1.x` do not bump SOVERSION. This matches Plan 000
+(“SOVERSION = minor until the freeze”); a later release may switch to a
+major-based scheme only by updating CMake, this section, and
+`docs/packaging.md` together.
+
+Baseline symbol list: `scripts/abi-baseline.txt` (every public `termage_*`
+function in `include/termage.h`, including animation additions). Enforce with
+`scripts/abi-check.sh` (header presence always; shared exports on Linux CI).
+
+**Soft-freeze checkpoint (Plans 040 / 050, 2026-09-11):** after iTerm2 and
+Kitty graphics transport completion the still-image + detect + draw surface is
+soft-frozen under the rules above. Review notes, ownership locks (including
+Kitty per-id cleanup and two-context isolation), and follow-ups:
+[abi-review.md](abi-review.md).
+
+### Canonical ownership model
+
+Every public handle is caller-owned. A context owns its emit/probe state and
+the Kitty graphics IDs it has successfully registered, but it does **not** own
+image or animation handles. Images may be destroyed independently, before or
+after their context; a live context is required only for drawing. Animations
+are also caller-owned, but remain bound to their context for playback and must
+be destroyed before that context. Context teardown removes only its own Kitty
+IDs, one ID at a time, and never sends Kitty's global delete-all command.
+
+All byte and path arguments are borrowed for the call. Image loaders retain a
+private copy of encoded bytes, and file loaders also retain a private path
+copy; neither retained allocation changes the public ABI or transfers
+ownership of the caller's input.
 
 ## Version macros
 
@@ -26,6 +55,7 @@ animation additions). Enforce with `scripts/abi-check.sh`.
 | `TERMAGE_DEFAULT_PROBE_TIMEOUT_MS` | `200` | |
 | `TERMAGE_MAX_IMAGE_DIMENSION` | `16384` | Per axis |
 | `TERMAGE_MAX_IMAGE_PIXELS` | `67108864` | 64 MP |
+| `TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES` | `268435456` | 256 MiB PNG inflate + RGBA working set; equals `TERMAGE_MAX_IMAGE_PIXELS * 4` (Plan 020) |
 | `TERMAGE_DEFAULT_BG_RGBA` | `0xFF000000` | Opaque black |
 | `TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW` | `3072` | Kitty graphics protocol APC chunking |
 
@@ -80,7 +110,9 @@ typedef int (*termage_write_fn)(void *user_data, const void *data, size_t size);
 | `data` | non-null when `size > 0` | borrow (library); valid only for the call |
 | `size` | — | byte count |
 
-**Returns:** `0` on success, nonzero on error (becomes `TERMAGE_STATUS_IO`).
+**Returns:** `0` on success, nonzero on error (becomes `TERMAGE_STATUS_IO`). The
+callback is all-or-nothing from termage's perspective; it must not report
+success after consuming only part of the buffer.
 
 ---
 
@@ -210,7 +242,9 @@ On failure `*context` is left NULL.
 void termage_context_destroy(termage_context *context);
 ```
 
-NULL-safe. Destroys images and animations still owned by the context.
+NULL-safe. Does not destroy caller-owned images or animations. If the resolved
+backend is Kitty graphics, it deletes only the live IDs registered by this
+context, using per-ID delete commands; other contexts' IDs are untouched.
 
 ---
 
@@ -307,6 +341,25 @@ side effect on the context.
 
 ---
 
+## `termage_probe_read_passthrough`
+
+```c
+termage_status termage_probe_read_passthrough(termage_context *context,
+                                              void *data, size_t capacity,
+                                              size_t *size);
+```
+
+Copies and consumes, in FIFO order, bytes fed during probing that were not
+recognized as capability replies. This includes ordinary input, malformed
+terminal replies, and an incomplete escape/string flushed by
+`termage_probe_end`. `data` may be NULL only when `capacity == 0`; `size` is
+required. A zero-capacity call does not consume bytes.
+
+**Status:** `OK`, `INVALID_ARGUMENT`, `OUT_OF_MEMORY` (only reported by the
+feed/end operation that could not retain a byte).
+
+---
+
 ## `termage_image_load`
 
 ```c
@@ -315,8 +368,10 @@ termage_status termage_image_load(termage_context *context,
                                   termage_image **image);
 ```
 
-Sniffing loader (magic bytes). Formats: PNG, JPEG, WebP, GIF, QOI
-(and SVG when librsvg is dlopen-able).
+Sniffing loader (magic bytes). Formats: PNG, JPEG, WebP, GIF, QOI, and static
+SVG when the optional `TERMAGE_SVG=ON` runtime front end is enabled. SVG
+candidates are recognized from a BOM/whitespace/XML prologue followed by
+`<svg` within 1 KiB.
 
 | Param | Nullability | Ownership |
 | --- | --- | --- |
@@ -324,7 +379,9 @@ Sniffing loader (magic bytes). Formats: PNG, JPEG, WebP, GIF, QOI
 | `image` | non-null | out: caller owns on OK |
 
 **Status:** `OK`, `INVALID_ARGUMENT`, `OUT_OF_MEMORY`, `DECODE`,
-`UNSUPPORTED`. On failure `*image` unchanged.
+`UNSUPPORTED`. An empty, unknown, or invalidly framed input returns
+`DECODE`; `UNSUPPORTED` is reserved for a recognized optional feature that is
+not available. On failure `*image` unchanged.
 
 ---
 
@@ -338,7 +395,16 @@ termage_status termage_image_load_file(termage_context *context,
 
 Reads up to `TERMAGE_MAX_FILE_BYTES`, then sniffs.
 
+The decoded image owns a copy of the encoded file bytes and a copy of `path`.
+The path is used only as a best-effort local Kitty transport optimization and
+is validated again when drawing; deleting or changing the file never invalidates
+the image because direct byte fallback remains available.
+
 **Status:** includes `IO` on read failure.
+
+With `TERMAGE_SVG=ON`, file-loaded SVG follows the same retained-source and
+caller-owned image contract. A disabled build or missing librsvg/cairo/gobject
+runtime reports `UNSUPPORTED`; malformed SVG reports `DECODE`.
 
 ---
 
@@ -352,6 +418,12 @@ termage_status termage_image_load_png(termage_context *context,
 
 Explicit PNG. Format mismatch → `DECODE`.
 
+**Limits (Plan 020):** dims ≤ `TERMAGE_MAX_IMAGE_DIMENSION`, pixels ≤
+`TERMAGE_MAX_IMAGE_PIXELS`, and inflate/RGBA working set ≤
+`TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES`. All three are checked **before** the
+decoder allocates IDAT, inflate, or RGBA buffers; oversize input returns
+`DECODE` without a large allocation.
+
 ---
 
 ## `termage_image_load_png_file`
@@ -361,6 +433,11 @@ termage_status termage_image_load_png_file(termage_context *context,
                                            const char *path,
                                            termage_image **image);
 ```
+
+Same limits as `termage_image_load_png` after the file read
+(`TERMAGE_MAX_FILE_BYTES`).
+
+The image retains the file's encoded PNG bytes and a private copy of `path`.
 
 ---
 
@@ -372,6 +449,15 @@ termage_status termage_image_load_jpeg(termage_context *context,
                                        termage_image **image);
 ```
 
+Explicit JPEG loader. The selected CMake backend is either the pinned vendor
+decoder or system libjpeg/libjpeg-turbo; the ABI and dimension/pixel limits are
+identical. Baseline and progressive JPEG are supported. EXIF orientation 1–8
+is applied by default; `TERMAGE_EXIF=off` disables that post-decode transform.
+Malformed EXIF is ignored. CMYK/YCCK is converted to unprofiled RGBA8 with a
+simple decoder-defined conversion.
+
+**Status:** `OK`, `INVALID_ARGUMENT`, `OUT_OF_MEMORY`, `DECODE`.
+
 ---
 
 ## `termage_image_load_webp`
@@ -382,7 +468,12 @@ termage_status termage_image_load_webp(termage_context *context,
                                        termage_image **image);
 ```
 
-Still WebP (first frame / static). Animated WebP → animation API.
+Still WebP (first frame / static). Animated WebP → animation API. The selected
+backend is the vendored decode/demux subset or system `libwebp` plus
+`libwebpdemux`; feature parsing and common limits happen before the RGBA
+allocation.
+
+**Status:** `OK`, `INVALID_ARGUMENT`, `OUT_OF_MEMORY`, `DECODE`.
 
 ---
 
@@ -436,7 +527,9 @@ both must be non-null.
 void termage_image_destroy(termage_image *image);
 ```
 
-NULL-safe. Images must not outlive their context.
+NULL-safe. The image is caller-owned and may be destroyed before or after its
+context. Destroying an image does not emit terminal I/O; any Kitty ID already
+registered by a context remains in that context's cleanup set until teardown.
 
 ---
 
@@ -455,6 +548,34 @@ termage_status termage_draw(termage_context *context,
 Requires a resolved protocol (detect or override).  
 **Status:** `OK`, `INVALID_ARGUMENT`, `UNSUPPORTED`, `IO`, `ENCODE`,
 `PROTOCOL`, `OUT_OF_MEMORY`.
+
+**Half-block (Plan 020):** when the resolved protocol is
+`TERMAGE_PROTOCOL_HALFBLOCK`, draw scales/composites to cell metrics and
+emits Unicode upper-half-block (`U+2580`) cells with SGR fg/bg pairs.
+`termage_config.color_depth_hint` selects truecolor (`24`, default),
+xterm-256 (`256`), or VGA 16 (`16`). Output is relative to the current
+cursor (no absolute CUP on the first row); each cell row ends with
+`SGR 0` + newline so BCE terminals do not bleed the background. Callers
+should `termage_flush` after draw. Exact streams are pinned by
+`tests/unit/test_halfblock.c` and `tests/golden/halfblock/`.
+
+**iTerm2 / OSC 1337:** an image loaded from PNG, GIF, JPEG, or WebP bytes is
+sent with those original encoded bytes, base64-encoded exactly once. This
+preserves terminal-side formats such as GIF animation and avoids a local
+decode/re-encode round trip. Images created with `termage_image_create_rgba`,
+QOI images, SVG images, and any other image without a supported retained source
+fall back to the existing scaled, composited PNG encoder. Original-byte
+passthrough also means post-decode transforms (for example JPEG EXIF
+orientation) are not applied to that iTerm2 payload.
+
+**Kitty graphics:** retained PNGs use `t=f` only on Kitty or Ghostty hosts when
+the retained path is a readable regular local file and no SSH environment is
+present. Konsole and unknown terminals always use inline `t=d,f=100`. The path
+is base64-encoded as required by Kitty. Over SSH, after a path validation
+failure, or when no path is retained, termage falls back to direct `t=d,f=100`
+PNG bytes (and preserves the existing raw/PNG selection for pixel-created and
+non-PNG images). All transmit commands are built before they are appended to
+the context emit buffer.
 
 ---
 
@@ -487,7 +608,10 @@ Cell-grid region clear where the protocol supports it.
 termage_status termage_flush(termage_context *context);
 ```
 
-Pushes buffered emit bytes to `write_fn` / `write_fd`.  
+Pushes buffered emit bytes to `write_fn` / `write_fd`. File-descriptor writes
+are retried across short writes and `EINTR`. If a later write fails, the
+already-accepted prefix is removed from the pending buffer so retrying flush
+does not duplicate it.
 **Status:** `OK`, `INVALID_ARGUMENT`, `IO`.
 
 ---
@@ -496,9 +620,9 @@ Pushes buffered emit bytes to `write_fn` / `write_fd`.
 
 ### Ownership
 
-Create/load → caller owns `termage_animation *`. Bound to a context;
-destroy before or with the context. NULL-safe destroy. Frames copied on
-feed/load.
+Create/load → caller owns `termage_animation *`. It is bound to a context for
+playback and must be destroyed before that context; context teardown never
+destroys the animation handle. NULL-safe destroy. Frames copied on feed/load.
 
 ### Playback model
 
@@ -625,3 +749,40 @@ termage_status termage_animation_stop(termage_animation *animation);
 - No global mutable state.
 - One context per thread, or external synchronization.
 - Returned version/status strings are static and immutable.
+
+---
+
+## Plan 020 API review checkpoint
+
+First real consumer: `samples/c/showpng.c` (path is `samples/`, not
+`examples/`). Surface exercised end-to-end:
+
+| Call | Notes |
+| --- | --- |
+| `termage_context_create` + `termage_config` | `write_fd`, optional `protocol_override`, `color_depth_hint` |
+| `termage_detect` / env `TERMAGE_PROTOCOL` | NONE or non-tty → sample forces halfblock |
+| `termage_image_load_png_file` | PNG limits above; ownership: caller destroys image |
+| `termage_draw` + `termage_placement` | cols/rows/aspect; halfblock path documented above |
+| `termage_flush` | required to push the emit buffer |
+
+No ABI renames or ownership changes landed in this checkpoint. New public
+constant only: `TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES` (mirrored in C++ as
+`termage::k_maxPngUncompressedBytes` and in Rust sys bindings).
+
+The C++, Rust (raw and safe), and Go bindings cover the complete current
+function surface, including passthrough reads, the explicit GIF loader, and
+all animation create/load/query/playback calls. The parity programs under
+`tests/golden/crosslang/` exercise that surface and compare deterministic
+FNV-1a output. Rust write callbacks catch panics, Go cgo callbacks recover
+panics, and C++ wrapper calls are `noexcept`; failures remain status/results
+instead of unwinding through the C ABI.
+
+The compile-time resource constants are mirrored as C++ `k_*` constants, Rust
+safe-crate constants (with the raw constants preserved), and Go exported
+constants. The Go binding uses its Unix-only vendored C snapshot; it does not
+silently substitute a system codec build.
+
+**Plans 040 / 050:** iTerm2 + Kitty graphics backends exercised the full
+placement and transport surface without further ABI breaks. Soft-freeze within
+`0.1.x` additive-only rules is recorded in [abi-review.md](abi-review.md);
+animation remains additive-only (Plan 070 symbols already in-tree).

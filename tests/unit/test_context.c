@@ -1,8 +1,11 @@
 #include "core.h"
 #include "termage.h"
 
+#include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define CHECK(cond)                                                            \
     do                                                                         \
@@ -50,6 +53,67 @@ static int ExpectInvalid(const termage_config *config)
     return 0;
 }
 
+static int TestFlushRetainsOnlyUnwrittenBytes(void)
+{
+    int pipeFds[2];
+    int flags;
+    termage_config config;
+    termage_context *publicContext = NULL;
+    Context *context;
+    uint8_t *payload;
+    size_t payloadSize = 128U * 1024U;
+    uint8_t drain[4096];
+    size_t drained = 0U;
+    termage_status status;
+
+    CHECK(pipe(pipeFds) == 0);
+    flags = fcntl(pipeFds[1], F_GETFL, 0);
+    CHECK(flags >= 0);
+    CHECK(fcntl(pipeFds[1], F_SETFL, flags | O_NONBLOCK) == 0);
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = pipeFds[1];
+    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    context = (Context *)publicContext;
+    payload = malloc(payloadSize);
+    CHECK(payload != NULL);
+    memset(payload, 0xA5, payloadSize);
+    CHECK(Context_Emit(context, payload, payloadSize) == TERMAGE_STATUS_OK);
+
+    status = Context_Flush(context);
+    CHECK(status == TERMAGE_STATUS_IO);
+    CHECK(context->emitBuffer.count > 0U);
+    CHECK(context->emitBuffer.count < payloadSize);
+    CHECK(memcmp(context->emitBuffer.data, payload +
+                 (payloadSize - context->emitBuffer.count),
+                 context->emitBuffer.count) == 0);
+
+    flags = fcntl(pipeFds[0], F_GETFL, 0);
+    CHECK(flags >= 0);
+    CHECK(fcntl(pipeFds[0], F_SETFL, flags | O_NONBLOCK) == 0);
+    while (read(pipeFds[0], drain, sizeof drain) > 0)
+    {
+        /* Make room for the preserved suffix on the retry. */
+    }
+
+    /* The nonblocking pipe is empty now; the second flush must send only the
+     * suffix which the first write did not accept. */
+    CHECK(Context_Flush(context) == TERMAGE_STATUS_OK);
+    CHECK(context->emitBuffer.count == 0U);
+
+    while (read(pipeFds[0], drain, sizeof drain) > 0)
+    {
+        drained += sizeof drain;
+    }
+    CHECK(drained > 0U);
+
+    free(payload);
+    termage_context_destroy(publicContext);
+    close(pipeFds[0]);
+    close(pipeFds[1]);
+    return 0;
+}
+
 int main(void)
 {
     termage_context *context = NULL;
@@ -86,6 +150,8 @@ int main(void)
     CHECK(((Context *)context)->backgroundRgba == 0xFF000000u);
     termage_context_destroy(context);
     context = NULL;
+
+    CHECK(TestFlushRetainsOnlyUnwrittenBytes() == 0);
 
     /* invalid: protocol_override=99 */
     memset(&config, 0, sizeof config);

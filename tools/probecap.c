@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "core/core.h"
+#include "codec/jpeg_backend.h"
+#include "codec/webp_backend.h"
 #include "detect/detect.h"
 #include "detect/probe.h"
 #include "detect/resp_parser.h"
@@ -8,6 +10,7 @@
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -124,6 +127,17 @@ static bool Cli_Contains(const char *text, const char *needle)
     return text != NULL && needle != NULL && strstr(text, needle) != NULL;
 }
 
+static void Cli_PrintUsage(const char *program)
+{
+    printf("usage: %s [--probe] [--dither] [--kitty-verbose] [--json]\n",
+           program);
+    puts("  --probe          query the attached tty instead of reporting environment only");
+    puts("  --dither         enable the context's SIXEL dithering setting in the report");
+    puts("  --kitty-verbose  set TERMAGE_KITTY_GRAPHICS_VERBOSE=1 (backend q=0) and");
+    puts("                   emphasize Kitty graphics OK/error fields in the report");
+    puts("  --json           emit one machine-readable capability record");
+}
+
 static void Cli_PrintEvidenceItem(const char *name, bool *first)
 {
     const char *value = Cli_EnvValue(name);
@@ -233,12 +247,21 @@ static int Cli_OpenProbeFd(void)
     return STDIN_FILENO;
 }
 
-static void Cli_PrintJson(const Context *ctx, const EnvResult *env)
+static void Cli_PrintJson(const Context *ctx, const EnvResult *env,
+                          bool kittyVerbose)
 {
     int kittyGraphicsOk = ctx != NULL &&
                   (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0;
+    int kittyGraphicsError = ctx != NULL &&
+                  (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0;
     int sixelOk = ctx != NULL &&
                   (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
+    int windowOk = ctx != NULL &&
+                   (ctx->probeResolvedMask & PROBE_RESOLVED_WINDOW) != 0;
+    int xtgettcapOk = ctx != NULL &&
+                      (ctx->probeResolvedMask & PROBE_RESOLVED_XTGETTCAP) != 0;
+    int cursorOk = ctx != NULL &&
+                   (ctx->probeResolvedMask & PROBE_RESOLVED_CURSOR) != 0;
     termage_protocol protocol = ctx == NULL ? TERMAGE_PROTOCOL_HALFBLOCK
                                              : ctx->protocol;
     termage_cell_metrics metrics = {8u, 16u, 80u, 24u};
@@ -246,6 +269,7 @@ static void Cli_PrintJson(const Context *ctx, const EnvResult *env)
     int tmux = env != NULL && env->tmux != 0;
     int screen = env != NULL && env->screen != 0;
     int overrideSet = env != NULL && env->overrideSet != 0;
+    int dither = ctx != NULL && ctx->sixelDither != 0;
 
     if (ctx != NULL)
     {
@@ -257,31 +281,52 @@ static void Cli_PrintJson(const Context *ctx, const EnvResult *env)
     }
 
     printf("{\"version\":\"%s\",\"protocol\":\"%s\","
-           "\"kitty_graphics_ok\":%s,\"sixel_ok\":%s,"
+           "\"jpeg_backend\":\"%s\",\"webp_backend\":\"%s\","
+           "\"kitty_graphics_ok\":%s,\"kitty_graphics_error\":%s,"
+           "\"kitty_verbose\":%s,"
+           "\"sixel_ok\":%s,\"window_ok\":%s,"
+           "\"xtgettcap_ok\":%s,\"cursor_ok\":%s,"
            "\"cell_width_px\":%u,\"cell_height_px\":%u,"
            "\"grid_cols\":%u,\"grid_rows\":%u,"
            "\"metrics_exact\":%s,\"color_depth\":%d,"
-           "\"tmux\":%s,\"screen\":%s,\"override_set\":%s}\n",
-           termage_version(), Cli_ProtocolName(protocol),
-           kittyGraphicsOk ? "true" : "false", sixelOk ? "true" : "false",
+           "\"tmux\":%s,\"screen\":%s,\"override_set\":%s,"
+           "\"sixel_dither\":%s}\n",
+           termage_version(), Cli_ProtocolName(protocol), Jpeg_Backend_Name(),
+           Webp_Backend_Name(),
+           kittyGraphicsOk ? "true" : "false",
+           kittyGraphicsError ? "true" : "false",
+           kittyVerbose ? "true" : "false",
+           sixelOk ? "true" : "false", windowOk ? "true" : "false",
+           xtgettcapOk ? "true" : "false", cursorOk ? "true" : "false",
            metrics.cell_width_px, metrics.cell_height_px, metrics.grid_cols,
            metrics.grid_rows, ctx != NULL && ctx->metricsExact ? "true" : "false",
            colorDepth, tmux != 0 ? "true" : "false",
            screen != 0 ? "true" : "false",
-           overrideSet != 0 ? "true" : "false");
+           overrideSet != 0 ? "true" : "false",
+           dither != 0 ? "true" : "false");
 }
 
-static void Cli_PrintHuman(const Context *ctx, const EnvResult *env)
+static void Cli_PrintHuman(const Context *ctx, const EnvResult *env,
+                           bool kittyVerbose)
 {
     const char *da1 = ctx == NULL || ctx->probeParser == NULL
                           ? NULL
                           : RespParser_Da1Text(ctx->probeParser);
     int kittyGraphicsOk = ctx != NULL &&
                   (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0;
+    int kittyGraphicsError = ctx != NULL &&
+                  (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0;
     int sixelOk = ctx != NULL &&
                   (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
+    int windowOk = ctx != NULL &&
+                   (ctx->probeResolvedMask & PROBE_RESOLVED_WINDOW) != 0;
+    int xtgettcapOk = ctx != NULL &&
+                      (ctx->probeResolvedMask & PROBE_RESOLVED_XTGETTCAP) != 0;
+    int cursorOk = ctx != NULL &&
+                   (ctx->probeResolvedMask & PROBE_RESOLVED_CURSOR) != 0;
     termage_cell_metrics metrics = {8u, 16u, 80u, 24u};
     int colorDepth = env == NULL ? 16 : env->colorDepth;
+    int dither = ctx != NULL && ctx->sixelDither != 0;
 
     if (ctx != NULL)
     {
@@ -294,16 +339,30 @@ static void Cli_PrintHuman(const Context *ctx, const EnvResult *env)
 
     printf("version: %s\n", termage_version());
     printf("protocol: %s\n", Cli_ProtocolName(ctx == NULL
-                                                   ? TERMAGE_PROTOCOL_HALFBLOCK
-                                                   : ctx->protocol));
+                                                    ? TERMAGE_PROTOCOL_HALFBLOCK
+                                                    : ctx->protocol));
+    printf("JPEG backend: %s; WebP backend: %s\n", Jpeg_Backend_Name(),
+           Webp_Backend_Name());
+    printf("kitty-verbose: %s\n", kittyVerbose ? "on" : "off");
     printf("kitty-graphics-ok: %s\n", kittyGraphicsOk ? "yes" : "no");
+    printf("kitty-graphics-error: %s\n",
+           kittyGraphicsError ? "yes" : "no");
+    if (kittyVerbose != 0 && kittyGraphicsError != 0)
+    {
+        puts("kitty-graphics-error-detail: E reply observed (see fake "
+             "profile kitty-error / terminal response)");
+    }
     printf("DA1: %s\n", da1 == NULL ? "not found" : da1);
     printf("sixel: %s\n", sixelOk ? "yes" : "no");
+    printf("window report: %s; XTGETTCAP: %s; cursor report: %s\n",
+           windowOk ? "yes" : "no", xtgettcapOk ? "yes" : "no",
+           cursorOk ? "yes" : "no");
     printf("cell metrics: %u x %u px; grid %u x %u; exact: %s\n",
            metrics.cell_width_px, metrics.cell_height_px, metrics.grid_cols,
            metrics.grid_rows,
            ctx != NULL && ctx->metricsExact ? "yes" : "no");
     printf("color depth: %d\n", colorDepth);
+    printf("sixel dither: %s\n", dither != 0 ? "on" : "off");
     printf("tmux: %s; screen: %s\n", env != NULL && env->tmux != 0 ? "yes" : "no",
            env != NULL && env->screen != 0 ? "yes" : "no");
     Cli_PrintEvidence(env);
@@ -311,8 +370,11 @@ static void Cli_PrintHuman(const Context *ctx, const EnvResult *env)
 
 int main(int argc, char **argv)
 {
+    termage_config config;
     bool json = false;
     bool probe = false;
+    bool dither = false;
+    bool kittyVerbose = false;
     termage_context *publicContext = NULL;
     Context *ctx;
     EnvResult env;
@@ -329,11 +391,45 @@ int main(int argc, char **argv)
         {
             probe = true;
         }
+        else if (strcmp(argv[index], "--dither") == 0)
+        {
+            dither = true;
+        }
+        else if (strcmp(argv[index], "--kitty-verbose") == 0)
+        {
+            kittyVerbose = true;
+        }
+        else if (strcmp(argv[index], "--help") == 0 ||
+                 strcmp(argv[index], "-h") == 0)
+        {
+            Cli_PrintUsage(argv[0]);
+            return 0;
+        }
+        else
+        {
+            fprintf(stderr, "probecap: unknown option: %s\n", argv[index]);
+            Cli_PrintUsage(argv[0]);
+            return 2;
+        }
+    }
+
+    if (kittyVerbose)
+    {
+        /* Match backend QuietMode(): exact "1" enables q=0 on transmit. */
+        if (setenv("TERMAGE_KITTY_GRAPHICS_VERBOSE", "1", 1) != 0)
+        {
+            fprintf(stderr,
+                    "probecap: warning: could not set "
+                    "TERMAGE_KITTY_GRAPHICS_VERBOSE\n");
+        }
     }
 
     (void)Detect_EnvScan(environ, &env);
 
-    if (termage_context_create(&publicContext, NULL) == TERMAGE_STATUS_OK)
+    memset(&config, 0, sizeof config);
+    config.sixel_dither = dither ? 1 : 0;
+
+    if (termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK)
     {
         ctx = (Context *)publicContext;
 
@@ -351,11 +447,11 @@ int main(int argc, char **argv)
 
         if (json)
         {
-            Cli_PrintJson(ctx, &env);
+            Cli_PrintJson(ctx, &env, kittyVerbose);
         }
         else
         {
-            Cli_PrintHuman(ctx, &env);
+            Cli_PrintHuman(ctx, &env, kittyVerbose);
         }
 
         termage_context_destroy(publicContext);
@@ -363,13 +459,19 @@ int main(int argc, char **argv)
     else if (json)
     {
         printf("{\"version\":\"%s\",\"protocol\":\"halfblock\","
-               "\"kitty_graphics_ok\":false,\"sixel_ok\":false,"
+               "\"jpeg_backend\":\"%s\",\"webp_backend\":\"%s\","
+               "\"kitty_graphics_ok\":false,\"kitty_graphics_error\":false,"
+               "\"kitty_verbose\":%s,"
+               "\"sixel_ok\":false,\"window_ok\":false,"
+               "\"xtgettcap_ok\":false,\"cursor_ok\":false,"
                "\"cell_width_px\":8,\"cell_height_px\":16,"
                "\"grid_cols\":80,\"grid_rows\":24,"
                "\"metrics_exact\":false,\"color_depth\":16,"
                "\"tmux\":false,\"screen\":false,"
-               "\"override_set\":false}\n",
-               termage_version());
+               "\"override_set\":false,\"sixel_dither\":%s}\n",
+                termage_version(), Jpeg_Backend_Name(), Webp_Backend_Name(),
+                kittyVerbose ? "true" : "false",
+                dither ? "true" : "false");
     }
 
     return 0;

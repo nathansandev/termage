@@ -1,4 +1,6 @@
-prefix=@CMAKE_INSTALL_PREFIX@
+# Relocatable: prefix is derived from the .pc file location, so staged
+# installs (cmake --install --prefix) work with PKG_CONFIG_PATH.
+prefix=${pcfiledir}/../..
 exec_prefix=${prefix}
 libdir=${exec_prefix}/@CMAKE_INSTALL_LIBDIR@
 includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
@@ -6,5 +8,7 @@ includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
 Name: termage
 Description: Terminal image rendering library (detect, decode, draw)
 Version: @PROJECT_VERSION@
-Libs: -L${libdir} -ltermage -lm
+Libs: -L${libdir} -ltermage
+Libs.private: @TERMAGE_PKGCONFIG_LIBS_PRIVATE_TEXT@
+Requires.private: @TERMAGE_PKGCONFIG_REQUIRES_PRIVATE_TEXT@
 Cflags: -I${includedir}

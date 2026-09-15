@@ -1,5 +1,6 @@
 #include "codec/codec.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -372,6 +373,52 @@ static int Test_HostLoopVirtualClock(void)
     return 0;
 }
 
+static int Test_HostLoopNearUint64Max(void)
+{
+    termage_context *ctx = NULL;
+    termage_animation *anim = NULL;
+    termage_config config;
+    Capture capture;
+    termage_status status;
+    uint64_t nextDue = 0;
+    uint8_t red[4] = {255, 0, 0, 255};
+    uint8_t blue[4] = {0, 0, 255, 255};
+    Animation *internal;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+    config.write_fd = -1;
+
+    status = termage_context_create(&ctx, &config);
+    CHECK(status == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_create(ctx, &anim) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, red, 1, 1, 4, 10) ==
+          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, blue, 1, 1, 4, 10) ==
+          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_set_loop(anim, 0) == TERMAGE_STATUS_OK);
+
+    status = termage_animation_play(anim, NULL, UINT64_MAX - 5u, &nextDue);
+    CHECK(status == TERMAGE_STATUS_OK);
+    CHECK(nextDue == UINT64_MAX);
+
+    internal = (Animation *)anim;
+    CHECK(internal->playing);
+    CHECK(termage_animation_tick(anim, UINT64_MAX, &nextDue) ==
+          TERMAGE_STATUS_OK);
+    CHECK(internal->playing);
+    CHECK(nextDue == UINT64_MAX);
+    CHECK(internal->redrawCount == 2u);
+
+    termage_animation_destroy(anim);
+    termage_context_destroy(ctx);
+    CaptureFree(&capture);
+    return 0;
+}
+
 static int Test_KittyGraphicsProtocolAnimControl(void)
 {
     termage_context *ctx = NULL;
@@ -520,6 +567,7 @@ int main(void)
 {
     if (Test_GifMultiFrame() != 0 || Test_GifDisposal3() != 0 ||
         Test_WebpAnim() != 0 || Test_HostLoopVirtualClock() != 0 ||
+        Test_HostLoopNearUint64Max() != 0 ||
         Test_KittyGraphicsProtocolAnimControl() != 0 || Test_FeedAndStaticGifStillWorks() != 0 ||
         Test_ByteBudgetRejects() != 0)
     {

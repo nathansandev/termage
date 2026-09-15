@@ -91,9 +91,16 @@ int main(void)
     CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT);
     CHECK(image == NULL);
 
+    /* Images are caller-owned and remain destroyable after their context. */
+    status = termage_image_create_rgba(context, pixels, 1, 1, 4, &image);
+    CHECK(status == TERMAGE_STATUS_OK);
+    termage_context_destroy(context);
+    context = NULL;
+    CHECK(termage_image_get_size(image, &width, &height) == TERMAGE_STATUS_OK);
+    CHECK(width == 1 && height == 1);
+    termage_image_destroy(image);
+
     /* destroy NULL-safe */
     termage_image_destroy(NULL);
-
-    termage_context_destroy(context);
     return 0;
 }

@@ -21,7 +21,7 @@ Override with `TERMAGE_PROTOCOL=kitty|iterm2|sixel|halfblock|auto|none` or
 | wezTerm | 202402+ | yes | yes | yes | yes | Prefers Kitty graphics protocol when advertised |
 | foot | 1.14+ | — | — | yes | yes | Sixel primary |
 | xterm | 369+ | — | — | yes* | yes | `*vt340` / sixel enabled in termcap; verify `DECSDM` |
-| iTerm2 | 3.5+ | — | yes | — | yes | GIF passthrough for animation |
+| iTerm2 | 3.5+ | — | yes | — | yes | Original PNG/GIF/JPEG/WebP bytes; GIF can animate in terminal |
 | mintty | 3.6+ | — | yes | yes | yes | Windows terminal under POSIX builds is out of scope; mintty on Cygwin/MSYS is best-effort |
 | Konsole | 22.12+ | yes | yes | yes | yes | Detected as supporting the Kitty graphics protocol (env: `TERM_PROGRAM=konsole` / `KONSOLE_VERSION`); SIXEL support varies by build flags |
 | tmux (outer) | 3.2+ | passthrough | passthrough | passthrough | yes | Requires `allow-passthrough on` (or equivalent) for graphics APCs/OSC |
@@ -30,6 +30,29 @@ Override with `TERMAGE_PROTOCOL=kitty|iterm2|sixel|halfblock|auto|none` or
 
 `—` = not offered by the terminal. “partial” = sequences may be stripped
 or ignored depending on settings.
+
+### Kitty graphics feature bits (per host)
+
+| Host | `t=d` | `f=100` | `t=f` | `t=s` | `z` | `U=1` | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| kitty 0.28+ | yes | yes | yes (local) | off in termage | yes | yes | Reference implementation |
+| ghostty 1.0+ | yes | yes | varies | — | yes | yes | Treat as Kitty-compatible |
+| wezTerm 202402+ | yes | yes | varies | — | yes | partial | Rank prefers Kitty when advertised |
+| Konsole 22.12+ | yes | yes | no (termage) | — | partial | partial | Env-detected; termage forces `t=d` |
+
+`t=s` shared memory is intentionally **not implemented** (stretch). termage never
+emits it. Live sign-off: run `scripts/kitty-conformance.sh` and record the
+terminal version band here when a human verifies placement/z/U.
+
+### Feature verification log
+
+| Date | Terminal / version | Script / method | Result |
+| --- | --- | --- | --- |
+| 2026-09-11 | fake PTY `non-scroller` / `scroller` / `kitty-error` | `termage_fake_terminal` + ctest labels `conformance` | Deterministic PASS (E reply surfaces `kitty_graphics_error`) |
+| 2026-09-11 | unit | `test_kitty_graphics` (per-id `d=i`, two-context isolation, U=1) | PASS in unit suite |
+| (live) | iTerm2 / wezTerm / mintty | `scripts/iterm-conformance.sh` | Record version + sizing notes when run |
+| (live) | kitty / ghostty / wezTerm | `scripts/kitty-conformance.sh` | Record version + leak check after teardown |
+| (live) | tmux 3.3+ + outer kitty/ghostty | `scripts/tmux-conformance.sh` | Record `allow-passthrough` + U=1 alignment |
 
 ## Required settings
 
@@ -50,7 +73,24 @@ or ignored depending on settings.
 | foot | Cell metrics via the CSI 16 t probe (all tiers); probe timeout if no DA response |
 | iTerm2 | Width/height cell vs pixel interpretation differs from the Kitty graphics protocol; placement uses cells by default |
 | Konsole | Sixel palette depth and private-mode handling differ; dither off by default (`sixel_dither=0`) |
-| mintty | OSC 1337 path preferred when detected; sixel also present on many builds |
+| mintty | OSC 1337 is available on many builds; sixel also present on many builds |
+
+## Transport selection
+
+- iTerm2 receives original encoded PNG, GIF, JPEG, and WebP bytes when the
+  image came from an encoded loader. Pixel-created images, QOI, and other
+  unsupported source forms are scaled/composited and encoded as PNG.
+- Kitty uses `t=f,f=100` only on Kitty or Ghostty hosts, for a retained PNG
+  path that is revalidated as a readable regular local file at draw time. The
+  path is never used on Konsole, unknown terminals, or when `SSH_TTY`,
+  `SSH_CONNECTION`, or `SSH_CLIENT` is non-empty. Konsole markers
+  (`KONSOLE_VERSION` / `TERM_PROGRAM=konsole`) take precedence over Kitty or
+  Ghostty markers. SSH, missing or changed files, unsafe paths, and file
+  validation failures use direct `t=d,f=100` with the retained PNG bytes.
+- Kitty image IDs belong to the creating termage context. Context teardown
+  emits one `d=i,i=<id>` command per ID it registered; it does not use the
+  protocol-wide `d=a` delete-all command. Images remain caller-owned and may
+  be destroyed independently of the context.
 
 ## Detection notes
 
@@ -69,8 +109,55 @@ or ignored depending on settings.
   (`TERM_PROGRAM=vscode`) → iTerm2,
   alacritty → halfblock.
 
+For a live probe, build the `probecap` utility and use
+`./build/tools/probecap --probe --json` (add `--dither` to report the opt-in
+SIXEL setting; add `--kitty-verbose` to set `TERMAGE_KITTY_GRAPHICS_VERBOSE=1`
+and report `kitty_verbose`). Its JSON preserves the historical fields and adds
+`window_ok`, `xtgettcap_ok`, `cursor_ok`,
+`kitty_graphics_error`, `kitty_verbose`, `jpeg_backend`, and `webp_backend`;
+without `--probe` it reports environment/default resolution only. The codec
+fields are the actual linked implementations (`vendor` or `system`), not an
+environment guess.
+
+The C viewer accepts the same rendering switch:
+`showpng --dither image.png`. It only affects SIXEL palette remapping; the
+default is off and other protocols ignore it. See
+[sixel-conformance.md](sixel-conformance.md) for the direct-tty scroll query
+fallback and optional live check.
+
 ## Conformance
 
-Live scripts live under `tests/conformance/` (when present) and exercise
-the fixture set from `tests/golden/`. Halfblock is the universal baseline
-and is always available without probes succeeding.
+The deterministic pseudo-terminal matrix is optional because it requires a
+Unix PTY:
+
+```sh
+cmake -B build -DTERMAGE_BUILD_CONFORMANCE=ON
+cmake --build build --target termage_fake_terminal
+ctest --test-dir build -R conformance_fake_terminal --output-on-failure
+```
+
+The reusable profiles are:
+
+| Profile | Environment | Assertions |
+| --- | --- | --- |
+| `non-scroller` | `TERM=xterm-256color` | Full query set, required cell/grid replies, optional XTGETTCAP may be silent, mixed input and final partial `ESC` preservation; SIXEL draw has no cursor query |
+| `scroller` | `TERM=screen`, `STY=screen-session` | Cell-only probe and halfblock resolution; direct SIXEL draw gets a cursor reply and alignment prefix |
+| `kitty-error` | `TERM=xterm-kitty` | Kitty `E…` reply sets `kitty_graphics_error`, does not select Kitty, mixed input survives; output surfaces the error flag for probecap parity |
+
+Optional protocol scripts (fake harness first, live smoke when tools/tty allow;
+exit 77 + `SKIP:` otherwise):
+
+| Script | Doc |
+| --- | --- |
+| `scripts/iterm-conformance.sh` | [iterm-conformance.md](iterm-conformance.md) |
+| `scripts/kitty-conformance.sh` | [kitty-conformance.md](kitty-conformance.md) |
+| `scripts/tmux-conformance.sh` | [tmux-conformance.md](tmux-conformance.md) |
+| `scripts/sixel-conformance.sh` | [sixel-conformance.md](sixel-conformance.md) |
+
+Kitty id lifecycle (per-id `d=i` cleanup, never `d=a`; two-context isolation)
+is enforced in `tests/unit/test_kitty_graphics.c` and re-run by the Kitty/tmux
+conformance scripts when that binary is present.
+
+Live terminal checks, when available, should be recorded in the verification
+log above. Halfblock is the universal baseline and is always available without
+probes succeeding.

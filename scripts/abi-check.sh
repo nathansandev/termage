@@ -30,8 +30,13 @@ trap 'rm -rf "$tmp"' EXIT
 
 # Function names declared in the public header.
 # Note: `const char *termage_…` often has no space after `*`.
-grep -E '^\s*(const char[[:space:]]*\*|void|termage_status)[[:space:]]*termage_' "$HEADER" \
-  | sed -E 's/.*\b(termage_[a-z0-9_]+)[[:space:]]*\(.*/\1/' \
+# Portability: POSIX classes only. The macos-latest CI leg runs this script
+# under BSD grep/sed, whose regex engine does not support the GNU \s / \b
+# escapes. `[^[:alnum:]_]` is the word-boundary equivalent here: the grep
+# above guarantees the function name is preceded by a return type or `*`,
+# never by another word character.
+grep -E '^[[:space:]]*(const char[[:space:]]*\*|void|termage_status)[[:space:]]*termage_' "$HEADER" \
+  | sed -E 's/.*[^[:alnum:]_](termage_[a-z0-9_]+)[[:space:]]*\(.*/\1/' \
   | sort -u >"$tmp/header_fns.txt"
 
 # Frozen ABI baseline (scripts/abi-baseline.txt), one symbol per line.
@@ -61,6 +66,13 @@ fi
 
 echo "ok: all baseline symbols present in include/termage.h"
 
+# GNU nm/readelf append symbol-version information (for example,
+# termage_version@@TERMAGE_0.1). Compare the unversioned symbol names so the
+# version metadata does not turn a valid public export into a false miss.
+normalize_symbol_names() {
+  sed -E '/^$/d; s/@.*$//' | sort -u
+}
+
 if [[ -n "$SHARED" ]]; then
   if [[ ! -f "$SHARED" ]]; then
     echo "error: shared library not found: $SHARED" >&2
@@ -68,10 +80,11 @@ if [[ -n "$SHARED" ]]; then
   fi
   # Dynamic exports (prefer nm -D; fall back to readelf).
   if nm -D --defined-only "$SHARED" >/dev/null 2>&1; then
-    nm -D --defined-only "$SHARED" | awk '/ T / { print $3 }' | sort -u >"$tmp/exported.txt"
+    nm -D --defined-only "$SHARED" | awk '/ T / { print $3 }' \
+      | normalize_symbol_names >"$tmp/exported.txt"
   else
-    readelf -Ws "$SHARED" | awk '/ GLOBAL / && / DEFAULT / && \$4 == "FUNC" { print \$8 }' \
-      | sed '/^$/d' | sort -u >"$tmp/exported.txt"
+    readelf -Ws "$SHARED" | awk '/ GLOBAL / && / DEFAULT / && $4 == "FUNC" { print $8 }' \
+      | normalize_symbol_names >"$tmp/exported.txt"
   fi
   echo "==> checking exports in $SHARED"
   exp_missing=0
@@ -86,7 +99,14 @@ if [[ -n "$SHARED" ]]; then
     echo "error: header functions missing from shared object exports" >&2
     exit 1
   fi
-  echo "ok: all header functions exported from $SHARED"
+  extra_exports="$(comm -23 "$tmp/exported.txt" "$tmp/header_fns.txt" || true)"
+  if [[ -n "$extra_exports" ]]; then
+    echo "EXTRA non-public exports in $SHARED:" >&2
+    printf '%s\n' "$extra_exports" | sed 's/^/  ! /' >&2
+    echo "error: shared object exports symbols not declared by include/termage.h" >&2
+    exit 1
+  fi
+  echo "ok: shared object exports exactly the public header functions"
 fi
 
 exit 0

@@ -6,8 +6,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-/* iTerm2 inline-image protocol (OSC 1337 File=). Images are PNG+base64.
- * There is no protocol-level image delete; DeleteAll is a documented no-op. */
+/* iTerm2 inline-image protocol (OSC 1337 File=). Encoded PNG/GIF/JPEG/WebP
+ * inputs are forwarded byte-for-byte; images created from pixels (and formats
+ * iTerm2 cannot consume directly) are rendered to a PNG first. There is no
+ * protocol-level image delete; DeleteAll is a documented no-op. */
 
 static termage_status Iterm2_EmitCString(Context *context, const char *text)
 {
@@ -30,6 +32,19 @@ static termage_status Iterm2_EmitCUP(Context *context, uint32_t row,
     return Context_Emit(context, seq, (size_t)length);
 }
 
+static bool Iterm2_CanPassthrough(const Image *image)
+{
+    if (image == NULL || image->sourceBytes == NULL || image->sourceSize == 0U)
+    {
+        return false;
+    }
+
+    return image->sourceFormat == ImageFormat_Png ||
+           image->sourceFormat == ImageFormat_Gif ||
+           image->sourceFormat == ImageFormat_Jpeg ||
+           image->sourceFormat == ImageFormat_Webp;
+}
+
 static termage_status Iterm2_Draw(Context *context, const Image *image,
                                   const termage_placement *placement)
 {
@@ -46,6 +61,9 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
     bool b64Ready = false;
     bool oscReady = false;
     bool useAutoSize;
+    bool useOriginal;
+    const uint8_t *payload = NULL;
+    size_t payloadSize = 0U;
 
     if (context == NULL || image == NULL || placement == NULL)
     {
@@ -90,30 +108,44 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Scale_BoxTo(image, placeOut.outWpx, placeOut.outHpx, &scaled);
+    useOriginal = Iterm2_CanPassthrough(image);
 
-    if (status != TERMAGE_STATUS_OK)
+    if (useOriginal)
     {
-        return status;
+        payload = image->sourceBytes;
+        payloadSize = image->sourceSize;
     }
-
-    Composite_OverBg(scaled, context->backgroundRgba);
-
-    if (!Buffer_Init(&pngBuffer, 0))
+    else
     {
+        status = Scale_BoxTo(image, placeOut.outWpx, placeOut.outHpx, &scaled);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            return status;
+        }
+
+        Composite_OverBg(scaled, context->backgroundRgba);
+
+        if (!Buffer_Init(&pngBuffer, 0))
+        {
+            Image_Destroy(scaled);
+            return TERMAGE_STATUS_ENCODE;
+        }
+
+        pngReady = true;
+        status = PngEncode_RgbaToPng(scaled->pixels, scaled->width,
+                                     scaled->height, scaled->stride,
+                                     &pngBuffer);
         Image_Destroy(scaled);
-        return TERMAGE_STATUS_ENCODE;
-    }
+        scaled = NULL;
 
-    pngReady = true;
-    status = PngEncode_RgbaToPng(scaled->pixels, scaled->width, scaled->height,
-                                 scaled->stride, &pngBuffer);
-    Image_Destroy(scaled);
-    scaled = NULL;
+        if (status != TERMAGE_STATUS_OK)
+        {
+            goto cleanup;
+        }
 
-    if (status != TERMAGE_STATUS_OK)
-    {
-        goto cleanup;
+        payload = pngBuffer.data;
+        payloadSize = pngBuffer.count;
     }
 
     if (!Buffer_Init(&b64Buffer, 0))
@@ -124,7 +156,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
 
     b64Ready = true;
 
-    if (!Base64_Encode(&b64Buffer, pngBuffer.data, pngBuffer.count))
+    if (!Base64_Encode(&b64Buffer, payload, payloadSize))
     {
         status = TERMAGE_STATUS_ENCODE;
         goto cleanup;
@@ -147,14 +179,15 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         goto cleanup;
     }
 
-    /* size= is decimal PNG byte count; reject if it cannot fit uint32 print. */
-    if (pngBuffer.count > 0xFFFFFFFFU)
+    /* size= is the original encoded byte count or the generated PNG byte
+     * count; reject if it cannot fit the iTerm2 field. */
+    if (payloadSize > 0xFFFFFFFFU)
     {
         status = TERMAGE_STATUS_ENCODE;
         goto cleanup;
     }
 
-    if (!Buffer_AppendU32(&oscBuffer, (uint32_t)pngBuffer.count))
+    if (!Buffer_AppendU32(&oscBuffer, (uint32_t)payloadSize))
     {
         status = TERMAGE_STATUS_ENCODE;
         goto cleanup;
@@ -210,6 +243,9 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         }
     }
 
+    /* Keep the generated-PNG serializer stable.  Pixel sizing already
+     * reflects placement->preserve_aspect; this field remains the historical
+     * iTerm2 transport contract for generated output. */
     if (!Buffer_AppendCString(&oscBuffer, "preserveAspectRatio=1:"))
     {
         status = TERMAGE_STATUS_ENCODE;

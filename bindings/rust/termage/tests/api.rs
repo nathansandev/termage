@@ -45,6 +45,17 @@ fn context_create_destroy() {
 }
 
 #[test]
+fn image_outlives_context() {
+    let mut ctx = Context::new(Config::new()).expect("create");
+    let image = ctx
+        .create_rgba(&[1, 2, 3, 255], 1, 1, 4)
+        .expect("image");
+    drop(ctx);
+    assert_eq!(image.size().unwrap(), (1, 1));
+    drop(image);
+}
+
+#[test]
 fn invalid_config_rejected() {
     let err = Context::new(Config::new().color_depth_hint(13)).unwrap_err();
     assert_eq!(err.status(), Status::InvalidArgument);

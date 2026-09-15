@@ -735,7 +735,7 @@ termage_status termage_probe_feed(termage_context *context, const void *data,
 }
 
 termage_status termage_probe_end(termage_context *context,
-                                 termage_protocol *protocol)
+                                  termage_protocol *protocol)
 {
     Context *ctx = (Context *)context;
     EnvResult env;
@@ -764,6 +764,14 @@ termage_status termage_probe_end(termage_context *context,
     }
 
     ctx->tmuxWrap = env.tmux != 0;
+    /* A negative Kitty reply is an explicit capability answer.  Do not let a
+     * stale TERM/KITTY_WINDOW_ID claim Kitty graphics after the terminal has
+     * rejected the query in a host-driven probe. */
+    if ((ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0 &&
+        (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
+    {
+        env.kittyGraphicsCandidate = 0;
+    }
     kittyGraphicsProbed = (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0;
     sixelProbed = (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
     resolved = Detect_Resolve(ctx, &env, kittyGraphicsProbed, sixelProbed);
@@ -778,4 +786,11 @@ termage_status termage_probe_end(termage_context *context,
     }
 
     return TERMAGE_STATUS_OK;
+}
+
+termage_status termage_probe_read_passthrough(termage_context *context,
+                                              void *data, size_t capacity,
+                                              size_t *size)
+{
+    return Probe_ReadPassthrough((Context *)context, data, capacity, size);
 }

@@ -26,6 +26,11 @@ var (
 	ErrEncode = errors.New("termage: encode error")
 	// ErrProtocol maps to TERMAGE_STATUS_PROTOCOL.
 	ErrProtocol = errors.New("termage: protocol error")
-	// ErrClosed is returned when a method is called on a closed Context or Image.
+	// ErrClosed is returned when a method is called on a closed Context, Image,
+	// or Animation.
 	ErrClosed = errors.New("termage: closed")
+	// ErrAnimationLive is returned when a Context is closed before its bound
+	// animations have been closed. The C ABI requires animations to be
+	// destroyed before their context.
+	ErrAnimationLive = errors.New("termage: animation still live")
 )

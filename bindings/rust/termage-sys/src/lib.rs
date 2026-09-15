@@ -18,6 +18,7 @@ pub const TERMAGE_VERSION_STRING: &str = "0.1.0";
 pub const TERMAGE_DEFAULT_PROBE_TIMEOUT_MS: c_int = 200;
 pub const TERMAGE_MAX_IMAGE_DIMENSION: u32 = 16384;
 pub const TERMAGE_MAX_IMAGE_PIXELS: u32 = 67_108_864;
+pub const TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES: u32 = 268_435_456;
 pub const TERMAGE_DEFAULT_BG_RGBA: u32 = 0xFF00_0000;
 pub const TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW: u32 = 3072;
 
@@ -121,6 +122,11 @@ pub struct termage_image {
     _private: [u8; 0],
 }
 
+#[repr(C)]
+pub struct termage_animation {
+    _private: [u8; 0],
+}
+
 extern "C" {
     pub fn termage_version() -> *const c_char;
     pub fn termage_status_string(status: termage_status) -> *const c_char;
@@ -149,6 +155,12 @@ extern "C" {
     pub fn termage_probe_end(
         context: *mut termage_context,
         protocol: *mut termage_protocol,
+    ) -> termage_status;
+    pub fn termage_probe_read_passthrough(
+        context: *mut termage_context,
+        data: *mut c_void,
+        capacity: usize,
+        size: *mut usize,
     ) -> termage_status;
 
     pub fn termage_image_load(
@@ -185,6 +197,12 @@ extern "C" {
         size: usize,
         image: *mut *mut termage_image,
     ) -> termage_status;
+    pub fn termage_image_load_gif(
+        context: *mut termage_context,
+        data: *const c_void,
+        size: usize,
+        image: *mut *mut termage_image,
+    ) -> termage_status;
     pub fn termage_image_create_rgba(
         context: *mut termage_context,
         rgba: *const u8,
@@ -214,6 +232,68 @@ extern "C" {
         rows: u32,
     ) -> termage_status;
     pub fn termage_flush(context: *mut termage_context) -> termage_status;
+
+    pub fn termage_animation_create(
+        context: *mut termage_context,
+        animation: *mut *mut termage_animation,
+    ) -> termage_status;
+    pub fn termage_animation_destroy(animation: *mut termage_animation);
+    pub fn termage_animation_feed_frame(
+        animation: *mut termage_animation,
+        rgba: *const u8,
+        width: u32,
+        height: u32,
+        stride: u32,
+        delay_ms: u32,
+    ) -> termage_status;
+    pub fn termage_animation_set_loop(
+        animation: *mut termage_animation,
+        loop_count: u32,
+    ) -> termage_status;
+    pub fn termage_animation_load_gif(
+        context: *mut termage_context,
+        data: *const c_void,
+        size: usize,
+        animation: *mut *mut termage_animation,
+    ) -> termage_status;
+    pub fn termage_animation_load_webp(
+        context: *mut termage_context,
+        data: *const c_void,
+        size: usize,
+        animation: *mut *mut termage_animation,
+    ) -> termage_status;
+    pub fn termage_animation_get_frame_count(
+        animation: *const termage_animation,
+        count: *mut u32,
+    ) -> termage_status;
+    pub fn termage_animation_get_size(
+        animation: *const termage_animation,
+        width: *mut u32,
+        height: *mut u32,
+    ) -> termage_status;
+    pub fn termage_animation_get_frame_delay(
+        animation: *const termage_animation,
+        index: u32,
+        delay_ms: *mut u32,
+    ) -> termage_status;
+    pub fn termage_animation_get_frame_pixels(
+        animation: *const termage_animation,
+        index: u32,
+        rgba: *mut *const u8,
+        stride: *mut u32,
+    ) -> termage_status;
+    pub fn termage_animation_play(
+        animation: *mut termage_animation,
+        placement: *const termage_placement,
+        now_ms: u64,
+        next_due_ms: *mut u64,
+    ) -> termage_status;
+    pub fn termage_animation_tick(
+        animation: *mut termage_animation,
+        now_ms: u64,
+        next_due_ms: *mut u64,
+    ) -> termage_status;
+    pub fn termage_animation_stop(animation: *mut termage_animation) -> termage_status;
 }
 
 #[cfg(test)]

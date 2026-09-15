@@ -23,6 +23,27 @@ static uint32_t Animation_NormalizeDelay(uint32_t delayMs)
     return delayMs;
 }
 
+static uint64_t Animation_SaturatingAdd(uint64_t value, uint64_t increment)
+{
+    if (UINT64_MAX - value < increment)
+    {
+        return UINT64_MAX;
+    }
+
+    return value + increment;
+}
+
+static uint64_t Animation_SaturatingMultiply(uint64_t value,
+                                             uint64_t multiplier)
+{
+    if (value != 0u && multiplier > UINT64_MAX / value)
+    {
+        return UINT64_MAX;
+    }
+
+    return value * multiplier;
+}
+
 static termage_status Animation_EnsureCapacity(Animation *animation,
                                                uint32_t need)
 {
@@ -351,8 +372,8 @@ termage_status Animation_Play(Animation *animation,
         return status;
     }
 
-    animation->nextDueMs =
-        nowMs + (uint64_t)animation->frames[animation->currentIndex].delayMs;
+    animation->nextDueMs = Animation_SaturatingAdd(
+        nowMs, (uint64_t)animation->frames[animation->currentIndex].delayMs);
 
     if (nextDueMs != NULL)
     {
@@ -402,20 +423,23 @@ termage_status Animation_Tick(Animation *animation, uint64_t nowMs,
             break;
         }
 
-        animation->nextDueMs +=
-            (uint64_t)animation->frames[animation->currentIndex].delayMs;
+        animation->nextDueMs = Animation_SaturatingAdd(
+            animation->nextDueMs,
+            (uint64_t)animation->frames[animation->currentIndex].delayMs);
         advanced = true;
 
         /* Bound work per tick: if still late after a full loop of frames,
          * snap nextDue forward to avoid spinning. */
         if (animation->currentIndex == 0U &&
-            animation->nextDueMs +
-                    (uint64_t)animation->frames[0].delayMs * animation->frameCount <=
-                nowMs)
+            Animation_SaturatingAdd(
+                animation->nextDueMs,
+                Animation_SaturatingMultiply(
+                    (uint64_t)animation->frames[0].delayMs,
+                    (uint64_t)animation->frameCount)) <= nowMs)
         {
-            animation->nextDueMs = nowMs +
-                                   (uint64_t)animation->frames[animation->currentIndex]
-                                       .delayMs;
+            animation->nextDueMs = Animation_SaturatingAdd(
+                nowMs,
+                (uint64_t)animation->frames[animation->currentIndex].delayMs);
             break;
         }
     }

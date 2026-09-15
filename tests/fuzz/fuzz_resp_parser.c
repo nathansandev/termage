@@ -27,6 +27,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         }
     }
 
+    RespParser_Finish(&parser);
     while (RespParser_Poll(&parser, &event))
     {
         if (event.kind == RespEvent_Passthrough)

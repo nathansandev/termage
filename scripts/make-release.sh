@@ -87,9 +87,10 @@ if [[ "${TERMAGE_SOURCE_TAR:-0}" == "1" ]]; then
   src_stage="$out/termage-${version}-source"
   rm -rf "$src_stage"
   mkdir -p "$src_stage"
-  # Copy the public source surface (no build trees).
-  for path in CMakeLists.txt LICENSE README.md CHANGELOG.md termage.pc.in \
-              include src vendor tools scripts docs examples tests \
+  # Copy the public source surface (no build trees, no generated dist/).
+  for path in CMakeLists.txt LICENSE README.md termage.pc.in \
+              termage.map termage.exports Makefile \
+              include src vendor tools scripts docs samples tests \
               bindings .clang-format; do
     if [[ -e "$ROOT/$path" ]]; then
       cp -a "$ROOT/$path" "$src_stage/$path"
@@ -109,3 +110,6 @@ fi
 
 echo "==> artifacts in $out"
 ls -la "$out"
+if [[ "${TERMAGE_PUBLISH_DRY_RUN:-0}" == "1" ]]; then
+  echo "==> publish dry-run: no upload or signing was attempted"
+fi

@@ -70,7 +70,8 @@ termage_status Qoi_Decode(Context *context, const uint8_t *data, size_t size,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (data == NULL || size < 14u || memcmp(data, k_magic, sizeof k_magic) != 0)
+    if (data == NULL || size > (size_t)TERMAGE_MAX_FILE_BYTES || size < 14u ||
+        memcmp(data, k_magic, sizeof k_magic) != 0)
     {
         return TERMAGE_STATUS_DECODE;
     }

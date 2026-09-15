@@ -24,3 +24,7 @@ termage-sys = { path = "...", default-features = false }
 Bindings are hand-maintained against the frozen ABI in `include/termage.h`
 (allowlist equivalent: every `termage_*` symbol). They are the pregenerated
 fallback so consumers do not need libclang/bindgen.
+
+The raw surface includes passthrough probing, explicit GIF loading, and all
+animation create/load/query/playback functions. The safe `termage` crate adds
+ownership and lifetime checks on top of these declarations.

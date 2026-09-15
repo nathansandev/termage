@@ -19,5 +19,9 @@ ctx.flush()?;
 # Ok::<(), termage::Error>(())
 ```
 
+Animations are created with `ctx.create_animation()` or loaded with
+`ctx.load_gif_animation(...)` / `ctx.load_webp_animation(...)`; the returned
+`Animation<'ctx>` is dropped before `ctx` by the Rust lifetime contract.
+
 See `samples/rust/showpng.rs` (copied to `examples/showpng.rs` for cargo)
 for a full CLI mirror of the C sample.

@@ -2,6 +2,6 @@ module showpng
 
 go 1.22
 
-require termage v0.0.0
+require github.com/nathansandev/termage/bindings/go/termage v0.0.0
 
-replace termage => ../../../bindings/go/termage
+replace github.com/nathansandev/termage/bindings/go/termage => ../../../bindings/go/termage

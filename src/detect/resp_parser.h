@@ -12,6 +12,7 @@ extern "C"
 
 #define RESP_PARSER_SEQUENCE_CAPACITY 4096u
 #define RESP_PARSER_EVENT_CAPACITY 16384u
+#define RESP_PARSER_XTGETTCAP_SCRATCH_CAPACITY 256u
 
 typedef enum RespEventKind
 {
@@ -21,7 +22,10 @@ typedef enum RespEventKind
     RespEvent_CellSize,
     RespEvent_GridSize,
     RespEvent_WindowPx,
-    RespEvent_Passthrough
+    RespEvent_Passthrough,
+    RespEvent_Xtgettcap,
+    RespEvent_CursorReport,
+    RespEvent_KittyGraphicsError
 } RespEventKind;
 
 typedef struct RespEvent
@@ -68,6 +72,10 @@ typedef struct RespParser
 bool RespParser_Init(RespParser *parser);
 void RespParser_Destroy(RespParser *parser);
 void RespParser_Feed(RespParser *parser, uint8_t byte);
+/* Finish the current input stream.  A partial escape/string is not a
+ * capability reply and is emitted as passthrough bytes.  This is required
+ * when a host-owned event loop stops feeding at a deadline. */
+void RespParser_Finish(RespParser *parser);
 bool RespParser_Poll(RespParser *parser, RespEvent *out);
 
 bool RespParser_Da1Seen(const RespParser *parser);

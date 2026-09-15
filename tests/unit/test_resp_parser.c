@@ -36,6 +36,10 @@ static int TestStructuredEvents(void)
     static const uint8_t cell[] = "\x1b[6;28;14t";
     static const uint8_t grid[] = "\x1b[8;45;140t";
     static const uint8_t window[] = "\x1b[4;600;800t";
+    static const uint8_t cursor[] = "\x1b[12;34R";
+    static const uint8_t xtgettcap[] =
+        "\x1bP1+r544E=787465726D\x1b\\";
+    static const uint8_t kittyError[] = "\x1b_Gi=31;ENOENT\x1b\\";
     RespEvent event;
 
     CHECK(FeedAndGet(da1, sizeof da1 - 1u, &event) == 0);
@@ -61,6 +65,90 @@ static int TestStructuredEvents(void)
     CHECK(event.kind == RespEvent_WindowPx);
     CHECK(event.a == 600u);
     CHECK(event.b == 800u);
+
+    CHECK(FeedAndGet(cursor, sizeof cursor - 1u, &event) == 0);
+    CHECK(event.kind == RespEvent_CursorReport);
+    CHECK(event.a == 12u);
+    CHECK(event.b == 34u);
+
+    CHECK(FeedAndGet(xtgettcap, sizeof xtgettcap - 1u, &event) == 0);
+    CHECK(event.kind == RespEvent_Xtgettcap);
+    CHECK(event.a == 2u);
+    CHECK(event.b == 5u);
+
+    CHECK(FeedAndGet(kittyError, sizeof kittyError - 1u, &event) == 0);
+    CHECK(event.kind == RespEvent_KittyGraphicsError);
+    return 0;
+}
+
+static int TestMalformedReportsRemainPassthrough(void)
+{
+    static const uint8_t malformed[] = "\x1b[0;34R";
+    static const uint8_t malformedXtgettcap[] =
+        "\x1bP1+r544E=7874657\x1b\\";
+    static const uint8_t malformedKitty[] = "\x1b_Gi=31;E?\x1b\\";
+    static const uint8_t malformedPrivateCursor[] = "\x1b[?12;34R";
+    static const uint8_t malformedIntermediateCursor[] = "\x1b[12;34 R";
+    const uint8_t *cases[] = {malformed, malformedXtgettcap, malformedKitty,
+                              malformedPrivateCursor,
+                              malformedIntermediateCursor};
+    const size_t sizes[] = {sizeof malformed - 1u,
+                            sizeof malformedXtgettcap - 1u,
+                            sizeof malformedKitty - 1u,
+                            sizeof malformedPrivateCursor - 1u,
+                            sizeof malformedIntermediateCursor - 1u};
+    RespParser parser;
+    RespEvent event;
+    size_t caseIndex;
+
+    CHECK(RespParser_Init(&parser));
+
+    for (caseIndex = 0u; caseIndex < sizeof cases / sizeof cases[0];
+         ++caseIndex)
+    {
+        size_t index;
+
+        for (index = 0u; index < sizes[caseIndex]; ++index)
+        {
+            RespParser_Feed(&parser, cases[caseIndex][index]);
+        }
+
+        for (index = 0u; index < sizes[caseIndex]; ++index)
+        {
+            CHECK(RespParser_Poll(&parser, &event));
+            CHECK(event.kind == RespEvent_Passthrough);
+            CHECK(event.byte == cases[caseIndex][index]);
+        }
+        CHECK(!RespParser_Poll(&parser, &event));
+    }
+
+    RespParser_Destroy(&parser);
+    return 0;
+}
+
+static int TestFinishPreservesPartialInput(void)
+{
+    static const uint8_t partial[] = "\x1bP1+r544E=787465";
+    RespParser parser;
+    RespEvent event;
+    size_t index;
+
+    CHECK(RespParser_Init(&parser));
+    for (index = 0u; index < sizeof partial - 1u; ++index)
+    {
+        RespParser_Feed(&parser, partial[index]);
+    }
+    CHECK(!RespParser_Poll(&parser, &event));
+
+    RespParser_Finish(&parser);
+    for (index = 0u; index < sizeof partial - 1u; ++index)
+    {
+        CHECK(RespParser_Poll(&parser, &event));
+        CHECK(event.kind == RespEvent_Passthrough);
+        CHECK(event.byte == partial[index]);
+    }
+    CHECK(!RespParser_Poll(&parser, &event));
+    RespParser_Destroy(&parser);
     return 0;
 }
 
@@ -183,6 +271,8 @@ static int TestSequenceCap(void)
 int main(void)
 {
     CHECK(TestStructuredEvents() == 0);
+    CHECK(TestMalformedReportsRemainPassthrough() == 0);
+    CHECK(TestFinishPreservesPartialInput() == 0);
     CHECK(TestChunkingAndPassthrough() == 0);
     CHECK(TestSequenceCap() == 0);
     return 0;

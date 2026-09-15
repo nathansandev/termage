@@ -33,21 +33,7 @@ static int KittyGraphicsAnim_QuietMode(void)
 
 static uint32_t KittyGraphicsAnim_AllocId(Context *context)
 {
-    uint32_t id;
-
-    if (context->nextKittyGraphicsId == 0U)
-    {
-        context->nextKittyGraphicsId = 1U;
-    }
-
-    id = context->nextKittyGraphicsId;
-
-    if (context->nextKittyGraphicsId < 0xFFFFFFFFU)
-    {
-        context->nextKittyGraphicsId += 1U;
-    }
-
-    return id;
+    return Context_KittyGraphics_AllocateId(context);
 }
 
 static bool KittyGraphicsAnim_WriteCommand(Buffer *out, const char *control,
@@ -341,6 +327,7 @@ termage_status KittyGraphicsAnim_Play(Context *context, Animation *animation,
     uint32_t cellH;
     int quiet;
     bool streamReady = false;
+    bool idIsNew = false;
     char control[96];
     int length;
 
@@ -402,12 +389,22 @@ termage_status KittyGraphicsAnim_Play(Context *context, Animation *animation,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (animation->kittyGraphicsImageId == 0U)
+    if (animation->kittyGraphicsImageId == 0U ||
+        !Context_KittyGraphics_HasId(context,
+                                     animation->kittyGraphicsImageId))
     {
-        animation->kittyGraphicsImageId = KittyGraphicsAnim_AllocId(context);
+        imageId = KittyGraphicsAnim_AllocId(context);
+        idIsNew = true;
+    }
+    else
+    {
+        imageId = animation->kittyGraphicsImageId;
     }
 
-    imageId = animation->kittyGraphicsImageId;
+    if (imageId == 0U)
+    {
+        return TERMAGE_STATUS_PROTOCOL;
+    }
 
     if (!Buffer_Init(&stream, 4096U))
     {
@@ -471,14 +468,38 @@ termage_status KittyGraphicsAnim_Play(Context *context, Animation *animation,
         goto done;
     }
 
+    if (idIsNew)
+    {
+        status = Context_KittyGraphics_RegisterId(context, imageId, NULL);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            animation->kittyGraphicsImageId = 0U;
+            goto done;
+        }
+    }
+
     status = Context_Emit(context, stream.data, stream.count);
+
+    if (status != TERMAGE_STATUS_OK && idIsNew)
+    {
+        Context_KittyGraphics_UnregisterId(context, imageId);
+        animation->kittyGraphicsImageId = 0U;
+    }
 
     if (status == TERMAGE_STATUS_OK)
     {
+        animation->kittyGraphicsImageId = imageId;
         status = Context_Flush(context);
     }
 
 done:
+    if (idIsNew && status != TERMAGE_STATUS_OK &&
+        !Context_KittyGraphics_HasId(context, imageId))
+    {
+        animation->kittyGraphicsImageId = 0U;
+    }
+
     if (streamReady)
     {
         Buffer_Destroy(&stream);
@@ -556,6 +577,12 @@ termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation)
     if (status == TERMAGE_STATUS_OK)
     {
         status = Context_Flush(context);
+
+        if (status == TERMAGE_STATUS_OK)
+        {
+            Context_KittyGraphics_UnregisterId(
+                context, animation->kittyGraphicsImageId);
+        }
     }
 
     animation->kittyGraphicsImageId = 0U;

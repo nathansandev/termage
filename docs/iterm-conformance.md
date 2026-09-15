@@ -1,0 +1,48 @@
+# iTerm2 (OSC 1337) conformance
+
+iTerm2 inline images are an escape-stream protocol. termage therefore splits
+checks into deterministic harness work and optional live smoke.
+
+## Deterministic checks
+
+| Check | Where | What it proves |
+| --- | --- | --- |
+| OSC 1337 arg serializer + terminators | `tests/unit/test_iterm2.c` | Golden sizing modes, ST terminator, no `;;` artifacts |
+| PNG encode round-trip | `tests/unit/test_png_encode.c`, `test_roundtrip` paths | RGBA → PNG → decode lossless |
+| Original-byte passthrough | `tests/unit/test_iterm2.c` | File-loaded PNG/GIF/JPEG/WebP keep source bytes |
+| Fake PTY non-scroller | `termage_fake_terminal --profile non-scroller` | Probe/passthrough hygiene shared by OSC draws |
+
+Build the harness with `-DTERMAGE_BUILD_CONFORMANCE=ON` (see
+[terminals.md](terminals.md)).
+
+## Optional live script
+
+```sh
+sh scripts/iterm-conformance.sh
+```
+
+Exit code **77** with a loud `SKIP:` line means the environment cannot run the
+requested leg (missing binary, non-tty, or terminal did not resolve to
+iTerm2). A harness-only run still prints `PASS` when the fake PTY leg works.
+
+Environment overrides:
+
+| Variable | Default |
+| --- | --- |
+| `TERMAGE_SHOWPNG` | `build/showpng_c` |
+| `TERMAGE_PROBECAP` | `build/tools/probecap` |
+| `TERMAGE_FAKE_TERMINAL` | `build/tests/termage_fake_terminal` |
+| `TERMAGE_ITERM_IMAGE` | `samples/data/gradient.png` |
+
+## Live feature verification
+
+Record results by terminal and version in [terminals.md](terminals.md). At
+minimum verify:
+
+1. Cell sizing (`width=N` / `height=M`) matches placement cols/rows.
+2. `preserveAspectRatio` behavior on non-square images.
+3. GIF passthrough animates when the terminal supports it.
+4. `clear_screen` / `clear_region` are text-only (protocol has no image delete).
+
+Known hosts: iTerm2 3.5+, wezTerm (OSC 1337), mintty, VS Code with
+`terminal.integrated.enableImages`, Konsole (best-effort).

@@ -1,8 +1,17 @@
+#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && \
+    !defined(_DEFAULT_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+#if !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE)
+#define _XOPEN_SOURCE 700
+#endif
+
 #include "core.h"
 
 #include <stdlib.h>
 
 #include "codec/codec.h"
+#include "codec/codec_svg.h"
 
 termage_status termage_context_create(termage_context **context,
                                       const termage_config *config)
@@ -85,6 +94,77 @@ termage_status termage_context_get_cell_metrics(
     return TERMAGE_STATUS_OK;
 }
 
+static termage_status Termage_DecodeImage(Context *context,
+                                          const uint8_t *data, size_t size,
+                                          ImageFormat format, Image **out)
+{
+    switch (format)
+    {
+    case ImageFormat_Png:
+        return Png_Decode(context, data, size, out);
+    case ImageFormat_Qoi:
+        return Qoi_Decode(context, data, size, out);
+    case ImageFormat_Jpeg:
+        return Jpeg_Decode(context, data, size, out);
+    case ImageFormat_Webp:
+        return Webp_Decode(context, data, size, out);
+    case ImageFormat_Gif:
+        return Gif_Decode(context, data, size, out);
+    case ImageFormat_Svg:
+        return Svg_Decode(context, data, size, out);
+    default:
+        return TERMAGE_STATUS_DECODE;
+    }
+}
+
+static termage_status Termage_LoadImageBytes(Context *context,
+                                             const uint8_t *data, size_t size,
+                                             ImageFormat format, Image **out)
+{
+    Image *decoded = NULL;
+    termage_status status;
+
+    if (out == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    status = Termage_DecodeImage(context, data, size, format, &decoded);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        Image_Destroy(decoded);
+        return status;
+    }
+
+    status = Image_AttachSourceCopy(decoded, data, size, format);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        Image_Destroy(decoded);
+        return status;
+    }
+
+    *out = decoded;
+    return TERMAGE_STATUS_OK;
+}
+
+static void Termage_AttachFileSource(Image *image, uint8_t *data, size_t size,
+                                     ImageFormat format, char *pathCopy,
+                                     const char *path,
+                                     const struct stat *fileStat)
+{
+    char *absolutePath = NULL;
+
+    if (path != NULL)
+    {
+        absolutePath = realpath(path, NULL);
+    }
+
+    Image_AttachSourceOwned(image, data, size, format, pathCopy);
+    Image_AttachSourceFileMetadata(image, absolutePath, fileStat);
+}
+
 termage_status termage_image_load(termage_context *context, const void *data,
                                   size_t size, termage_image **image)
 {
@@ -97,26 +177,16 @@ termage_status termage_image_load(termage_context *context, const void *data,
 
     format = Codec_Sniff((const uint8_t *)data, size);
 
-    switch (format)
+    if (format == ImageFormat_Unknown)
     {
-    case ImageFormat_Png:
-        return Png_Decode((Context *)context, (const uint8_t *)data, size,
-                          (Image **)image);
-    case ImageFormat_Qoi:
-        return Qoi_Decode((Context *)context, (const uint8_t *)data, size,
-                          (Image **)image);
-    case ImageFormat_Jpeg:
-        return Jpeg_Decode((Context *)context, (const uint8_t *)data, size,
-                           (Image **)image);
-    case ImageFormat_Webp:
-        return Webp_Decode((Context *)context, (const uint8_t *)data, size,
-                           (Image **)image);
-    case ImageFormat_Gif:
-        return Gif_Decode((Context *)context, (const uint8_t *)data, size,
-                          (Image **)image);
-    default:
-        return TERMAGE_STATUS_UNSUPPORTED;
+        /* A sniffing miss is malformed/unknown image input, not an absent
+         * optional feature. Keep UNSUPPORTED for recognized formats whose
+         * implementation is intentionally unavailable. */
+        return TERMAGE_STATUS_DECODE;
     }
+
+    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data,
+                                  size, format, (Image **)image);
 }
 
 termage_status termage_image_load_file(termage_context *context,
@@ -125,17 +195,54 @@ termage_status termage_image_load_file(termage_context *context,
 {
     uint8_t *data = NULL;
     size_t size = 0;
+    ImageFormat format;
+    Image *decoded = NULL;
+    char *pathCopy = NULL;
+    struct stat fileStat;
     termage_status status;
 
-    status = File_Read(path, &data, &size);
+    if (image == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    status = File_ReadWithMetadata(path, &data, &size, &fileStat);
 
     if (status != TERMAGE_STATUS_OK)
     {
         return status;
     }
 
-    status = termage_image_load(context, data, size, image);
-    free(data);
+    format = Codec_Sniff(data, size);
+
+    if (format == ImageFormat_Unknown)
+    {
+        free(data);
+        return TERMAGE_STATUS_DECODE;
+    }
+
+    status = Termage_DecodeImage((Context *)context, data, size, format,
+                                 &decoded);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        Image_Destroy(decoded);
+        free(data);
+        return status;
+    }
+
+    pathCopy = Image_DuplicatePath(path);
+
+    if (pathCopy == NULL)
+    {
+        Image_Destroy(decoded);
+        free(data);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    Termage_AttachFileSource(decoded, data, size, format, pathCopy, path,
+                             &fileStat);
+    *image = (termage_image *)decoded;
     return status;
 }
 
@@ -143,8 +250,13 @@ termage_status termage_image_load_png(termage_context *context,
                                       const void *data, size_t size,
                                       termage_image **image)
 {
-    return Png_Decode((Context *)context, (const uint8_t *)data, size,
-                      (Image **)image);
+    if (image == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data,
+                                  size, ImageFormat_Png, (Image **)image);
 }
 
 termage_status termage_image_load_png_file(termage_context *context,
@@ -153,17 +265,45 @@ termage_status termage_image_load_png_file(termage_context *context,
 {
     uint8_t *data = NULL;
     size_t size = 0;
+    Image *decoded = NULL;
+    char *pathCopy = NULL;
+    struct stat fileStat;
     termage_status status;
 
-    status = File_Read(path, &data, &size);
+    if (image == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    status = File_ReadWithMetadata(path, &data, &size, &fileStat);
 
     if (status != TERMAGE_STATUS_OK)
     {
         return status;
     }
 
-    status = Png_Decode((Context *)context, data, size, (Image **)image);
-    free(data);
+    status = Termage_DecodeImage((Context *)context, data, size,
+                                 ImageFormat_Png, &decoded);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        Image_Destroy(decoded);
+        free(data);
+        return status;
+    }
+
+    pathCopy = Image_DuplicatePath(path);
+
+    if (pathCopy == NULL)
+    {
+        Image_Destroy(decoded);
+        free(data);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    Termage_AttachFileSource(decoded, data, size, ImageFormat_Png, pathCopy,
+                             path, &fileStat);
+    *image = (termage_image *)decoded;
     return status;
 }
 
@@ -171,24 +311,39 @@ termage_status termage_image_load_jpeg(termage_context *context,
                                        const void *data, size_t size,
                                        termage_image **image)
 {
-    return Jpeg_Decode((Context *)context, (const uint8_t *)data, size,
-                       (Image **)image);
+    if (image == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data,
+                                  size, ImageFormat_Jpeg, (Image **)image);
 }
 
 termage_status termage_image_load_webp(termage_context *context,
                                        const void *data, size_t size,
                                        termage_image **image)
 {
-    return Webp_Decode((Context *)context, (const uint8_t *)data, size,
-                       (Image **)image);
+    if (image == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data,
+                                  size, ImageFormat_Webp, (Image **)image);
 }
 
 termage_status termage_image_load_gif(termage_context *context,
                                       const void *data, size_t size,
                                       termage_image **image)
 {
-    return Gif_Decode((Context *)context, (const uint8_t *)data, size,
-                      (Image **)image);
+    if (image == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    return Termage_LoadImageBytes((Context *)context, (const uint8_t *)data,
+                                  size, ImageFormat_Gif, (Image **)image);
 }
 
 termage_status termage_image_create_rgba(termage_context *context,

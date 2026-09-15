@@ -1,14 +1,10 @@
 #include "codec.h"
 
-#include "src/webp/decode.h"
-#include "src/webp/demux.h"
-
-#include <stdlib.h>
+#include "webp_backend.h"
 
 termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size,
                            Image **out)
 {
-    WebPBitstreamFeatures features;
     uint8_t *buffer;
     Image *image;
     int width;
@@ -23,7 +19,7 @@ termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (size == 0u)
+    if (size == 0u || size > (size_t)TERMAGE_MAX_FILE_BYTES)
     {
         return TERMAGE_STATUS_DECODE;
     }
@@ -33,37 +29,40 @@ termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (WebPGetFeatures(data, size, &features) != VP8_STATUS_OK)
+    width = 0;
+    height = 0;
+
+    /* The selected backend parses the complete feature header before any
+     * decode allocation. This is the common limits-before-decode seam for
+     * vendored and system libwebp. */
+    if (Webp_Backend_GetFeatures(data, size, &width, &height) == 0)
     {
         return TERMAGE_STATUS_DECODE;
     }
 
-    if (features.width <= 0 || features.height <= 0 ||
-        features.width > TERMAGE_MAX_IMAGE_DIMENSION ||
-        features.height > TERMAGE_MAX_IMAGE_DIMENSION)
+    if (width <= 0 || height <= 0 || width > TERMAGE_MAX_IMAGE_DIMENSION ||
+        height > TERMAGE_MAX_IMAGE_DIMENSION)
     {
         return TERMAGE_STATUS_DECODE;
     }
 
-    pixelCount = (uint64_t)features.width * (uint64_t)features.height;
+    pixelCount = (uint64_t)width * (uint64_t)height;
 
-    if (pixelCount > TERMAGE_MAX_IMAGE_PIXELS)
+    if (pixelCount > (uint64_t)TERMAGE_MAX_IMAGE_PIXELS)
     {
         return TERMAGE_STATUS_DECODE;
     }
 
     /* WebPDecodeRGBA decodes the first frame of an animated WebP. Full
      * animation support is Webp_DecodeAnimation via the demux API. */
-    width = 0;
-    height = 0;
-    buffer = WebPDecodeRGBA(data, size, &width, &height);
+    buffer = Webp_Backend_DecodeRgba(data, size, &width, &height);
 
     if (buffer == NULL || width <= 0 || height <= 0 ||
         width > TERMAGE_MAX_IMAGE_DIMENSION ||
         height > TERMAGE_MAX_IMAGE_DIMENSION ||
         (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS)
     {
-        WebPFree(buffer);
+        Webp_Backend_Free(buffer);
         return TERMAGE_STATUS_DECODE;
     }
 
@@ -73,7 +72,7 @@ termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size,
 
     if (status != TERMAGE_STATUS_OK)
     {
-        WebPFree(buffer);
+        Webp_Backend_Free(buffer);
         return status;
     }
 
@@ -85,13 +84,11 @@ termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size,
 termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
                                     size_t size, Animation **out)
 {
-    WebPAnimDecoderOptions options;
-    WebPData webpData;
-    WebPAnimDecoder *decoder = NULL;
-    WebPAnimInfo info;
+    WebpBackendDecoder *decoder = NULL;
+    WebpBackendAnimInfo info;
     Animation *animation = NULL;
     termage_status status;
-    int prevTimestamp = 0;
+    int previousTimestamp = 0;
     uint32_t produced = 0u;
 
     if (out == NULL)
@@ -114,37 +111,27 @@ termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
         return TERMAGE_STATUS_DECODE;
     }
 
-    if (!WebPAnimDecoderOptionsInit(&options))
-    {
-        return TERMAGE_STATUS_DECODE;
-    }
-
-    options.color_mode = MODE_RGBA;
-    options.use_threads = 0;
-
-    webpData.bytes = data;
-    webpData.size = size;
-    decoder = WebPAnimDecoderNew(&webpData, &options);
+    decoder = Webp_Backend_AnimNew(data, size);
 
     if (decoder == NULL)
     {
         return TERMAGE_STATUS_DECODE;
     }
 
-    if (!WebPAnimDecoderGetInfo(decoder, &info))
+    if (!Webp_Backend_AnimGetInfo(decoder, &info))
     {
-        WebPAnimDecoderDelete(decoder);
+        Webp_Backend_AnimDelete(decoder);
         return TERMAGE_STATUS_DECODE;
     }
 
-    if (info.canvas_width == 0u || info.canvas_height == 0u ||
-        info.canvas_width > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION ||
-        info.canvas_height > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION ||
-        (uint64_t)info.canvas_width * (uint64_t)info.canvas_height >
+    if (info.canvasWidth == 0u || info.canvasHeight == 0u ||
+        info.canvasWidth > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION ||
+        info.canvasHeight > (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION ||
+        (uint64_t)info.canvasWidth * (uint64_t)info.canvasHeight >
             TERMAGE_MAX_IMAGE_PIXELS ||
-        info.frame_count == 0u || info.frame_count > 4096u)
+        info.frameCount == 0u || info.frameCount > 4096u)
     {
-        WebPAnimDecoderDelete(decoder);
+        Webp_Backend_AnimDelete(decoder);
         return TERMAGE_STATUS_DECODE;
     }
 
@@ -152,59 +139,60 @@ termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
 
     if (status != TERMAGE_STATUS_OK)
     {
-        WebPAnimDecoderDelete(decoder);
+        Webp_Backend_AnimDelete(decoder);
         return status;
     }
 
     /* WebP loop_count: 0 = infinite (matches our Animation loopCount). */
-    (void)Animation_SetLoop(animation, info.loop_count);
+    (void)Animation_SetLoop(animation, info.loopCount);
 
-    while (WebPAnimDecoderHasMoreFrames(decoder) != 0)
+    while (Webp_Backend_AnimHasMoreFrames(decoder) != 0)
     {
-        uint8_t *buf = NULL;
+        uint8_t *buffer = NULL;
         int timestamp = 0;
         uint32_t delayMs;
 
-        if (!WebPAnimDecoderGetNext(decoder, &buf, &timestamp) || buf == NULL)
+        if (!Webp_Backend_AnimGetNext(decoder, &buffer, &timestamp) ||
+            buffer == NULL)
         {
             Animation_Destroy(animation);
-            WebPAnimDecoderDelete(decoder);
+            Webp_Backend_AnimDelete(decoder);
             return TERMAGE_STATUS_DECODE;
         }
 
-        if (timestamp < prevTimestamp)
+        if (timestamp < previousTimestamp)
         {
             Animation_Destroy(animation);
-            WebPAnimDecoderDelete(decoder);
+            Webp_Backend_AnimDelete(decoder);
             return TERMAGE_STATUS_DECODE;
         }
 
-        delayMs = (uint32_t)(timestamp - prevTimestamp);
-        prevTimestamp = timestamp;
+        delayMs = (uint32_t)(timestamp - previousTimestamp);
+        previousTimestamp = timestamp;
 
         if (produced >= 4096u)
         {
             Animation_Destroy(animation);
-            WebPAnimDecoderDelete(decoder);
+            Webp_Backend_AnimDelete(decoder);
             return TERMAGE_STATUS_DECODE;
         }
 
-        /* buf is owned by the decoder until the next GetNext/Delete. */
-        status = Animation_FeedFrame(animation, buf, info.canvas_width,
-                                     info.canvas_height,
-                                     info.canvas_width * 4u, delayMs);
+        /* buffer is owned by the decoder until the next GetNext/Delete. */
+        status = Animation_FeedFrame(animation, buffer, info.canvasWidth,
+                                     info.canvasHeight,
+                                     info.canvasWidth * 4u, delayMs);
 
         if (status != TERMAGE_STATUS_OK)
         {
             Animation_Destroy(animation);
-            WebPAnimDecoderDelete(decoder);
+            Webp_Backend_AnimDelete(decoder);
             return status;
         }
 
         produced += 1u;
     }
 
-    WebPAnimDecoderDelete(decoder);
+    Webp_Backend_AnimDelete(decoder);
 
     if (produced == 0u)
     {

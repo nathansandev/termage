@@ -229,10 +229,39 @@ int main(void)
         'G', 'I', 'F', '8', '7', 'a', 1, 0, 1, 0, 0, 0, 0,
     };
     static const uint8_t k_garbage[] = {0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01};
+    static const uint8_t k_webpMinimal[] = {
+        'R', 'I', 'F', 'F', 4, 0, 0, 0, 'W', 'E', 'B', 'P'};
+    static const uint8_t k_webpTrailing[] = {
+        'R', 'I', 'F', 'F', 4, 0, 0, 0, 'W', 'E', 'B', 'P', 0x00};
+    static const uint8_t k_webpZeroSize[] = {
+        'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P'};
+    static const uint8_t k_webpShortSize[] = {
+        'R', 'I', 'F', 'F', 5, 0, 0, 0, 'W', 'E', 'B', 'P'};
+    static const uint8_t k_webpTruncated[] = {
+        'R', 'I', 'F', 'F', 0xFF, 0xFF, 0xFF, 0x7F, 'W', 'E', 'B', 'P'};
+    static const uint8_t k_riffNonWebp[] = {
+        'R', 'I', 'F', 'F', 4, 0, 0, 0, 'A', 'V', 'I', ' '};
+    static const uint8_t k_oneByte[] = {0x89};
     static const uint8_t k_fakePng[] = {
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01, 0x02,
     };
     int fixturesAvailable = Test_FixturesAvailable();
+
+    if (Codec_Sniff(k_webpMinimal, sizeof k_webpMinimal) != ImageFormat_Webp ||
+        Codec_Sniff(k_webpTrailing, sizeof k_webpTrailing) != ImageFormat_Webp ||
+        Codec_Sniff(k_webpZeroSize, sizeof k_webpZeroSize) !=
+            ImageFormat_Unknown ||
+        Codec_Sniff(k_webpShortSize, sizeof k_webpShortSize) !=
+            ImageFormat_Unknown ||
+        Codec_Sniff(k_webpTruncated, sizeof k_webpTruncated) !=
+            ImageFormat_Unknown ||
+        Codec_Sniff(k_riffNonWebp, sizeof k_riffNonWebp) !=
+            ImageFormat_Unknown || Codec_Sniff(NULL, 0u) != ImageFormat_Unknown ||
+        Codec_Sniff(k_oneByte, sizeof k_oneByte) != ImageFormat_Unknown)
+    {
+        fprintf(stderr, "FAIL: RIFF sniff sanity\n");
+        return 1;
+    }
 
     /* QOI sniffing + routing (crafted buffer; no golden/qoi fixtures) */
     if (Test_LoadOk(termage_image_load, k_qoi2x2, sizeof k_qoi2x2, 2, 2) != 0)
@@ -250,11 +279,18 @@ int main(void)
         return 1;
     }
 
-    /* Empty and garbage buffers: sniffing fails first -> UNSUPPORTED. */
+    /* Empty and garbage buffers: an unknown image is a decode failure, not an
+     * unavailable optional codec. */
     if (Test_ExpectStatus(termage_image_load, NULL, 0u,
-                          TERMAGE_STATUS_UNSUPPORTED) != 0 ||
+                           TERMAGE_STATUS_DECODE) != 0 ||
         Test_ExpectStatus(termage_image_load, k_garbage, sizeof k_garbage,
-                          TERMAGE_STATUS_UNSUPPORTED) != 0)
+                           TERMAGE_STATUS_DECODE) != 0 ||
+        Test_ExpectStatus(termage_image_load, k_webpMinimal,
+                          sizeof k_webpMinimal, TERMAGE_STATUS_DECODE) != 0 ||
+        Test_ExpectStatus(termage_image_load, k_webpZeroSize,
+                          sizeof k_webpZeroSize, TERMAGE_STATUS_DECODE) != 0 ||
+        Test_ExpectStatus(termage_image_load, k_webpTruncated,
+                          sizeof k_webpTruncated, TERMAGE_STATUS_DECODE) != 0)
     {
         return 1;
     }

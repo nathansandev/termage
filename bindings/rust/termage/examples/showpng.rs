@@ -120,7 +120,7 @@ fn main() -> ExitCode {
         .build();
 
     // Fresh line below existing content before the image.
-    print!("\n");
+    println!();
     let _ = io::stdout().flush();
 
     if let Err(e) = context.draw(&image, Some(&placement)) {
@@ -134,17 +134,16 @@ fn main() -> ExitCode {
     }
 
     // Leave the cursor below the image for the shell prompt.
-    print!("\n");
+    println!();
     let _ = io::stdout().flush();
 
     // Viewer semantics: do NOT drop the context on the success path.
-    // Context's Drop impl emits the backend's DeleteAll (a=d,d=a for the Kitty
-    // graphics protocol)
-    // and flushes it to the terminal, which would erase the image we just
+    // Context's Drop impl removes the Kitty IDs owned by this context and
+    // flushes the cleanup to the terminal, which would erase the image we just
     // drew. Like `kitty +kitten icat`, the image must persist after we exit;
     // mem::forget leaks the C context and the OS reclaims it at process exit.
     // The error paths above still drop the context — nothing was drawn yet,
-    // so the DeleteAll is harmless there.
+    // so the cleanup is harmless there.
     std::mem::forget(context);
 
     ExitCode::SUCCESS

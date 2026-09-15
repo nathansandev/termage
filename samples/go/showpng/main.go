@@ -22,7 +22,7 @@ import (
 	"runtime"
 	"strconv"
 
-	"termage"
+	"github.com/nathansandev/termage/bindings/go/termage"
 )
 
 // stdoutIsTTY reports whether stdout is a character device (presence-style
@@ -137,13 +137,12 @@ func main() {
 	_ = os.Stdout.Sync()
 
 	// Viewer semantics: do NOT Close the context on the success path.
-	// Close emits the backend's DeleteAll (a=d,d=a for the Kitty graphics
-	// protocol) and flushes it
+	// Close removes the Kitty IDs owned by this context and flushes the cleanup
 	// to the terminal, which would erase the image we just drew. Like
 	// `kitty +kitten icat`, the image must persist after we exit; the OS
 	// reclaims the context at process exit. KeepAlive pins the context so the
 	// finalizer cannot run before exit (Go never runs finalizers at exit).
 	// The error paths above still Close the context — nothing was drawn yet,
-	// so the DeleteAll is harmless there.
+	// so the cleanup is harmless there.
 	runtime.KeepAlive(ctx)
 }

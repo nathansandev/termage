@@ -1,0 +1,6 @@
+TERMAGE_0.1 {
+    global:
+        termage_*;
+    local:
+        *;
+};

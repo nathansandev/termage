@@ -201,6 +201,32 @@ static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData,
     return 0;
 }
 
+static int ReadGolden(const char *name, uint8_t **data, size_t *size)
+{
+    static const char *const k_prefixes[] = {
+        "tests/golden/", "../tests/golden/", "../../tests/golden/"};
+    char path[256];
+    size_t index;
+
+    for (index = 0U; index < sizeof k_prefixes / sizeof k_prefixes[0]; ++index)
+    {
+        int length = snprintf(path, sizeof path, "%s%s", k_prefixes[index],
+                              name);
+
+        if (length < 0 || (size_t)length >= sizeof path)
+        {
+            return -1;
+        }
+
+        if (File_Read(path, data, size) == TERMAGE_STATUS_OK)
+        {
+            return 0;
+        }
+    }
+
+    return -1;
+}
+
 static int FindPayload(const Capture *capture, const uint8_t **b64Start,
                        size_t *b64Len)
 {
@@ -384,6 +410,141 @@ static int TestDrawNullImage(void)
     return 0;
 }
 
+static int TestOriginalBytePassthrough(void)
+{
+    static const struct
+    {
+        const char *path;
+        ImageFormat format;
+    } k_cases[] = {
+        {"png/rgb_gradient.png", ImageFormat_Png},
+        {"jpeg/one_by_one.jpg", ImageFormat_Jpeg},
+        {"gif/basic.gif", ImageFormat_Gif},
+        {"webp/one_pixel_lossless.webp", ImageFormat_Webp}};
+    termage_config config;
+    termage_context *context = NULL;
+    termage_placement placement;
+    Capture capture;
+    size_t index;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_ITERM2;
+
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 2U;
+    placement.rows = 2U;
+    placement.preserve_aspect = 1;
+    placement.halign = -1;
+    placement.valign = -1;
+
+    for (index = 0U; index < sizeof k_cases / sizeof k_cases[0]; ++index)
+    {
+        uint8_t *source = NULL;
+        size_t sourceSize = 0U;
+        termage_image *image = NULL;
+        const uint8_t *b64 = NULL;
+        size_t b64Size = 0U;
+        uint8_t *encoded = NULL;
+        size_t encodedSize = 0U;
+        Image *internal;
+
+        CHECK(ReadGolden(k_cases[index].path, &source, &sourceSize) == 0);
+        CHECK(termage_image_load(context, source, sourceSize, &image) ==
+              TERMAGE_STATUS_OK);
+        internal = (Image *)image;
+        CHECK(internal->sourceFormat == k_cases[index].format);
+        CHECK(internal->sourceBytes != source);
+        CHECK(internal->sourceSize == sourceSize);
+        CHECK(internal->sourcePath == NULL);
+
+        CaptureClear(&capture);
+        CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+        CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+        CHECK(FindPayload(&capture, &b64, &b64Size) == 0);
+        CHECK(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
+        CHECK(encodedSize == sourceSize);
+        CHECK(memcmp(encoded, source, sourceSize) == 0);
+
+        free(encoded);
+        termage_image_destroy(image);
+        free(source);
+    }
+
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static int TestSvgIsNotPassthrough(void)
+{
+    static const uint8_t k_svg[] =
+        "\xEF\xBB\xBF<?xml version=\"1.0\"?>"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2\" height=\"1\">"
+        "<rect width=\"2\" height=\"1\" fill=\"#ff0000\"/></svg>";
+    termage_config config;
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+    termage_placement placement;
+    Capture capture;
+    const uint8_t *b64 = NULL;
+    size_t b64Size = 0U;
+    uint8_t *encoded = NULL;
+    size_t encodedSize = 0U;
+    termage_status status;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_ITERM2;
+
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+
+    status = termage_image_load(context, k_svg, sizeof k_svg - 1U, &image);
+
+    if (status == TERMAGE_STATUS_UNSUPPORTED)
+    {
+        fputs("SKIP: SVG runtime is disabled or unavailable\n", stderr);
+        termage_context_destroy(context);
+        CaptureFree(&capture);
+#if defined(TERMAGE_SVG_EXPECT_RUNTIME)
+        return 77;
+#else
+        return 0;
+#endif
+    }
+
+    CHECK(status == TERMAGE_STATUS_OK);
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 2U;
+    placement.rows = 1U;
+    placement.preserve_aspect = 1;
+    placement.halign = -1;
+    placement.valign = -1;
+
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(FindPayload(&capture, &b64, &b64Size) == 0);
+    CHECK(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
+    CHECK(encodedSize >= 8U);
+    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU &&
+          encoded[3] == 0x47U);
+    CHECK(memcmp(encoded, k_svg, sizeof k_svg - 1U) != 0);
+
+    free(encoded);
+    termage_image_destroy(image);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    return 0;
+}
+
 static int TestClearRegion(void)
 {
     termage_config config;
@@ -435,6 +596,16 @@ int main(void)
     }
 
     if (TestDrawNullImage() != 0)
+    {
+        return 1;
+    }
+
+    if (TestOriginalBytePassthrough() != 0)
+    {
+        return 1;
+    }
+
+    if (TestSvgIsNotPassthrough() != 0)
     {
         return 1;
     }

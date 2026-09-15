@@ -37,6 +37,13 @@ if [[ ! -f "$ROOT/build/libtermage.a" ]]; then
     exit 1
 fi
 
+# The Go binding links the installed library via pkg-config; stage an install
+# from the existing build tree so the sample builds without a system install.
+STAGE="$WORK/stage"
+cmake --install "$ROOT/build" --prefix "$STAGE" >/dev/null
+export PKG_CONFIG_PATH="$STAGE/lib/pkgconfig"
+export LD_LIBRARY_PATH="$STAGE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
 # Go toolchain: prefer ~/.local/bin/go (repo convention), fall back to PATH.
 GO_BIN="go"
 if [[ -x "$HOME/.local/bin/go" ]]; then
@@ -77,7 +84,7 @@ fi
 # "tty" runs under util-linux `script` when available.
 SCENARIOS=(halfblock kitty sixel iterm2 fallback none empty)
 declare -A PROTO=( [halfblock]="halfblock (TERMAGE_PROTOCOL)"
-                   [kitty]="kitty (Kitty graphics protocol selector)"
+                   [kitty]="kitty-graphics (TERMAGE_PROTOCOL)"
                    [sixel]="sixel (TERMAGE_PROTOCOL)"
                    [iterm2]="iterm2 (TERMAGE_PROTOCOL)"
                    [fallback]="halfblock (fallback)"
@@ -108,8 +115,8 @@ run_example() { # $1=scenario  $2=lang (c|cpp|rust|go)
     case "$lang" in
         c)    dir="$ROOT";                      img="$IMG";                                  cmd=("$WORK/sp_c" "$img" "$COLS") ;;
         cpp)  dir="$ROOT";                      img="$IMG";                                  cmd=("$WORK/sp_cpp" "$img" "$COLS") ;;
-        rust) dir="$ROOT/bindings/rust";        img="../../samples/data/chicky_512.png";     cmd=("$ROOT/build/rust/debug/examples/showpng" "$img" "$COLS") ;;
-        go)   dir="$ROOT/samples/go/showpng";   img="../../../samples/data/chicky_512.png";  cmd=("$WORK/sp_go" "$img" "$COLS") ;;
+        rust) dir="$ROOT";                      img="$IMG";                                  cmd=("$ROOT/build/rust/debug/examples/showpng" "$img" "$COLS") ;;
+        go)   dir="$ROOT";                      img="$IMG";                                  cmd=("$WORK/sp_go" "$img" "$COLS") ;;
     esac
     (
         cd "$dir" || exit 1

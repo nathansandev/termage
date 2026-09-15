@@ -64,6 +64,16 @@ NON_PORTABLE_SYSTEM_HEADERS = frozenset(
         "utime.h",
         # Rare / optional
         "android/log.h",
+        # Optional system-codec backends. These includes must remain behind
+        # their TERMAGE_CODEC_*_SYSTEM guards; the amalgamation is always
+        # self-contained and must not require system codec headers.
+        "jpeglib.h",
+        "webp/decode.h",
+        "webp/demux.h",
+        # Optional SVG runtime. Keep the loader header behind its
+        # TERMAGE_CODEC_SVG guard so the default amalgamation has no dynamic
+        # loader surface or platform-specific requirement.
+        "dlfcn.h",
     }
 )
 
@@ -80,8 +90,9 @@ def is_portable_system_header(name: str) -> bool:
         return False
     return True
 
-# Identical to CMakeLists.txt TERMAGE_WEBP_SOURCES (order matters for humans;
-# we still sort for determinism when emitting).
+# Identical to CMakeLists.txt TERMAGE_WEBP_SOURCES and
+# vendor/webp/SOURCELIST.md (order matters for humans; we still sort for
+# determinism when emitting).
 WEBP_REL_SOURCES = [
     "src/dec/alpha_dec.c",
     "src/dec/buffer_dec.c",
@@ -619,11 +630,33 @@ def build_amalgamation(
     parts.append("#define _DEFAULT_SOURCE 1\n")
     parts.append("#endif\n")
     parts.append("\n")
+    parts.append("/* Amalgamation is always the self-contained vendor build. */\n")
+    parts.append("#ifdef TERMAGE_CODEC_JPEG_SYSTEM\n")
+    parts.append("#undef TERMAGE_CODEC_JPEG_SYSTEM\n")
+    parts.append("#endif\n")
+    parts.append("#ifdef TERMAGE_CODEC_WEBP_SYSTEM\n")
+    parts.append("#undef TERMAGE_CODEC_WEBP_SYSTEM\n")
+    parts.append("#endif\n")
+    parts.append("#ifdef TERMAGE_CODEC_SVG\n")
+    parts.append("#undef TERMAGE_CODEC_SVG\n")
+    parts.append("#endif\n")
+    parts.append("\n")
     parts.append(public_text)
     parts.append("\n")
 
+    jpeg_system_includes = {"jpeglib.h"}
+    webp_system_includes = {"webp/decode.h", "webp/demux.h", "webp/types.h"}
     for name in system_includes:
-        parts.append(f"#include <{name}>\n")
+        if name in jpeg_system_includes:
+            parts.append("#if defined(TERMAGE_CODEC_JPEG_SYSTEM)\n")
+            parts.append(f"#include <{name}>\n")
+            parts.append("#endif\n")
+        elif name in webp_system_includes:
+            parts.append("#if defined(TERMAGE_CODEC_WEBP_SYSTEM)\n")
+            parts.append(f"#include <{name}>\n")
+            parts.append("#endif\n")
+        else:
+            parts.append(f"#include <{name}>\n")
     if system_includes:
         parts.append("\n")
 

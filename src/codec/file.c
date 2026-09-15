@@ -44,6 +44,12 @@ static bool File_Grow(uint8_t **buffer, size_t *capacity, size_t needed)
 
 termage_status File_Read(const char *path, uint8_t **outData, size_t *outSize)
 {
+    return File_ReadWithMetadata(path, outData, outSize, NULL);
+}
+
+termage_status File_ReadWithMetadata(const char *path, uint8_t **outData,
+                                     size_t *outSize, struct stat *outFileStat)
+{
     int descriptor;
     struct stat fileInfo;
     uint8_t *buffer;
@@ -166,6 +172,11 @@ termage_status File_Read(const char *path, uint8_t **outData, size_t *outSize)
 
     *outData = buffer;
     *outSize = count;
+
+    if (outFileStat != NULL)
+    {
+        *outFileStat = fileInfo;
+    }
 
     return TERMAGE_STATUS_OK;
 }

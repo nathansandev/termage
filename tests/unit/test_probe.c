@@ -8,6 +8,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -30,6 +31,14 @@ static void SleepMilliseconds(long milliseconds)
     duration.tv_sec = (time_t)(milliseconds / 1000L);
     duration.tv_nsec = (milliseconds % 1000L) * 1000000L;
     (void)nanosleep(&duration, NULL);
+}
+
+static int DiscardWrite(void *userData, const void *data, size_t size)
+{
+    (void)userData;
+    (void)data;
+    (void)size;
+    return 0;
 }
 
 static int TestNonTty(void)
@@ -186,9 +195,73 @@ static int TestPty(void)
     return 0;
 }
 
+static int TestPassthroughRetrieval(void)
+{
+    static const uint8_t input[] = {'a', '\n', 'x'};
+    termage_config config;
+    termage_context *context = NULL;
+    uint8_t first[2];
+    uint8_t rest[4];
+    size_t count = 0u;
+
+    config.write_fd = -1;
+    config.write_fn = DiscardWrite;
+    config.write_user_data = NULL;
+    config.probe_timeout_ms = 200;
+    config.protocol_override = 0;
+    config.color_depth_hint = 0;
+    config.background_rgba = 0;
+    config.sixel_dither = 0;
+
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    CHECK(termage_probe_begin(context) == TERMAGE_STATUS_OK);
+    CHECK(termage_probe_feed(context, input, sizeof input) ==
+          TERMAGE_STATUS_OK);
+
+    CHECK(termage_probe_read_passthrough(context, first, sizeof first,
+                                         &count) == TERMAGE_STATUS_OK);
+    CHECK(count == sizeof first);
+    CHECK(memcmp(first, input, sizeof first) == 0);
+    CHECK(termage_probe_read_passthrough(context, rest, sizeof rest, &count) ==
+          TERMAGE_STATUS_OK);
+    CHECK(count == 1u);
+    CHECK(rest[0] == input[2]);
+    CHECK(termage_probe_read_passthrough(context, rest, sizeof rest, &count) ==
+          TERMAGE_STATUS_OK);
+    CHECK(count == 0u);
+    CHECK(termage_probe_end(context, NULL) == TERMAGE_STATUS_OK);
+    termage_context_destroy(context);
+    return 0;
+}
+
+static int TestPassthroughFinishesPartialEscape(void)
+{
+    static const uint8_t input[] = {'q', 0x1Bu};
+    termage_config config;
+    termage_context *context = NULL;
+    uint8_t output[sizeof input];
+    size_t count = 0u;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = DiscardWrite;
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    CHECK(termage_probe_begin(context) == TERMAGE_STATUS_OK);
+    CHECK(termage_probe_feed(context, input, sizeof input) == TERMAGE_STATUS_OK);
+    CHECK(termage_probe_end(context, NULL) == TERMAGE_STATUS_OK);
+    CHECK(termage_probe_read_passthrough(context, output, sizeof output,
+                                         &count) == TERMAGE_STATUS_OK);
+    CHECK(count == sizeof input);
+    CHECK(memcmp(output, input, sizeof input) == 0);
+    termage_context_destroy(context);
+    return 0;
+}
+
 int main(void)
 {
     CHECK(TestNonTty() == 0);
     CHECK(TestPty() == 0);
+    CHECK(TestPassthroughRetrieval() == 0);
+    CHECK(TestPassthroughFinishesPartialEscape() == 0);
     return 0;
 }

@@ -13,6 +13,10 @@ how to integrate detection, drawing, and animation into host programs.
 4. **Restore the terminal.** If you enter raw mode yourself, restore on
    every exit path. `termage_detect` saves/restores termios around its
    own probe; the feed API does not change termios.
+5. **Own handles explicitly.** Contexts do not own images or animations. An
+   image may be destroyed before or after its context; animations remain bound
+   to their context and should be destroyed before it. Kitty context teardown
+   deletes only IDs registered by that context.
 
 ## Detection
 
@@ -113,7 +117,6 @@ int probe_with_epoll(int tty_fd)
     struct epoll_event ev, got;
     int ep = -1;
     uint8_t buf[512];
-    int done = 0;
 
     memset(&cfg, 0, sizeof cfg);
     cfg.write_fn = write_stdout;
@@ -133,7 +136,7 @@ int probe_with_epoll(int tty_fd)
         goto fail;
     (void)termage_flush(ctx);
 
-    while (!done) {
+    for (;;) {
         int n = epoll_wait(ep, &got, 1, /*timeout_ms*/ 200);
         if (n == 0) {
             /* deadline: finalize with whatever was seen */
@@ -148,11 +151,19 @@ int probe_with_epoll(int tty_fd)
             else
                 break;
         }
-        /* Optional: stop early if probe_end would succeed — call end once. */
-        done = 1;
+        /* Keep forwarding until the host deadline or its own completion
+         * policy. Do not stop merely because one capability reply arrived:
+         * this read may also contain user keystrokes. */
     }
 
     (void)termage_probe_end(ctx, &proto);
+    for (;;) {
+        size_t count = 0;
+        if (termage_probe_read_passthrough(ctx, buf, sizeof buf, &count) !=
+                TERMAGE_STATUS_OK || count == 0)
+            break;
+        /* Dispatch buf[0..count) to the host's normal input decoder. */
+    }
     close(ep);
     termage_context_destroy(ctx);
     return (int)proto;
@@ -222,6 +233,11 @@ Host checklist when you own raw mode:
 3. On `SIGWINCH`, refresh cell metrics.
 4. Leave alternate screen / mouse / paste modes as you found them —
    termage does not enable mouse tracking.
+
+When using the feed API, always perform the passthrough hand-off after
+`termage_probe_end`. It preserves keystrokes that arrived in the same read as
+a capability reply, malformed terminal replies, and a final incomplete escape
+sequence (including a lone `ESC`).
 
 ## Restore-on-exit checklist
 

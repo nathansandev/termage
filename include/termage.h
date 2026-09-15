@@ -8,14 +8,19 @@
  *
  * Ownership contract for this header:
  *   - termage_context_* : create returns a caller-owned handle; destroy
- *     releases the context. The context owns no images.
+ *     releases the context. The context owns no images or animations.
  *   - termage_image_*   : loaders/create_rgba return a caller-owned handle
- *     tied to a context; destroy releases the image. Images are owned by
- *     the caller, not the context: destroying the context does NOT destroy
- *     its images. Destroy each image with termage_image_destroy, in any
- *     order (before or after the context).
- *   - All *_load* functions take a borrow (the data/path) and copy what they
- *     need; the caller keeps ownership of the input bytes.
+ *     and destroy releases the image. Images are owned by the caller, not the
+ *     context: destroying the context does NOT destroy its images. Destroy
+ *     each image with termage_image_destroy, in any order (before or after
+ *     the context). A live context is required only while drawing it.
+ *   - termage_animation_* : create/load returns a caller-owned handle. An
+ *     animation is bound to its context for playback and must be destroyed
+ *     before that context; context teardown never destroys the handle.
+ *   - All *_load* functions take borrowed data/path arguments and copy what
+ *     they need; the caller keeps ownership of the input bytes/path. File
+ *     loaders retain their own encoded-byte copy and path copy internally for
+ *     protocol optimizations.
  *   - Out-parameters follow DStyle-C-Ownership: on failure, outputs are left
  *     unchanged unless stated otherwise.
  *
@@ -39,6 +44,10 @@ extern "C"
 #define TERMAGE_DEFAULT_PROBE_TIMEOUT_MS 200
 #define TERMAGE_MAX_IMAGE_DIMENSION 16384
 #define TERMAGE_MAX_IMAGE_PIXELS 67108864U  /* 64 MP */
+/* PNG inflate + RGBA working-set ceiling (Plan 020). Checked before any
+ * large decode allocation so compressed bombs cannot force multi-hundred
+ * MiB scanline buffers. Equals TERMAGE_MAX_IMAGE_PIXELS * 4. */
+#define TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES (256u * 1024u * 1024u)
 #define TERMAGE_DEFAULT_BG_RGBA 0xFF000000u /* opaque black */
 #define TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW 3072    /* 4096 base64 chars per APC */
 
@@ -129,7 +138,16 @@ termage_status termage_probe_begin(termage_context *context);
 termage_status termage_probe_feed(termage_context *context,
                                   const void *data, size_t size);
 termage_status termage_probe_end(termage_context *context,
-                                 termage_protocol *protocol);
+                                  termage_protocol *protocol);
+/* Read bytes received during probing that were not recognized as capability
+ * replies. This is the lossless hand-off for hosts that feed a mixed tty
+ * stream (responses plus keystrokes) to termage_probe_feed. Bytes are copied
+ * in FIFO order and consumed; *size is the number copied. A zero-capacity
+ * call is a non-consuming no-op. Call after probe_end as well: bytes from a
+ * partial escape/string at the end of the stream are returned here. */
+termage_status termage_probe_read_passthrough(termage_context *context,
+                                              void *data, size_t capacity,
+                                              size_t *size);
 
 /* Image loading. *image is caller-owned; destroy with termage_image_destroy.
  * The sniffing loaders (termage_image_load / termage_image_load_file) detect

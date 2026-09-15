@@ -4,6 +4,46 @@
 
 #include <stdlib.h>
 
+/* Optional heap seam for bomb/limit tests. Defaults to libc. */
+static Png_MallocFn s_pngMallocFn = NULL;
+static Png_FreeFn s_pngFreeFn = NULL;
+
+void Png_SetAllocator(Png_MallocFn mallocFn, Png_FreeFn freeFn)
+{
+    /* Never pair allocations from one heap with a deallocator from another. */
+    if (mallocFn == NULL || freeFn == NULL)
+    {
+        s_pngMallocFn = NULL;
+        s_pngFreeFn = NULL;
+    }
+    else
+    {
+        s_pngMallocFn = mallocFn;
+        s_pngFreeFn = freeFn;
+    }
+}
+
+static void *Png_Malloc(size_t size)
+{
+    if (s_pngMallocFn != NULL)
+    {
+        return s_pngMallocFn(size);
+    }
+
+    return malloc(size);
+}
+
+static void Png_Free(void *ptr)
+{
+    if (s_pngFreeFn != NULL)
+    {
+        s_pngFreeFn(ptr);
+        return;
+    }
+
+    free(ptr);
+}
+
 typedef struct PngHeader
 {
     uint32_t width;
@@ -167,10 +207,57 @@ static uint32_t Png_BitsPerPixel(uint8_t colorType, uint8_t bitDepth)
     return channels * (uint32_t)bitDepth;
 }
 
+/* Central limit gate used before every large PNG allocation.
+ * uncompressedBytes == 0 skips the inflate/RGBA working-set check (used at
+ * IHDR time when the scanline budget is not yet known). */
+static termage_status Png_CheckLimits(uint32_t width, uint32_t height,
+                                      uint64_t uncompressedBytes)
+{
+    uint64_t pixelCount;
+    uint64_t rgbaBytes;
+
+    if (width == 0u || height == 0u)
+    {
+        return TERMAGE_STATUS_DECODE;
+    }
+
+    if (width > TERMAGE_MAX_IMAGE_DIMENSION ||
+        height > TERMAGE_MAX_IMAGE_DIMENSION)
+    {
+        return TERMAGE_STATUS_DECODE;
+    }
+
+    pixelCount = (uint64_t)width * (uint64_t)height;
+
+    if (pixelCount == 0u || pixelCount > (uint64_t)TERMAGE_MAX_IMAGE_PIXELS)
+    {
+        return TERMAGE_STATUS_DECODE;
+    }
+
+    if (pixelCount > (uint64_t)SIZE_MAX / 4u)
+    {
+        return TERMAGE_STATUS_DECODE;
+    }
+
+    rgbaBytes = pixelCount * 4u;
+
+    if (rgbaBytes > (uint64_t)TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+    {
+        return TERMAGE_STATUS_DECODE;
+    }
+
+    if (uncompressedBytes > 0u &&
+        uncompressedBytes > (uint64_t)TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+    {
+        return TERMAGE_STATUS_DECODE;
+    }
+
+    return TERMAGE_STATUS_OK;
+}
+
 static bool Png_ParseHeader(PngMetadata *metadata, const uint8_t *chunkData,
                             size_t chunkSize)
 {
-    uint64_t pixelCount;
     uint8_t compression;
     uint8_t filter;
 
@@ -187,20 +274,16 @@ static bool Png_ParseHeader(PngMetadata *metadata, const uint8_t *chunkData,
     filter = chunkData[11];
     metadata->header.interlace = chunkData[12];
 
-    if (metadata->header.width == 0 || metadata->header.height == 0 ||
-        metadata->header.width > TERMAGE_MAX_IMAGE_DIMENSION ||
-        metadata->header.height > TERMAGE_MAX_IMAGE_DIMENSION ||
-        !Png_IsValidBitDepth(metadata->header.colorType,
+    if (!Png_IsValidBitDepth(metadata->header.colorType,
                              metadata->header.bitDepth) ||
         compression != 0u || filter != 0u || metadata->header.interlace > 1u)
     {
         return false;
     }
 
-    pixelCount = (uint64_t)metadata->header.width *
-                 (uint64_t)metadata->header.height;
-
-    if (pixelCount > TERMAGE_MAX_IMAGE_PIXELS)
+    /* Dims + pixel budget before any later allocation. */
+    if (Png_CheckLimits(metadata->header.width, metadata->header.height, 0u) !=
+        TERMAGE_STATUS_OK)
     {
         return false;
     }
@@ -499,7 +582,16 @@ static bool Png_CalculateInflatedSize(const PngMetadata *metadata,
         }
     }
 
-    if (total == 0 || total > (uint64_t)SIZE_MAX)
+    /* Reject before any caller allocates the inflate working set.
+     * Route the uncompressed ceiling through Png_CheckLimits so every
+     * pre-allocation gate shares one policy (dims / pixels / working set). */
+    if (total == 0u || total > (uint64_t)SIZE_MAX)
+    {
+        return false;
+    }
+
+    if (Png_CheckLimits(metadata->header.width, metadata->header.height,
+                        total) != TERMAGE_STATUS_OK)
     {
         return false;
     }
@@ -573,7 +665,8 @@ static termage_status Png_Inflate(const uint8_t *idat, size_t idatSize,
         return TERMAGE_STATUS_DECODE;
     }
 
-    scanlines = malloc(inflatedSize);
+    /* Caller must have already enforced TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES. */
+    scanlines = Png_Malloc(inflatedSize);
 
     if (scanlines == NULL)
     {
@@ -589,7 +682,7 @@ static termage_status Png_Inflate(const uint8_t *idat, size_t idatSize,
     if (inflateStatus != TINFL_STATUS_DONE || inputSize != idatSize ||
         outputSize != inflatedSize)
     {
-        free(scanlines);
+        Png_Free(scanlines);
         return TERMAGE_STATUS_DECODE;
     }
 
@@ -956,7 +1049,8 @@ termage_status Png_Decode(Context *context, const uint8_t *data, size_t size,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (data == NULL || size < sizeof k_signature ||
+    if (data == NULL || size > (size_t)TERMAGE_MAX_FILE_BYTES ||
+        size < sizeof k_signature ||
         memcmp(data, k_signature, sizeof k_signature) != 0)
     {
         return TERMAGE_STATUS_DECODE;
@@ -973,7 +1067,30 @@ termage_status Png_Decode(Context *context, const uint8_t *data, size_t size,
         return TERMAGE_STATUS_DECODE;
     }
 
-    idat = malloc(metadata.idatSize);
+    /* Re-check dims/pixels and enforce the uncompressed working-set cap
+     * before IDAT copy, inflate buffer, or RGBA buffer allocation. */
+    status = Png_CheckLimits(metadata.header.width, metadata.header.height,
+                             (uint64_t)inflatedSize);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
+
+    /* IDAT and the inflate destination coexist during decompression. Enforce
+     * the aggregate temporary peak, not merely each allocation independently. */
+    if (metadata.idatSize > TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+    {
+        return TERMAGE_STATUS_DECODE;
+    }
+
+    if ((uint64_t)metadata.idatSize + (uint64_t)inflatedSize >
+        (uint64_t)TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+    {
+        return TERMAGE_STATUS_DECODE;
+    }
+
+    idat = Png_Malloc(metadata.idatSize);
 
     if (idat == NULL)
     {
@@ -982,13 +1099,13 @@ termage_status Png_Decode(Context *context, const uint8_t *data, size_t size,
 
     if (!Png_CopyIdat(data, size, &metadata, idat))
     {
-        free(idat);
+        Png_Free(idat);
         return TERMAGE_STATUS_DECODE;
     }
 
     scanlines = NULL;
     status = Png_Inflate(idat, metadata.idatSize, inflatedSize, &scanlines);
-    free(idat);
+    Png_Free(idat);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -997,30 +1114,46 @@ termage_status Png_Decode(Context *context, const uint8_t *data, size_t size,
 
     pixelCount = (uint64_t)metadata.header.width *
                  (uint64_t)metadata.header.height;
+    outputSize = (size_t)pixelCount * 4u;
 
-    if (pixelCount > (uint64_t)SIZE_MAX / 4u)
+    /* RGBA output is also subject to the uncompressed ceiling. It coexists
+     * with scanlines, so enforce the aggregate live working-set peak before
+     * allocating it.
+     * Final pixels use libc malloc: ownership transfers to Image, which
+     * always frees with free(). Temporary IDAT/scanline buffers use the
+     * instrumentation seam. */
+    status = Png_CheckLimits(metadata.header.width, metadata.header.height,
+                             (uint64_t)outputSize);
+
+    if (status != TERMAGE_STATUS_OK)
     {
-        free(scanlines);
-        return TERMAGE_STATUS_OUT_OF_MEMORY;
+        Png_Free(scanlines);
+        return status;
     }
 
-    outputSize = (size_t)pixelCount * 4u;
+    if ((uint64_t)inflatedSize + (uint64_t)outputSize >
+        (uint64_t)TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+    {
+        Png_Free(scanlines);
+        return TERMAGE_STATUS_DECODE;
+    }
+
     pixels = malloc(outputSize);
 
     if (pixels == NULL)
     {
-        free(scanlines);
+        Png_Free(scanlines);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
     if (!Png_DecodeScanlines(&metadata, scanlines, inflatedSize, pixels))
     {
-        free(scanlines);
+        Png_Free(scanlines);
         free(pixels);
         return TERMAGE_STATUS_DECODE;
     }
 
-    free(scanlines);
+    Png_Free(scanlines);
     image = NULL;
     status = Image_CreateOwned(&image, pixels, metadata.header.width,
                                metadata.header.height, metadata.header.width * 4u,

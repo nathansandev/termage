@@ -203,6 +203,7 @@ static int TestProbeIsComplete(void)
         "\x1b[?63;1;2;4;6;9;15;22;28;29c";
     static const char cellOnly[] = "\x1b[6;28;14t";
     static const char kittyGraphicsReply[] = "\x1b_Gi=31;OK\x1b\\";
+    static const char kittyGraphicsErrorReply[] = "\x1b_Gi=31;ENOENT\x1b\\";
     static const size_t kittyGraphicsQueryLen =
         sizeof("\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\") - 1u;
     static const size_t da1QueryLen = sizeof("\x1b[c") - 1u;
@@ -229,8 +230,49 @@ static int TestProbeIsComplete(void)
     CHECK(Probe_Feed(&context, kittyGraphicsReply, sizeof kittyGraphicsReply - 1u) ==
           TERMAGE_STATUS_OK);
     CHECK(Probe_IsComplete(&context));
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) == 0);
     CHECK(Probe_End(&context) == TERMAGE_STATUS_OK);
     Probe_Discard(&context);
+
+    /* A Kitty E reply also completes the default/full probe: success and
+     * error are alternative answers to the same query. */
+    emitted = 0;
+    CHECK(Probe_Begin(&context) == TERMAGE_STATUS_OK);
+    CHECK(Probe_Feed(&context, da1AndCell, sizeof da1AndCell - 1u) ==
+          TERMAGE_STATUS_OK);
+    CHECK(Probe_Feed(&context, kittyGraphicsErrorReply,
+                     sizeof kittyGraphicsErrorReply - 1u) == TERMAGE_STATUS_OK);
+    CHECK(Probe_IsComplete(&context));
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0);
+    CHECK(Probe_End(&context) == TERMAGE_STATUS_OK);
+    Probe_Discard(&context);
+
+    /* Explicit masks compose and a Kitty error is an answer, not a timeout.
+     * XTGETTCAP is optional: its absence must not delay completion when the
+     * required Kitty and cursor events have arrived. */
+    context.probeQueryMask =
+        PROBE_QUERY_KITTY_GRAPHICS | PROBE_QUERY_XTGETTCAP |
+        PROBE_QUERY_CURSOR;
+    emitted = 0;
+    CHECK(Probe_Begin(&context) == TERMAGE_STATUS_OK);
+    CHECK(!Probe_IsComplete(&context));
+    CHECK(Probe_Feed(&context, kittyGraphicsErrorReply,
+                     sizeof kittyGraphicsErrorReply - 1u) == TERMAGE_STATUS_OK);
+    CHECK(!Probe_IsComplete(&context));
+    {
+        static const char cursor[] = "\x1b[12;34R";
+        CHECK(Probe_Feed(&context, cursor, sizeof cursor - 1u) ==
+              TERMAGE_STATUS_OK);
+    }
+    CHECK(Probe_IsComplete(&context));
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_XTGETTCAP) == 0);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_CURSOR) != 0);
+    CHECK(Probe_End(&context) == TERMAGE_STATUS_OK);
+    Probe_Discard(&context);
+    context.probeQueryMask = 0;
 
     /* The environment rules Kitty graphics out: DA1+cell completes without a
      * Kitty graphics reply. */

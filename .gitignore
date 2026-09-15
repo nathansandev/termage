@@ -30,9 +30,13 @@ build*/
 bindings/go/bin/
 samples/go/bin/
 
-# Release packaging output (scripts/make-release.sh) — dist/termage.{c,h}
-# amalgamation itself is committed on purpose.
-dist/release/
+# Generated amalgamation (tools/amalgamate.py) and release packaging output.
+# dist/termage.{c,h} are regenerated into the release tarball by
+# scripts/make-release.sh; they are never committed.
+dist/
+
+# CTest writes here when invoked from the source tree root.
+Testing/
 
 # Python — caches, bytecode, virtualenvs, tooling
 __pycache__/

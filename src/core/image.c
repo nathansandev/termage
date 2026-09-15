@@ -69,6 +69,34 @@ static bool Image_IsOpaque(const uint8_t *pixels, uint32_t width,
     return true;
 }
 
+char *Image_DuplicatePath(const char *path)
+{
+    size_t length;
+    char *copy;
+
+    if (path == NULL)
+    {
+        return NULL;
+    }
+
+    length = strlen(path);
+
+    if (length == SIZE_MAX)
+    {
+        return NULL;
+    }
+
+    copy = malloc(length + 1U);
+
+    if (copy == NULL)
+    {
+        return NULL;
+    }
+
+    memcpy(copy, path, length + 1U);
+    return copy;
+}
+
 termage_status Image_CreateOwned(Image **out, uint8_t *pixels,
                                  uint32_t width, uint32_t height,
                                  uint32_t stride, bool isOpaque)
@@ -99,7 +127,15 @@ termage_status Image_CreateOwned(Image **out, uint8_t *pixels,
     image->width = width;
     image->height = height;
     image->stride = stride;
-    image->kittyGraphicsId = 0;
+    image->kittyGraphicsId = 0U;
+    image->sourceBytes = NULL;
+    image->sourceSize = 0U;
+    image->sourceFormat = ImageFormat_Unknown;
+    image->sourcePath = NULL;
+    image->sourceAbsolutePath = NULL;
+    memset(&image->sourceFileStat, 0, sizeof image->sourceFileStat);
+    image->sourceFileStatValid = false;
+    image->kittyGraphicsBindings = NULL;
     image->frameCount = 1U;
     image->delayMs = 0U;
 
@@ -115,6 +151,71 @@ termage_status Image_CreateOwned(Image **out, uint8_t *pixels,
     *out = image;
 
     return TERMAGE_STATUS_OK;
+}
+
+termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes,
+                                      size_t size, ImageFormat format)
+{
+    uint8_t *copy = NULL;
+
+    if (image == NULL || (size > 0U && bytes == NULL) ||
+        format == ImageFormat_Unknown)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (size > 0U)
+    {
+        copy = malloc(size);
+
+        if (copy == NULL)
+        {
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+        }
+
+        memcpy(copy, bytes, size);
+    }
+
+    Image_AttachSourceOwned(image, copy, size, format, NULL);
+    return TERMAGE_STATUS_OK;
+}
+
+void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size,
+                             ImageFormat format, char *pathOwned)
+{
+    if (image == NULL)
+    {
+        free(bytes);
+        free(pathOwned);
+        return;
+    }
+
+    free(image->sourceBytes);
+    free(image->sourcePath);
+    free(image->sourceAbsolutePath);
+    image->sourceBytes = bytes;
+    image->sourceSize = size;
+    image->sourceFormat = format;
+    image->sourcePath = pathOwned;
+    image->sourceAbsolutePath = NULL;
+    memset(&image->sourceFileStat, 0, sizeof image->sourceFileStat);
+    image->sourceFileStatValid = false;
+}
+
+void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
+                                    const struct stat *fileStat)
+{
+    if (image == NULL || absolutePathOwned == NULL || fileStat == NULL ||
+        !S_ISREG(fileStat->st_mode))
+    {
+        free(absolutePathOwned);
+        return;
+    }
+
+    free(image->sourceAbsolutePath);
+    image->sourceAbsolutePath = absolutePathOwned;
+    image->sourceFileStat = *fileStat;
+    image->sourceFileStatValid = true;
 }
 
 termage_status Image_CreateRgba(Image **out, const uint8_t *pixels,
@@ -173,7 +274,16 @@ void Image_Destroy(Image *image)
         return;
     }
 
+    Context_KittyGraphics_DetachImage(image);
     free(image->pixels);
     image->pixels = NULL;
+    free(image->sourceBytes);
+    image->sourceBytes = NULL;
+    image->sourceSize = 0U;
+    free(image->sourcePath);
+    image->sourcePath = NULL;
+    free(image->sourceAbsolutePath);
+    image->sourceAbsolutePath = NULL;
+    image->sourceFileStatValid = false;
     free(image);
 }

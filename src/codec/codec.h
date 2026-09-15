@@ -12,24 +12,23 @@ extern "C"
 {
 #endif
 
-typedef enum ImageFormat
-{
-    ImageFormat_Unknown = 0,
-    ImageFormat_Png,
-    ImageFormat_Jpeg,
-    ImageFormat_Webp,
-    ImageFormat_Gif,
-    ImageFormat_Qoi
-} ImageFormat;
-
 /* Magic-byte sniffing. Never reads past `size` bytes. */
 ImageFormat Codec_Sniff(const uint8_t *data, size_t size);
 
 /* Each decoder transfers a freshly allocated RGBA8 buffer into *out on
- * success; on failure *out is untouched. context may be used for limits
- * (currently constant) and is never written to. */
+ * success; on failure *out is untouched. The public loader attaches an owned
+ * copy of the encoded source after decoding; direct internal decoder calls do
+ * not retain their input. context may provide limits and optional per-context
+ * runtime state; it never changes public configuration. */
 termage_status Png_Decode(Context *context, const uint8_t *data, size_t size,
                           Image **out);
+
+/* Test / instrumentation seam for PNG decode heap traffic. NULL restores
+ * libc malloc/free. Not part of the public ABI; unit tests use this to
+ * assert bomb fixtures never allocate large working sets. */
+typedef void *(*Png_MallocFn)(size_t size);
+typedef void (*Png_FreeFn)(void *ptr);
+void Png_SetAllocator(Png_MallocFn mallocFn, Png_FreeFn freeFn);
 termage_status Qoi_Decode(Context *context, const uint8_t *data, size_t size,
                           Image **out);
 termage_status Jpeg_Decode(Context *context, const uint8_t *data, size_t size,
@@ -53,6 +52,8 @@ termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
 #define TERMAGE_MAX_FILE_BYTES (512u * 1024u * 1024u)
 termage_status File_Read(const char *path, uint8_t **outData,
                          size_t *outSize);
+termage_status File_ReadWithMetadata(const char *path, uint8_t **outData,
+                                     size_t *outSize, struct stat *fileStat);
 
 #ifdef __cplusplus
 }

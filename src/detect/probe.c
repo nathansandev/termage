@@ -18,6 +18,8 @@ static const char k_da1Query[] = "\x1b[c";
 static const char k_cellQuery[] = "\x1b[16t";
 static const char k_gridQuery[] = "\x1b[18t";
 static const char k_windowQuery[] = "\x1b[14t";
+static const char k_xtgettcapQuery[] = "\x1bP+q544E\x1b\\";
+static const char k_cursorQuery[] = "\x1b[6n";
 
 /* After adaptive early-exit (DA1+cell with probeSkipKittyGraphicsWait), a short grace
  * window lets a late Kitty graphics/grid/window reply land and be consumed so it is not
@@ -38,6 +40,10 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
     if (event->kind == RespEvent_KittyGraphics)
     {
         ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_GRAPHICS;
+    }
+    else if (event->kind == RespEvent_KittyGraphicsError)
+    {
+        ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_GRAPHICS_ERROR;
     }
     else if (event->kind == RespEvent_Da1)
     {
@@ -61,16 +67,36 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
         ctx->metrics.grid_cols = event->b;
         ctx->probeResolvedMask |= PROBE_RESOLVED_GRID;
     }
+    else if (event->kind == RespEvent_WindowPx)
+    {
+        ctx->probeResolvedMask |= PROBE_RESOLVED_WINDOW;
+    }
+    else if (event->kind == RespEvent_Xtgettcap)
+    {
+        ctx->probeResolvedMask |= PROBE_RESOLVED_XTGETTCAP;
+    }
+    else if (event->kind == RespEvent_CursorReport)
+    {
+        ctx->probeResolvedMask |= PROBE_RESOLVED_CURSOR;
+    }
 }
 
-static void Probe_DrainParser(Context *ctx)
+static termage_status Probe_DrainParser(Context *ctx)
 {
     RespEvent event;
 
     while (RespParser_Poll(ctx->probeParser, &event))
     {
         Probe_ConsumeEvent(ctx, &event);
+
+        if (event.kind == RespEvent_Passthrough &&
+            !Buffer_AppendByte(&ctx->probePassthrough, event.byte))
+        {
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+        }
     }
+
+    return TERMAGE_STATUS_OK;
 }
 
 static unsigned Probe_EffectiveQueryMask(const Context *ctx)
@@ -85,6 +111,8 @@ static unsigned Probe_EffectiveQueryMask(const Context *ctx)
 
 bool Probe_IsComplete(const Context *ctx)
 {
+    bool haveKittyGraphics;
+    bool haveCell;
     unsigned mask;
 
     if (ctx == NULL || ctx->probeParser == NULL)
@@ -94,16 +122,61 @@ bool Probe_IsComplete(const Context *ctx)
 
     mask = Probe_EffectiveQueryMask(ctx);
 
-    /* Tier A: only the cell query was sent — done once cell answers. */
-    if (mask == (unsigned)PROBE_QUERY_CELL)
+    /* Explicit masks are useful to host event loops and must compose.  The
+     * XTGETTCAP reply is informational, however: terminals are allowed to
+     * ignore it, so it must never hold a normal probe completion hostage.
+     * Cursor and the protocol capability replies remain required when
+     * explicitly requested. */
+    if (ctx->probeQueryMask != 0)
     {
-        return (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
-    }
+        /* When XTGETTCAP is the only requested capability, it is the
+         * caller's requested result.  Alongside any normal probe event it is
+         * merely an optional supplement. */
+        if ((mask & ~(unsigned)PROBE_QUERY_XTGETTCAP) == 0u &&
+            (ctx->probeResolvedMask & PROBE_RESOLVED_XTGETTCAP) == 0)
+        {
+            return false;
+        }
 
-    /* Legacy / explicit Kitty graphics-only mask: done once it answers. */
-    if (mask == (unsigned)PROBE_QUERY_KITTY_GRAPHICS)
-    {
-        return (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0;
+        if ((mask & (unsigned)PROBE_QUERY_KITTY_GRAPHICS) != 0u &&
+            (ctx->probeResolvedMask &
+             (PROBE_RESOLVED_KITTY_GRAPHICS |
+              PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
+        {
+            return false;
+        }
+
+        if ((mask & (unsigned)PROBE_QUERY_DA1) != 0u &&
+            !RespParser_Da1Seen(ctx->probeParser))
+        {
+            return false;
+        }
+
+        if ((mask & (unsigned)PROBE_QUERY_CELL) != 0u &&
+            (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) == 0)
+        {
+            return false;
+        }
+
+        if ((mask & (unsigned)PROBE_QUERY_GRID) != 0u &&
+            (ctx->probeResolvedMask & PROBE_RESOLVED_GRID) == 0)
+        {
+            return false;
+        }
+
+        if ((mask & (unsigned)PROBE_QUERY_WINDOW) != 0u &&
+            (ctx->probeResolvedMask & PROBE_RESOLVED_WINDOW) == 0)
+        {
+            return false;
+        }
+
+        if ((mask & (unsigned)PROBE_QUERY_CURSOR) != 0u &&
+            (ctx->probeResolvedMask & PROBE_RESOLVED_CURSOR) == 0)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     /* The environment rules Kitty graphics out: DA1 + cell size are enough
@@ -113,8 +186,7 @@ bool Probe_IsComplete(const Context *ctx)
      * query. The default metrics remain in force when cell data is absent. */
     if (ctx->probeSkipKittyGraphicsWait != 0)
     {
-        bool haveCell =
-            (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
+        haveCell = (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
         bool haveSixel =
             (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
 
@@ -125,9 +197,13 @@ bool Probe_IsComplete(const Context *ctx)
     /* Kitty graphics expected (full probe or Tier B Kitty graphics|DA1|cell):
      * need Kitty graphics +
      * cell + DA1. Do not early-exit on DA1+cell alone. */
-    return (ctx->probeResolvedMask &
-            (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_CELL)) ==
-               (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_CELL) &&
+    haveKittyGraphics =
+        (ctx->probeResolvedMask &
+         (PROBE_RESOLVED_KITTY_GRAPHICS |
+          PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) != 0;
+    haveCell = (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
+
+    return haveKittyGraphics && haveCell &&
            RespParser_Da1Seen(ctx->probeParser);
 }
 
@@ -238,9 +314,12 @@ static termage_status Probe_ReadAvailable(Context *ctx, int fd,
                 for (index = 0; index < (size_t)count; ++index)
                 {
                     RespParser_Feed(ctx->probeParser, data[index]);
-                }
 
-                Probe_DrainParser(ctx);
+                    if (Probe_DrainParser(ctx) != TERMAGE_STATUS_OK)
+                    {
+                        return TERMAGE_STATUS_OUT_OF_MEMORY;
+                    }
+                }
                 /* Keep reading while the kernel still has bytes so a completing
                  * chunk cannot leave a trailing reply unread in the same
                  * burst. The caller decides when to stop polling for more. */
@@ -309,7 +388,11 @@ termage_status Probe_Begin(Context *ctx)
             ((mask & (unsigned)PROBE_QUERY_GRID) != 0u &&
              !Probe_AppendQuery(ctx, k_gridQuery)) ||
             ((mask & (unsigned)PROBE_QUERY_WINDOW) != 0u &&
-             !Probe_AppendQuery(ctx, k_windowQuery)))
+             !Probe_AppendQuery(ctx, k_windowQuery)) ||
+            ((mask & (unsigned)PROBE_QUERY_XTGETTCAP) != 0u &&
+             !Probe_AppendQuery(ctx, k_xtgettcapQuery)) ||
+            ((mask & (unsigned)PROBE_QUERY_CURSOR) != 0u &&
+             !Probe_AppendQuery(ctx, k_cursorQuery)))
         {
             Probe_Discard(ctx);
             return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -342,7 +425,11 @@ termage_status Probe_Feed(Context *ctx, const void *data, size_t size)
     for (index = 0; index < size; ++index)
     {
         RespParser_Feed(ctx->probeParser, bytes[index]);
-        Probe_DrainParser(ctx);
+
+        if (Probe_DrainParser(ctx) != TERMAGE_STATUS_OK)
+        {
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+        }
     }
 
     return TERMAGE_STATUS_OK;
@@ -360,7 +447,12 @@ termage_status Probe_End(Context *ctx)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    Probe_DrainParser(ctx);
+    RespParser_Finish(ctx->probeParser);
+
+    if (Probe_DrainParser(ctx) != TERMAGE_STATUS_OK)
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
     ctx->probeActive = 0;
     return TERMAGE_STATUS_OK;
 }
@@ -381,6 +473,32 @@ void Probe_Discard(Context *ctx)
 
     ctx->probeActive = 0;
     ctx->probeResolvedMask = 0;
+}
+
+termage_status Probe_ReadPassthrough(Context *ctx, void *data, size_t capacity,
+                                     size_t *size)
+{
+    size_t count;
+
+    if (ctx == NULL || size == NULL || (capacity > 0u && data == NULL))
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    count = ctx->probePassthrough.count < capacity ? ctx->probePassthrough.count
+                                                    : capacity;
+
+    if (count > 0u)
+    {
+        memcpy(data, ctx->probePassthrough.data, count);
+        memmove(ctx->probePassthrough.data,
+                ctx->probePassthrough.data + count,
+                ctx->probePassthrough.count - count);
+        ctx->probePassthrough.count -= count;
+    }
+
+    *size = count;
+    return TERMAGE_STATUS_OK;
 }
 
 termage_status Probe_Run(Context *ctx, int fd)
