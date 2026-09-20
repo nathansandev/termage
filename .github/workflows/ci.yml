@@ -261,6 +261,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y python3
+      - name: No system()/popen() in source tree
+        run: |
+          set -euo pipefail
+          # Fail if any first-party source invokes system( or popen(.
+          # Scoped to source extensions under the listed trees (not vendor/,
+          # dist/, or build dirs). Pattern: word-boundary + optional space.
+          if grep -rnE '\b(system|popen)\s*\(' \
+              --include='*.c' --include='*.h' \
+              --include='*.cpp' --include='*.hpp' --include='*.cc' \
+              --include='*.rs' --include='*.go' \
+              src/ include/ samples/ bindings/ tools/ scripts/ tests/; then
+            echo "error: forbidden system()/popen() call found" >&2
+            exit 1
+          fi
+          echo "ok: no system()/popen() in first-party sources"
       - name: API doc coverage (check_docs.py)
         run: python3 tools/check_docs.py
       - name: Required docs present
@@ -410,6 +425,23 @@ jobs:
               sys.exit(1)
           print(f"ok: {len(links)} README link(s) checked")
           PY
+
+  # Compile-check machine-marked fenced snippets in docs/*.md (C + Rust).
+  doc-snippets:
+    name: doc-snippets-compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang and python3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang python3
+      - name: Install Rust toolchain
+        run: |
+          rustup show
+          rustup default stable
+      - name: Compile docs snippets (tools/check_snippets.py)
+        run: python3 tools/check_snippets.py
 
   readme-sample:
     name: readme-and-sample-compile

@@ -1,0 +1,67 @@
+# Plan 080: release workflow that builds the release artifacts and attaches
+# them to a GitHub Release for the pushed tag. The packaging half is
+# scripts/make-release.sh; this workflow is the publish half (the existing
+# publish-dry-run job in ci.yml intentionally never uploads). No signing in
+# CI: TERMAGE_SIGN=0 and no keys are provisioned.
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  release:
+    name: release-ubuntu
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packaging toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang python3
+      - name: Build release artifacts
+        run: TERMAGE_SOURCE_TAR=1 TERMAGE_SIGN=0 bash scripts/make-release.sh
+      - name: Verify release artifacts
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^#define TERMAGE_VERSION_STRING "\([^"]*\)".*/\1/p' include/termage.h | head -1)"
+          if [[ -z "$version" ]]; then
+            version="0.1.0"
+          fi
+          out="dist/release"
+          for artifact in \
+              "termage-${version}-amalgamation.tar.gz" \
+              "termage-${version}-amalgamation.tar.gz.sha256" \
+              "termage-${version}-source.tar.gz" \
+              "termage-${version}-source.tar.gz.sha256"; do
+            if [[ ! -s "$out/$artifact" ]]; then
+              echo "error: release build did not produce $artifact" >&2
+              exit 1
+            fi
+            echo "found: dist/release/$artifact"
+          done
+          echo "ok: all four release artifacts present"
+      - name: Guard tag matches header version
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^#define TERMAGE_VERSION_STRING "\([^"]*\)".*/\1/p' include/termage.h | head -1)"
+          if [[ -z "$version" ]]; then
+            version="0.1.0"
+          fi
+          expected="v${version}"
+          if [[ "${{ github.ref_name }}" != "$expected" ]]; then
+            echo "error: tag ${{ github.ref_name }} does not match header version ${expected}" >&2
+            exit 1
+          fi
+          echo "ok: tag ${{ github.ref_name }} matches header version ${version}"
+      - name: Attach artifacts to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: |
+            dist/release/*.tar.gz
+            dist/release/*.sha256

@@ -181,41 +181,52 @@ fail:
 ```rust
 // snippet: embedding-rust-async
 // Uses the safe `termage` crate over termage-sys.
-use termage::{Context, Config, Protocol};
+// Async shape is fine without a runtime; swap Read for your event-loop wait.
+use std::io::{Read, Write};
+use std::time::{Duration, Instant};
 
-pub async fn probe_async<R, W>(
-    mut reader: R,
-    writer: W,
-) -> termage::Result<Protocol>
+use termage::{Config, Context, Protocol, Result};
+
+pub async fn probe_async<R, W>(mut reader: R, mut writer: W) -> Result<Protocol>
 where
-    R: tokio::io::AsyncReadExt + Unpin,
-    W: termage::WriteSink, // crate adapter around termage_write_fn
+    R: Read,
+    W: Write + 'static,
 {
-    let mut cfg = Config::default();
-    cfg.set_write_sink(writer);
-    let mut ctx = Context::create(&cfg)?;
+    let cfg = Config::new().write_fn(move |data| writer.write_all(data).map_err(|_| ()));
+    let mut ctx = Context::new(cfg)?;
     ctx.probe_begin()?;
-    // Host flushes via sink.
+    ctx.flush()?;
+
     let mut buf = [0u8; 512];
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(200);
-    loop {
-        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if left.is_zero() {
-            break;
-        }
-        match tokio::time::timeout(left, reader.read(&mut buf)).await {
-            Ok(Ok(0)) | Err(_) => break,
-            Ok(Ok(n)) => ctx.probe_feed(&buf[..n])?,
-            Ok(Err(e)) => return Err(e.into()),
+    let deadline = Instant::now() + Duration::from_millis(200);
+    while Instant::now() < deadline {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => ctx.probe_feed(&buf[..n])?,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::yield_now();
+                continue;
+            }
+            Err(_) => break,
         }
     }
-    ctx.probe_end()
+
+    let protocol = ctx.probe_end()?;
+    // Drain non-capability bytes into the host input decoder.
+    loop {
+        match ctx.probe_read_passthrough(&mut buf)? {
+            0 => break,
+            _n => { /* dispatch buf[0.._n) */ }
+        }
+    }
+    Ok(protocol)
 }
 ```
 
-The Rust binding names above match the crate layout; if a symbol
-differs slightly in tree, prefer the crate’s own docs — the **pattern**
-(begin → feed until deadline → end) is the contract.
+The **pattern** (begin → feed until deadline → end, then passthrough) is the
+contract; names match the safe `termage` crate (`Config::write_fn`,
+`Context::new`, `probe_*`).
 
 ## Raw-mode etiquette
 
