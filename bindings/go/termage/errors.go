@@ -26,6 +26,8 @@ var (
 	ErrEncode = errors.New("termage: encode error")
 	// ErrProtocol maps to TERMAGE_STATUS_PROTOCOL.
 	ErrProtocol = errors.New("termage: protocol error")
+	// ErrWouldBlock maps to TERMAGE_STATUS_WOULD_BLOCK.
+	ErrWouldBlock = errors.New("termage: would block")
 	// ErrClosed is returned when a method is called on a closed Context, Image,
 	// or Animation.
 	ErrClosed = errors.New("termage: closed")

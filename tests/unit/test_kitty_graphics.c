@@ -1704,6 +1704,82 @@ static int TestQuietDefaultAndVerbose(void)
     return 0;
 }
 
+static int TestStreamingSessionImageLifetime(void)
+{
+    termage_context *context = NULL;
+    termage_animation *animation = NULL;
+    termage_placement placement;
+    Capture capture;
+    Context *ctx;
+    Animation *internal;
+    Image *sessionImage;
+    uint8_t first[4] = {255U, 0U, 0U, 255U};
+    uint8_t second[4] = {0U, 0U, 255U, 255U};
+    uint64_t nextDue = 0U;
+    uint32_t imageId;
+
+    ForceRawPath();
+    CHECK(SetupCtx(&context, &capture) == 0);
+    ctx = (Context *)context;
+    CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_push_frame_copy(
+              animation, &(termage_frame_view){
+                             .struct_size = sizeof(termage_frame_view),
+                             .version = TERMAGE_FRAME_VIEW_VERSION,
+                             .planes = {first, NULL, NULL, NULL},
+                             .strides = {4, 0, 0, 0},
+                             .width = 1,
+                             .height = 1,
+                             .plane_count = 1,
+                             .format = TERMAGE_PIXFMT_RGBA32},
+              0U, 10000000U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_push_frame_copy(
+              animation, &(termage_frame_view){
+                             .struct_size = sizeof(termage_frame_view),
+                             .version = TERMAGE_FRAME_VIEW_VERSION,
+                             .planes = {second, NULL, NULL, NULL},
+                             .strides = {4, 0, 0, 0},
+                             .width = 1,
+                             .height = 1,
+                             .plane_count = 1,
+                             .format = TERMAGE_PIXFMT_RGBA32},
+              10000000U, 10000000U) == TERMAGE_STATUS_OK);
+
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 1U;
+    placement.rows = 1U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(termage_animation_play(animation, &placement, 0U, &nextDue) ==
+          TERMAGE_STATUS_OK);
+
+    internal = (Animation *)animation;
+    CHECK(internal->renderer != NULL);
+    sessionImage = internal->renderer->sessionImage;
+    CHECK(sessionImage != NULL);
+    CHECK(ctx->kittyGraphicsLiveCount == 1U);
+    CHECK(ctx->kittyGraphicsLiveIds->image == sessionImage);
+    imageId = sessionImage->kittyGraphicsId;
+    CHECK(imageId != 0U);
+
+    CHECK(termage_animation_tick(animation, nextDue, &nextDue) ==
+          TERMAGE_STATUS_OK);
+    CHECK(ctx->kittyGraphicsLiveCount == 1U);
+    CHECK(ctx->kittyGraphicsLiveIds->image == sessionImage);
+    CHECK(sessionImage->kittyGraphicsId == imageId);
+
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    CHECK(ctx->kittyGraphicsLiveCount == 0U);
+    CHECK(internal->renderer->sessionImage == NULL);
+    CHECK(CaptureContainsCString(&capture, "a=d,d=i,i=1,q=2"));
+
+    termage_animation_destroy(animation);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    return 0;
+}
+
 int main(void)
 {
     if (TestRegistryWiresKittyGraphics() != 0)
@@ -1787,6 +1863,11 @@ int main(void)
     }
 
     if (TestQuietDefaultAndVerbose() != 0)
+    {
+        return 1;
+    }
+
+    if (TestStreamingSessionImageLifetime() != 0)
     {
         return 1;
     }

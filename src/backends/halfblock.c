@@ -232,7 +232,20 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
     placeIn.metrics.grid_cols = context->metrics.grid_cols;
     placeIn.metrics.grid_rows = context->metrics.grid_rows;
 
-    status = Place_Compute(&placeIn, &placeOut);
+    if (context->rendererSubmitting && context->rendererTargetValid)
+    {
+        placeOut.outWpx = context->rendererTargetPixelWidth;
+        placeOut.outHpx = context->rendererTargetPixelHeight;
+        placeOut.cellCol = context->rendererTargetCellCol;
+        placeOut.cellRow = context->rendererTargetCellRow;
+        placeOut.cellCols = context->rendererTargetCellCols;
+        placeOut.cellRows = context->rendererTargetCellRows;
+        status = TERMAGE_STATUS_OK;
+    }
+    else
+    {
+        status = Place_Compute(&placeIn, &placeOut);
+    }
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -419,7 +432,10 @@ static const BackendVTable s_halfblockVTable = {
     Halfblock_Draw,
     Halfblock_ClearScreen,
     Halfblock_ClearRegion,
-    Halfblock_DeleteAll
+    Halfblock_DeleteAll,
+    {false, false, false, false, false, false, false, true, false},
+    NULL,
+    NULL
 };
 
 const BackendVTable *Halfblock_GetVTable(void)

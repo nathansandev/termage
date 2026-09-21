@@ -30,7 +30,7 @@ mod placement;
 mod protocol;
 
 pub use config::Config;
-pub use animation::Animation;
+pub use animation::{Animation, PixelFormat};
 pub use context::{CellMetrics, Context};
 pub use error::{Error, Result, Status};
 pub use image::Image;

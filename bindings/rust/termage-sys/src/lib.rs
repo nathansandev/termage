@@ -33,6 +33,7 @@ pub const TERMAGE_STATUS_UNSUPPORTED: termage_status = 5;
 pub const TERMAGE_STATUS_DECODE: termage_status = 6;
 pub const TERMAGE_STATUS_ENCODE: termage_status = 7;
 pub const TERMAGE_STATUS_PROTOCOL: termage_status = 8;
+pub const TERMAGE_STATUS_WOULD_BLOCK: termage_status = 9;
 
 pub type termage_protocol = c_int;
 
@@ -42,10 +43,116 @@ pub const TERMAGE_PROTOCOL_SIXEL: termage_protocol = 2;
 pub const TERMAGE_PROTOCOL_ITERM2: termage_protocol = 3;
 pub const TERMAGE_PROTOCOL_KITTY_GRAPHICS: termage_protocol = 4;
 
+pub type termage_pixel_format = c_int;
+pub const TERMAGE_PIXFMT_RGB24: termage_pixel_format = 1;
+pub const TERMAGE_PIXFMT_RGBA32: termage_pixel_format = 2;
+pub const TERMAGE_PIXFMT_BGRA32: termage_pixel_format = 3;
+pub const TERMAGE_PIXFMT_YUV420P: termage_pixel_format = 4;
+pub const TERMAGE_PIXFMT_NV12: termage_pixel_format = 5;
+
+pub type termage_animation_drop_policy = c_int;
+pub const TERMAGE_ANIMATION_DROP_OLDEST: termage_animation_drop_policy = 0;
+pub const TERMAGE_ANIMATION_DROP_UNTIL_DUE: termage_animation_drop_policy = 1;
+pub const TERMAGE_ANIMATION_BACKPRESSURE: termage_animation_drop_policy = 2;
+
+pub const TERMAGE_FRAME_PTS_UNKNOWN: u64 = u64::MAX;
+pub const TERMAGE_COLOR_INFO_VERSION: u32 = 1;
+pub const TERMAGE_FRAME_VIEW_VERSION: u32 = 1;
+pub const TERMAGE_FRAME_REF_VERSION: u32 = 1;
+pub const TERMAGE_FRAME_SOURCE_OPS_VERSION: u32 = 1;
+pub const TERMAGE_ANIMATION_OPTIONS_VERSION: u32 = 1;
+
 /// Write callback. Return 0 on success, nonzero on error.
 pub type termage_write_fn = Option<
     unsafe extern "C" fn(user_data: *mut c_void, data: *const c_void, size: usize) -> c_int,
 >;
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone, Default)]
+pub struct termage_color_info {
+    pub struct_size: u32,
+    pub version: u32,
+    pub primaries: u32,
+    pub transfer: u32,
+    pub matrix: u32,
+    pub range: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct termage_frame_view {
+    pub struct_size: u32,
+    pub version: u32,
+    pub planes: [*const u8; 4],
+    pub strides: [isize; 4],
+    pub width: u32,
+    pub height: u32,
+    pub plane_count: u8,
+    pub format: termage_pixel_format,
+    pub pts_ns: u64,
+    pub duration_ns: u64,
+    pub color: termage_color_info,
+}
+
+impl Default for termage_frame_view {
+    fn default() -> Self {
+        Self {
+            struct_size: std::mem::size_of::<Self>() as u32,
+            version: TERMAGE_FRAME_VIEW_VERSION,
+            planes: [std::ptr::null(); 4],
+            strides: [0; 4],
+            width: 0,
+            height: 0,
+            plane_count: 0,
+            format: TERMAGE_PIXFMT_RGBA32,
+            pts_ns: TERMAGE_FRAME_PTS_UNKNOWN,
+            duration_ns: 0,
+            color: termage_color_info::default(),
+        }
+    }
+}
+
+pub type termage_frame_release_fn = Option<unsafe extern "C" fn(*mut c_void)>;
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct termage_frame_ref {
+    pub struct_size: u32,
+    pub version: u32,
+    pub view: termage_frame_view,
+    pub release: termage_frame_release_fn,
+    pub release_userdata: *mut c_void,
+}
+
+pub type termage_frame_next_fn =
+    Option<unsafe extern "C" fn(*mut c_void, *mut termage_frame_ref) -> c_int>;
+pub type termage_frame_seek_fn =
+    Option<unsafe extern "C" fn(*mut c_void, u64) -> c_int>;
+pub type termage_frame_close_fn = Option<unsafe extern "C" fn(*mut c_void)>;
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct termage_frame_source_ops {
+    pub struct_size: u32,
+    pub version: u32,
+    pub next_frame: termage_frame_next_fn,
+    pub seek: termage_frame_seek_fn,
+    pub close: termage_frame_close_fn,
+    pub cancel: termage_frame_close_fn,
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct termage_animation_options {
+    pub struct_size: u32,
+    pub version: u32,
+    pub queue_depth: u32,
+    pub working_set_bytes: u32,
+    pub drop_policy: termage_animation_drop_policy,
+    pub max_lateness_ns: u64,
+    pub prepared_queue_depth: u32,
+    pub reserved: u32,
+}
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -245,6 +352,28 @@ extern "C" {
         height: u32,
         stride: u32,
         delay_ms: u32,
+    ) -> termage_status;
+    pub fn termage_animation_push_frame_copy(
+        animation: *mut termage_animation,
+        view: *const termage_frame_view,
+        pts_ns: u64,
+        duration_ns: u64,
+    ) -> termage_status;
+    pub fn termage_animation_push_frame_ref(
+        animation: *mut termage_animation,
+        owned_ref: *mut termage_frame_ref,
+    ) -> termage_status;
+    pub fn termage_animation_set_source(
+        animation: *mut termage_animation,
+        ops: *const termage_frame_source_ops,
+        userdata: *mut c_void,
+    ) -> termage_status;
+    pub fn termage_animation_end_stream(
+        animation: *mut termage_animation,
+    ) -> termage_status;
+    pub fn termage_animation_set_options(
+        animation: *mut termage_animation,
+        options: *const termage_animation_options,
     ) -> termage_status;
     pub fn termage_animation_set_loop(
         animation: *mut termage_animation,

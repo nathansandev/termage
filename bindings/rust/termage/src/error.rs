@@ -29,6 +29,8 @@ pub enum Status {
     Encode = sys::TERMAGE_STATUS_ENCODE,
     /// Protocol-level failure.
     Protocol = sys::TERMAGE_STATUS_PROTOCOL,
+    /// The bounded queue cannot accept another frame yet.
+    WouldBlock = sys::TERMAGE_STATUS_WOULD_BLOCK,
 }
 
 impl Status {
@@ -44,6 +46,7 @@ impl Status {
             sys::TERMAGE_STATUS_DECODE => Self::Decode,
             sys::TERMAGE_STATUS_ENCODE => Self::Encode,
             sys::TERMAGE_STATUS_PROTOCOL => Self::Protocol,
+            sys::TERMAGE_STATUS_WOULD_BLOCK => Self::WouldBlock,
             _ => Self::Protocol,
         }
     }

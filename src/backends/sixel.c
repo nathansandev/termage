@@ -711,6 +711,46 @@ static uint32_t Sixel_QueryGridRows(const Context *context)
     return 0u;
 }
 
+termage_status Sixel_PrepareSession(Context *context)
+{
+    if (context == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    context->sixelCursorValid = false;
+    context->sixelCursorRow = 0u;
+    context->sixelCursorCol = 0u;
+    context->sixelGridRows = Sixel_QueryGridRows(context);
+    context->sixelCompensationApplied = false;
+
+    /* The query is deliberately performed once, before the session's cursor
+     * save marker and before any synchronized region can be opened. Frame
+     * submission uses this prepared geometry and never reads the input tty. */
+    if (Sixel_IsScroller() && context->sixelGridRows > 0u &&
+        Sixel_QueryCursor(context, &context->sixelCursorRow,
+                          &context->sixelCursorCol))
+    {
+        context->sixelCursorValid = true;
+    }
+
+    return TERMAGE_STATUS_OK;
+}
+
+void Sixel_StopSession(Context *context)
+{
+    if (context == NULL)
+    {
+        return;
+    }
+
+    context->sixelCursorValid = false;
+    context->sixelCursorRow = 0u;
+    context->sixelCursorCol = 0u;
+    context->sixelGridRows = 0u;
+    context->sixelCompensationApplied = false;
+}
+
 static termage_status Sixel_AppendScrollCompensation(Buffer *buffer,
                                                      uint32_t cursorRow,
                                                      uint32_t cursorCol,
@@ -836,7 +876,20 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     placeIn.metrics.grid_cols = context->metrics.grid_cols;
     placeIn.metrics.grid_rows = context->metrics.grid_rows;
 
-    status = Place_Compute(&placeIn, &placeOut);
+    if (context->rendererSessionActive && context->rendererTargetValid)
+    {
+        placeOut.outWpx = context->rendererTargetPixelWidth;
+        placeOut.outHpx = context->rendererTargetPixelHeight;
+        placeOut.cellCol = context->rendererTargetCellCol;
+        placeOut.cellRow = context->rendererTargetCellRow;
+        placeOut.cellCols = context->rendererTargetCellCols;
+        placeOut.cellRows = context->rendererTargetCellRows;
+        status = TERMAGE_STATUS_OK;
+    }
+    else
+    {
+        status = Place_Compute(&placeIn, &placeOut);
+    }
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -910,17 +963,37 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         goto fail;
     }
 
-    if (Sixel_IsScroller())
     {
-        uint32_t cursorRow;
-        uint32_t cursorCol;
-        uint32_t gridRows = Sixel_QueryGridRows(context);
+        uint32_t cursorRow = 0u;
+        uint32_t cursorCol = 0u;
+        uint32_t gridRows = 0u;
+        bool haveCursor = false;
 
-        if (gridRows > 0u &&
-            Sixel_QueryCursor(context, &cursorRow, &cursorCol))
+        if (context->rendererSubmitting)
+        {
+            /* Each frame restores the same session origin. Scroll
+             * compensation is therefore a session-origin operation, not a
+             * per-frame operation; repeating it would move later frames. */
+            if (!context->sixelCompensationApplied)
+            {
+                context->sixelCompensationApplied = true;
+                gridRows = context->sixelGridRows;
+                cursorRow = context->sixelCursorRow;
+                cursorCol = context->sixelCursorCol;
+                haveCursor = context->sixelCursorValid;
+            }
+        }
+        else if (Sixel_IsScroller())
+        {
+            gridRows = Sixel_QueryGridRows(context);
+            haveCursor = gridRows > 0u &&
+                         Sixel_QueryCursor(context, &cursorRow, &cursorCol);
+        }
+
+        if (haveCursor && gridRows > 0u)
         {
             /* CNL scrolls only the excess lines, then CUU returns the cursor
-             * to the top row that can contain the complete image.  Build the
+             * to the top row that can contain the complete image. Build the
              * prefix separately: it must precede, not follow, the graphic. */
             if (!Buffer_Init(&prefix, 64u))
             {
@@ -1082,7 +1155,10 @@ static const BackendVTable s_sixelVTable = {
     Sixel_Draw,
     Sixel_ClearScreen,
     Sixel_ClearRegion,
-    Sixel_DeleteAll
+    Sixel_DeleteAll,
+    {false, false, false, false, true, false, false, false, false},
+    Sixel_PrepareSession,
+    Sixel_StopSession
 };
 
 const BackendVTable *Sixel_GetVTable(void)

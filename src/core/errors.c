@@ -27,6 +27,8 @@ const char *termage_status_string(termage_status status)
         return "encode error";
     case TERMAGE_STATUS_PROTOCOL:
         return "protocol error";
+    case TERMAGE_STATUS_WOULD_BLOCK:
+        return "would block";
     default:
         return "unknown";
     }

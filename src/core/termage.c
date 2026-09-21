@@ -493,6 +493,38 @@ termage_status termage_animation_feed_frame(termage_animation *animation,
                                stride, delay_ms);
 }
 
+termage_status termage_animation_push_frame_copy(
+    termage_animation *animation, const termage_frame_view *view,
+    uint64_t pts_ns, uint64_t duration_ns)
+{
+    return Animation_PushFrameCopy((Animation *)animation, view, pts_ns,
+                                   duration_ns);
+}
+
+termage_status termage_animation_push_frame_ref(termage_animation *animation,
+                                                termage_frame_ref *owned_ref)
+{
+    return Animation_PushFrameRef((Animation *)animation, owned_ref);
+}
+
+termage_status termage_animation_set_source(
+    termage_animation *animation, const termage_frame_source_ops *ops,
+    void *userdata)
+{
+    return Animation_SetSource((Animation *)animation, ops, userdata);
+}
+
+termage_status termage_animation_end_stream(termage_animation *animation)
+{
+    return Animation_EndStream((Animation *)animation);
+}
+
+termage_status termage_animation_set_options(
+    termage_animation *animation, const termage_animation_options *options)
+{
+    return Animation_SetOptions((Animation *)animation, options);
+}
+
 termage_status termage_animation_set_loop(termage_animation *animation,
                                           uint32_t loop_count)
 {

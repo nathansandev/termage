@@ -4,6 +4,16 @@ The C++ binding is a header-only RAII layer over the frozen C ABI. It uses
 move-only `Context`, `Image`, and `Animation` handles plus status-bearing
 `Result<T>` values; no C++ exception is allowed to cross the C boundary.
 
+Public consumers include the umbrella entry point:
+
+```cpp
+#include <termage/termage.hpp>
+```
+
+That header pulls in focused modules under `bindings/cpp/include/termage/`
+(`abi`, `result`, `types`, `config`, `placement`, `image`, `animation`,
+`context`). Keep `-I bindings/cpp/include` (or the vendored equivalent).
+
 ## Installed library
 
 ```sh
@@ -13,17 +23,16 @@ c++ -std=c++20 -I"$HOME/.local/include" \
     -L"$HOME/.local/lib" -ltermage -lm -o app
 ```
 
-## Vendored single-file build
+## Vendored directory build
 
-Generate the deterministic C amalgamation, then copy it and this header into
-the application:
+Generate the deterministic C amalgamation, then copy it and the C++ header
+directory into the application:
 
 ```sh
 python3 tools/amalgamate.py
-mkdir -p third_party/termage/include/termage
+mkdir -p third_party/termage/include
 cp dist/termage.c dist/termage.h third_party/termage/
-cp bindings/cpp/include/termage/termage.hpp \
-   third_party/termage/include/termage/
+cp -r bindings/cpp/include/termage third_party/termage/include/
 cc -std=c17 -Ithird_party/termage -c third_party/termage/termage.c -o termage.o
 c++ -std=c++20 -Ithird_party/termage/include -Ithird_party/termage \
     app.cpp termage.o -lm -o app

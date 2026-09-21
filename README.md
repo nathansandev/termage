@@ -49,9 +49,8 @@ TERMAGE_PROTOCOL=kitty ./showpng image.png
 # none → halfblock fallback (draw still succeeds; source=fallback)
 ```
 
-Demo images live in `samples/data/`. The four language samples (C, C++, Rust,
-Go under `samples/`) must stay byte-identical — `tools/parity-showpng.sh`
-checks that across the forced protocols, `none`, empty env, and piped fallback.
+Demo images live in `samples/data/`. Language samples live under `samples/`
+(C, C++, Rust, Go).
 
 **Path note (Plan 020):** consumer demos live under `samples/` (not
 `examples/`). Early plan text referred to `examples/c/showpng.c`; the

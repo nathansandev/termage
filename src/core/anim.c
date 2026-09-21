@@ -8,7 +8,8 @@
  *
  * Kitty graphics protocol path: KittyGraphicsAnim_* transmits frames once and
  * lets the terminal pace.
- * Other backends: play/tick redraw via termage_draw with skip-late policy. */
+ * Other backends: play/tick submit through one prepared renderer session with
+ * skip-late policy. */
 
 #define ANIM_DEFAULT_DELAY_MS 100U
 #define ANIM_INITIAL_CAPACITY 8U
@@ -34,7 +35,7 @@ static uint64_t Animation_SaturatingAdd(uint64_t value, uint64_t increment)
 }
 
 static uint64_t Animation_SaturatingMultiply(uint64_t value,
-                                             uint64_t multiplier)
+                                              uint64_t multiplier)
 {
     if (value != 0u && multiplier > UINT64_MAX / value)
     {
@@ -42,6 +43,11 @@ static uint64_t Animation_SaturatingMultiply(uint64_t value,
     }
 
     return value * multiplier;
+}
+
+static uint64_t Animation_DelayToNs(uint32_t delayMs)
+{
+    return Animation_SaturatingMultiply((uint64_t)delayMs, 1000000ULL);
 }
 
 static termage_status Animation_EnsureCapacity(Animation *animation,
@@ -83,44 +89,25 @@ static termage_status Animation_EnsureCapacity(Animation *animation,
 
 static termage_status Animation_DrawCurrent(Animation *animation)
 {
-    Image image;
     termage_status status;
-    const AnimFrame *frame;
-    const termage_placement *placement;
-    termage_placement defaultPlacement;
 
     if (animation == NULL || animation->context == NULL ||
-        animation->frameCount == 0U)
+        animation->renderer == NULL ||
+        (animation->frameCount == 0U && animation->streamCurrent == NULL))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    frame = &animation->frames[animation->currentIndex];
-    memset(&image, 0, sizeof image);
-    image.pixels = frame->pixels;
-    image.width = animation->width;
-    image.height = animation->height;
-    image.stride = animation->width * 4U;
-    image.frameCount = 1U;
+    status = AnimationRenderer_Submit(animation);
 
-    if (animation->hasPlacement)
+    if (animation->streaming)
     {
-        placement = &animation->placement;
+        Animation_StreamReleaseCurrent(animation);
     }
-    else
-    {
-        memset(&defaultPlacement, 0, sizeof defaultPlacement);
-        defaultPlacement.preserve_aspect = 1;
-        placement = &defaultPlacement;
-    }
-
-    status = termage_draw((termage_context *)animation->context,
-                          (const termage_image *)&image, placement);
 
     if (status == TERMAGE_STATUS_OK)
     {
-        animation->redrawCount += 1U;
-        status = Context_Flush(animation->context);
+        return TERMAGE_STATUS_OK;
     }
 
     return status;
@@ -165,6 +152,8 @@ termage_status Animation_Create(Context *context, Animation **out)
 
     animation->context = context;
     animation->loopCount = 0U;
+    animation->streamOptions = (termage_animation_options)TERMAGE_ANIMATION_OPTIONS_INIT;
+    animation->streamQueueDepth = animation->streamOptions.queue_depth;
     *out = animation;
     return TERMAGE_STATUS_OK;
 }
@@ -178,9 +167,20 @@ void Animation_Destroy(Animation *animation)
         return;
     }
 
+    if (animation->renderer != NULL)
+    {
+        AnimationRenderer_Destroy(animation);
+    }
+
     if (animation->context != NULL && animation->kittyGraphicsImageId != 0U)
     {
         (void)KittyGraphicsAnim_Destroy(animation->context, animation);
+    }
+
+    if (animation->streaming || animation->streamQueue != NULL ||
+        animation->streamRenderPixels != NULL || animation->sourceConfigured)
+    {
+        Animation_StreamDestroy(animation);
     }
 
     if (animation->frames != NULL)
@@ -214,7 +214,7 @@ termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (animation->playing)
+    if (animation->playing || animation->streaming || animation->sourceConfigured)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -284,6 +284,13 @@ termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
     slot = &animation->frames[animation->frameCount];
     slot->pixels = copy;
     slot->delayMs = Animation_NormalizeDelay(delayMs);
+    slot->durationNs = Animation_DelayToNs(slot->delayMs);
+    slot->ptsNs = animation->frameCount == 0U
+                      ? 0U
+                      : Animation_SaturatingAdd(
+                            animation->frames[animation->frameCount - 1U].ptsNs,
+                            animation->frames[animation->frameCount - 1U]
+                                .durationNs);
     animation->totalBytes += total;
     animation->frameCount += 1U;
     return TERMAGE_STATUS_OK;
@@ -306,7 +313,8 @@ termage_status Animation_Play(Animation *animation,
 {
     termage_status status;
 
-    if (animation == NULL || animation->frameCount == 0U)
+    if (animation == NULL ||
+        (animation->frameCount == 0U && !Animation_HasStreamingFrames(animation)))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -335,24 +343,63 @@ termage_status Animation_Play(Animation *animation,
         animation->hasPlacement = true;
     }
 
+    if (animation->playing)
+    {
+        status = Animation_Stop(animation);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            return status;
+        }
+    }
+
     animation->currentIndex = 0U;
     animation->loopsCompleted = 0U;
     animation->playing = true;
     animation->redrawCount = 0U;
     animation->nextDueMs = nowMs;
 
-    if (animation->context->protocol == TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+    if (animation->streaming)
+    {
+        status = Animation_StreamPlay(animation, nowMs, nextDueMs);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            if (status != TERMAGE_STATUS_WOULD_BLOCK)
+            {
+                (void)Animation_StreamStop(animation);
+            }
+            animation->playing = false;
+            return status;
+        }
+    }
+
+    status = AnimationRenderer_Prepare(animation);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        animation->playing = false;
+        if (animation->streaming)
+        {
+            (void)Animation_StreamStop(animation);
+        }
+        return status;
+    }
+
+    if (!animation->streaming && animation->context->capabilities.kittyGraphicsAnimation)
     {
         status = KittyGraphicsAnim_Play(animation->context, animation,
                                 &animation->placement);
 
         if (status != TERMAGE_STATUS_OK)
         {
+            (void)AnimationRenderer_Stop(animation);
             animation->playing = false;
             return status;
         }
 
         animation->terminalDriven = true;
+        animation->renderer->terminalDriven = true;
 
         if (nextDueMs != NULL)
         {
@@ -368,12 +415,20 @@ termage_status Animation_Play(Animation *animation,
 
     if (status != TERMAGE_STATUS_OK)
     {
+        (void)AnimationRenderer_Stop(animation);
+        if (animation->streaming)
+        {
+            (void)Animation_StreamStop(animation);
+        }
         animation->playing = false;
         return status;
     }
 
-    animation->nextDueMs = Animation_SaturatingAdd(
-        nowMs, (uint64_t)animation->frames[animation->currentIndex].delayMs);
+    if (!animation->streaming)
+    {
+        animation->nextDueMs = Animation_SaturatingAdd(
+            nowMs, (uint64_t)animation->frames[animation->currentIndex].delayMs);
+    }
 
     if (nextDueMs != NULL)
     {
@@ -404,6 +459,45 @@ termage_status Animation_Tick(Animation *animation, uint64_t nowMs,
         return TERMAGE_STATUS_OK;
     }
 
+    if (animation->streaming)
+    {
+        status = Animation_StreamTick(animation, nowMs, nextDueMs);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            if (status != TERMAGE_STATUS_WOULD_BLOCK)
+            {
+                (void)AnimationRenderer_Stop(animation);
+                (void)Animation_StreamStop(animation);
+            }
+            return status;
+        }
+
+        if (animation->streamCurrent != NULL)
+        {
+            status = Animation_DrawCurrent(animation);
+
+            if (status != TERMAGE_STATUS_OK)
+            {
+                (void)AnimationRenderer_Stop(animation);
+                (void)Animation_StreamStop(animation);
+                return status;
+            }
+        }
+        else if (!animation->playing)
+        {
+            status = AnimationRenderer_Stop(animation);
+            (void)Animation_StreamStop(animation);
+            if (nextDueMs != NULL)
+            {
+                *nextDueMs = 0U;
+            }
+            return status;
+        }
+
+        return TERMAGE_STATUS_OK;
+    }
+
     if (animation->terminalDriven)
     {
         if (nextDueMs != NULL)
@@ -420,6 +514,13 @@ termage_status Animation_Tick(Animation *animation, uint64_t nowMs,
     {
         if (!Animation_AdvanceOne(animation))
         {
+            status = AnimationRenderer_Stop(animation);
+
+            if (status != TERMAGE_STATUS_OK)
+            {
+                return status;
+            }
+
             break;
         }
 
@@ -450,6 +551,8 @@ termage_status Animation_Tick(Animation *animation, uint64_t nowMs,
 
         if (status != TERMAGE_STATUS_OK)
         {
+            (void)AnimationRenderer_Stop(animation);
+            animation->playing = false;
             return status;
         }
     }
@@ -471,8 +574,12 @@ termage_status Animation_Stop(Animation *animation)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (animation->terminalDriven && animation->context != NULL &&
-        animation->kittyGraphicsImageId != 0U)
+    if (animation->renderer != NULL)
+    {
+        status = AnimationRenderer_Stop(animation);
+    }
+    else if (animation->terminalDriven && animation->context != NULL &&
+             animation->kittyGraphicsImageId != 0U)
     {
         status = KittyGraphicsAnim_Stop(animation->context, animation);
     }
@@ -480,5 +587,16 @@ termage_status Animation_Stop(Animation *animation)
     animation->playing = false;
     animation->terminalDriven = false;
     animation->nextDueMs = 0U;
+
+    if (animation->streaming)
+    {
+        termage_status streamStatus = Animation_StreamStop(animation);
+
+        if (status == TERMAGE_STATUS_OK)
+        {
+            status = streamStatus;
+        }
+    }
+
     return status;
 }

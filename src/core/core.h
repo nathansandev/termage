@@ -105,6 +105,19 @@ void Image_Destroy(Image *image);
 
 struct Context; /* defined below */
 
+typedef struct BackendCapabilities
+{
+    bool kittyGraphicsBasic;
+    bool kittyGraphicsAnimation;
+    bool kittyGraphicsPartialFrames;
+    bool kittyGraphicsFileTransport;
+    bool sixel;
+    bool iterm2Inline;
+    bool iterm2Multipart;
+    bool truecolor;
+    bool synchronizedOutput;
+} BackendCapabilities;
+
 typedef struct BackendVTable
 {
     termage_protocol protocol;
@@ -114,7 +127,16 @@ typedef struct BackendVTable
     termage_status (*ClearRegion)(struct Context *context, uint32_t col,
                                   uint32_t row, uint32_t cols, uint32_t rows);
     termage_status (*DeleteAll)(struct Context *context);
+    BackendCapabilities capabilities;
+    /* Optional preparation hook for state which must be captured before the
+     * first frame. It is deliberately backend-owned; the scheduler does not
+     * identify protocols to implement cursor-sensitive preparation. */
+    termage_status (*PrepareSession)(struct Context *context);
+    void (*StopSession)(struct Context *context);
 } BackendVTable;
+
+#define TERMAGE_WRITER_MAX_PACKET_BYTES (8U * 1024U * 1024U)
+#define TERMAGE_WRITER_PENDING_PACKET_BYTES 0U
 
 /* ------------------------------- context ------------------------------- */
 
@@ -135,6 +157,7 @@ typedef struct Context
     bool protocolResolved;
     termage_cell_metrics metrics;
     bool metricsExact;
+    BackendCapabilities capabilities;
 
     const BackendVTable *backend;
 
@@ -177,6 +200,32 @@ typedef struct Context
      * (adaptive full-probe exit). */
     int probeQueryMask;
     int probeSkipKittyGraphicsWait;
+
+    /* Session-only cursor state. One-shot drawing never consults these
+     * fields, which keeps its byte stream and conservative cursor policy
+     * unchanged. */
+    bool rendererSessionActive;
+    bool rendererSubmitting;
+    bool rendererTargetValid;
+    uint32_t rendererTargetPixelWidth;
+    uint32_t rendererTargetPixelHeight;
+    uint32_t rendererTargetCellCol;
+    uint32_t rendererTargetCellRow;
+    uint32_t rendererTargetCellCols;
+    uint32_t rendererTargetCellRows;
+    bool sixelCursorValid;
+    uint32_t sixelCursorRow;
+    uint32_t sixelCursorCol;
+    uint32_t sixelGridRows;
+    bool sixelCompensationApplied;
+
+    /* Synchronous writer metrics. pendingPacketBytes is intentionally zero:
+     * the initial writer has no asynchronous queue. */
+    uint64_t writerBytesWritten;
+    uint64_t writerWriteDurationNs;
+    size_t writerPacketCount;
+    size_t writerPendingPacketBytes;
+    bool writerSynchronizedOpen;
 } Context;
 
 struct KittyGraphicsLiveId
@@ -199,10 +248,23 @@ bool Context_KittyGraphics_HasId(const Context *context, uint32_t id);
 uint32_t Context_KittyGraphics_FindImageId(const Context *context,
                                            const Image *image);
 termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id,
-                                                Image *image);
+                                                 Image *image);
 void Context_KittyGraphics_UnregisterId(Context *context, uint32_t id);
 void Context_KittyGraphics_DetachImage(Image *image);
 void Context_KittyGraphics_ClearIds(Context *context);
+termage_status KittyGraphics_DestroyImage(Context *context, Image *image);
+
+/* Private serialized writer. The public write callback remains an
+ * all-or-nothing operation; session packets are never retried after an
+ * ambiguous callback error. */
+termage_status Writer_Flush(Context *context);
+termage_status Writer_FlushSession(Context *context);
+termage_status Writer_BeginPacket(Context *context, size_t estimate);
+termage_status Writer_EndPacket(Context *context, size_t start);
+termage_status Writer_EmitCursorSave(Context *context);
+termage_status Writer_EmitCursorRestore(Context *context);
+termage_status Writer_BeginSynchronized(Context *context);
+termage_status Writer_EndSynchronized(Context *context);
 
 /* ---------------------------- animation ------------------------------- */
 
@@ -217,7 +279,23 @@ typedef struct AnimFrame
 {
     uint8_t *pixels; /* owned: tightly packed RGBA8, width * 4 stride */
     uint32_t delayMs;
+    uint64_t ptsNs;
+    uint64_t durationNs;
 } AnimFrame;
+
+typedef struct AnimationFrameRef AnimationFrameRef;
+
+struct AnimationFrameRef
+{
+    uint32_t refCount;
+    termage_frame_view view;
+    termage_frame_release_fn release;
+    void *releaseUserData;
+    uint8_t *ownedPlanes[4];
+    uint64_t accountedBytes;
+    struct Animation *owner;
+    bool releaseCalled;
+};
 
 typedef struct Animation
 {
@@ -245,13 +323,88 @@ typedef struct Animation
     uint32_t kittyGraphicsImageId;
     termage_placement placement;
     bool hasPlacement;
+    struct AnimationRenderer *renderer;
+
+    /* Streaming state. The queue owns one reference per entry; the current
+     * prepared frame owns one reference until the renderer is done reading. */
+    bool streaming;
+    bool streamEnded;
+    bool streamCancelled;
+    bool streamError;
+    bool streamHavePts;
+    uint64_t streamLastPtsNs;
+    uint64_t streamLastDurationNs;
+    uint64_t streamOriginPtsNs;
+    uint64_t streamOriginNowNs;
+    uint64_t streamNextDueNs;
+    uint64_t streamLastNowNs;
+    uint64_t streamWorkingBytes;
+    uint64_t streamPeakWorkingBytes;
+    AnimationFrameRef **streamQueue;
+    uint32_t streamQueueDepth;
+    uint32_t streamQueueCount;
+    uint32_t streamQueueHead;
+    AnimationFrameRef *streamCurrent;
+    uint8_t *streamRenderPixels;
+    size_t streamRenderBytes;
+    termage_animation_options streamOptions;
+    termage_frame_source_ops sourceOps;
+    void *sourceUserData;
+    bool sourceConfigured;
+    bool sourceClosed;
 } Animation;
+
+typedef struct AnimationRenderer
+{
+    Context *context; /* borrowed */
+    const BackendVTable *backend; /* borrowed */
+    termage_placement placement;
+    uint32_t targetPixelWidth;
+    uint32_t targetPixelHeight;
+    uint32_t targetCellCol;
+    uint32_t targetCellRow;
+    uint32_t targetCellCols;
+    uint32_t targetCellRows;
+    Buffer scratch; /* reused for session control and backend preparation */
+    Image *sessionImage; /* heap-owned; stable while a backend session draws */
+    bool prepared;
+    bool originCaptured;
+    bool terminalDriven;
+} AnimationRenderer;
+
+termage_status AnimationRenderer_Prepare(Animation *animation);
+termage_status AnimationRenderer_Submit(Animation *animation);
+termage_status AnimationRenderer_Stop(Animation *animation);
+void AnimationRenderer_Destroy(Animation *animation);
+termage_status AnimationRenderer_ReprepareResize(Animation *animation);
 
 termage_status Animation_Create(Context *context, Animation **out);
 void Animation_Destroy(Animation *animation);
 termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
                                    uint32_t width, uint32_t height,
                                    uint32_t stride, uint32_t delayMs);
+termage_status Animation_PushFrameCopy(Animation *animation,
+                                       const termage_frame_view *view,
+                                       uint64_t ptsNs, uint64_t durationNs);
+termage_status Animation_PushFrameRef(Animation *animation,
+                                      termage_frame_ref *ownedRef);
+termage_status Animation_SetSource(Animation *animation,
+                                   const termage_frame_source_ops *ops,
+                                   void *userData);
+termage_status Animation_EndStream(Animation *animation);
+termage_status Animation_SetOptions(Animation *animation,
+                                    const termage_animation_options *options);
+termage_status Animation_StreamPump(Animation *animation);
+termage_status Animation_StreamPlay(Animation *animation, uint64_t nowMs,
+                                    uint64_t *nextDueMs);
+termage_status Animation_StreamTick(Animation *animation, uint64_t nowMs,
+                                    uint64_t *nextDueMs);
+termage_status Animation_StreamStop(Animation *animation);
+termage_status Animation_StreamPrepareImage(Animation *animation,
+                                            Image *image);
+void Animation_StreamReleaseCurrent(Animation *animation);
+void Animation_StreamDestroy(Animation *animation);
+bool Animation_HasStreamingFrames(const Animation *animation);
 termage_status Animation_SetLoop(Animation *animation, uint32_t loopCount);
 termage_status Animation_Play(Animation *animation,
                               const termage_placement *placement,
@@ -276,6 +429,8 @@ const char *StatusString(termage_status status);
  * src/backends/registry.c wires it up once the module exists. */
 const BackendVTable *Halfblock_GetVTable(void);
 const BackendVTable *Sixel_GetVTable(void);
+termage_status Sixel_PrepareSession(Context *context);
+void Sixel_StopSession(Context *context);
 const BackendVTable *Iterm2_GetVTable(void);
 const BackendVTable *KittyGraphics_GetVTable(void);
 

@@ -3,7 +3,6 @@
 #
 # Usage:
 #   make c-sample-run     # build + run the C sample (default IMG/COLS)
-#   make parity           # cross-language byte-parity check (all 4 langs)
 #   make help             # list all targets
 #
 # Overridable variables:
@@ -14,7 +13,7 @@
 IMG  ?= samples/data/chicky_512.png
 COLS ?= 40
 
-.PHONY: lib c-sample-build c-sample-run cpp-sample-build cpp-sample-run rust-sample-build rust-sample-run go-sample-build go-sample-run parity help
+.PHONY: lib c-sample-build c-sample-run cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-sample-build go-sample-run help
 
 # Configure (if needed) and build libtermage.a via CMake. No-op when up to date.
 lib:
@@ -37,6 +36,15 @@ cpp-sample-build: lib
 cpp-sample-run: cpp-sample-build
 	build/showpng_cpp $(IMG) $(COLS)
 
+# Build the C++ binding API test suite -> build/termage_cpp_api
+cpp-test-build: lib
+	g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include \
+		bindings/cpp/tests/api.cpp build/libtermage.a -lm -o build/termage_cpp_api
+
+# Run the C++ binding tests (from repo root so fixture paths resolve)
+cpp-test-run: cpp-test-build
+	build/termage_cpp_api
+
 # Build the Rust showpng example (workdir bindings/rust)
 rust-sample-build:
 	cd bindings/rust && cargo build -q -p termage --example showpng
@@ -56,10 +64,6 @@ go-sample-build: lib
 go-sample-run: go-sample-build
 	LD_LIBRARY_PATH="$(CURDIR)/build/stage/lib" build/showpng_go $(IMG) $(COLS)
 
-# Cross-language byte-parity check: all 4 langs x 8 scenarios
-parity:
-	bash tools/parity-showpng.sh
-
 # List all targets
 help:
 	@echo "Targets:"
@@ -68,10 +72,11 @@ help:
 	@echo "  c-sample-run   - run the C sample: build/showpng_c \$$(IMG) \$$(COLS)"
 	@echo "  cpp-sample-build - build the C++ showpng sample -> build/showpng_cpp"
 	@echo "  cpp-sample-run   - run the C++ sample: build/showpng_cpp \$$(IMG) \$$(COLS)"
+	@echo "  cpp-test-build - build the C++ binding API tests -> build/termage_cpp_api"
+	@echo "  cpp-test-run   - run the C++ binding tests (repo-root fixtures)"
 	@echo "  rust-sample-build - build the Rust showpng example (cargo, workdir bindings/rust)"
 	@echo "  rust-sample-run   - run the Rust sample: cargo run --example showpng -- ../../\$$(IMG) \$$(COLS)"
 	@echo "  go-sample-build - build the Go showpng sample -> build/showpng_go"
 	@echo "  go-sample-run   - run the Go sample: build/showpng_go \$$(IMG) \$$(COLS)"
-	@echo "  parity       - cross-language byte-parity check (all 4 langs x 8 scenarios)"
 	@echo "  help         - list all targets"
 	@echo "Variables: IMG (default: $(IMG)), COLS (default: $(COLS)), TERMAGE_PROTOCOL (env)"

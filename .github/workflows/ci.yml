@@ -705,13 +705,20 @@ jobs:
             -DTERMAGE_BUILD_TESTS=OFF \
             -DTERMAGE_WARNINGS_AS_ERRORS=ON
           cmake --build build -j
-      - name: Compile + run C++ smoke
+      - name: Header self-containment
+        run: |
+          for h in bindings/cpp/include/termage/*.hpp; do
+            printf '#include "termage/%s"\n' "$(basename "$h")" \
+              | clang++ -x c++ -std=c++20 -Wall -Wextra -Wpedantic -Werror \
+                  -Iinclude -Ibindings/cpp/include -fsyntax-only -
+          done
+      - name: Compile + run C++ binding tests
         run: |
           clang++ -std=c++20 -Wall -Wextra -Wpedantic -Werror \
             -I bindings/cpp/include -I include \
-            samples/cpp/smoke.cpp -o /tmp/termage_cpp_smoke \
+            bindings/cpp/tests/api.cpp -o /tmp/termage_cpp_api \
             build/libtermage.a -lm
-           /tmp/termage_cpp_smoke samples/data/chicky_512.png
+          /tmp/termage_cpp_api
 
   # Plan 060: the four language surfaces must exercise the same public ABI
   # operations and produce the same deterministic FNV-1a golden vector.

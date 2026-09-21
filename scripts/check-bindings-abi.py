@@ -28,18 +28,33 @@ def binding_symbols(path: Path) -> set[str]:
     return symbols(path, BINDING_SYMBOL_RE)
 
 
+def binding_symbols_glob(
+    root: Path, pattern: str, *, exclude_name_suffix: str | None = None
+) -> set[str]:
+    found: set[str] = set()
+    for path in sorted(root.glob(pattern)):
+        if not path.is_file():
+            continue
+        if exclude_name_suffix is not None and path.name.endswith(
+            exclude_name_suffix
+        ):
+            continue
+        found |= binding_symbols(path)
+    return found
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     public = public_symbols(root / "include/termage.h")
     surfaces = {
-        "cpp": binding_symbols(root / "bindings/cpp/include/termage/termage.hpp"),
+        "cpp": binding_symbols_glob(root, "bindings/cpp/include/termage/*.hpp"),
         "rust-raw": binding_symbols(root / "bindings/rust/termage-sys/src/lib.rs"),
-        "rust-safe": binding_symbols(root / "bindings/rust/termage/src/context.rs")
-        | binding_symbols(root / "bindings/rust/termage/src/animation.rs")
-        | binding_symbols(root / "bindings/rust/termage/src/image.rs")
-        | binding_symbols(root / "bindings/rust/termage/src/error.rs")
-        | binding_symbols(root / "bindings/rust/termage/src/lib.rs"),
-        "go": binding_symbols(root / "bindings/go/termage/termage.go"),
+        "rust-safe": binding_symbols_glob(root, "bindings/rust/termage/src/*.rs"),
+        "go": binding_symbols_glob(
+            root,
+            "bindings/go/termage/*.go",
+            exclude_name_suffix="_test.go",
+        ),
     }
 
     failed = False

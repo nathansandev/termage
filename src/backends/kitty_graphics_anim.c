@@ -338,6 +338,14 @@ termage_status KittyGraphicsAnim_Play(Context *context, Animation *animation,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
+    /* Kitty terminal-driven playback is one synchronous aggregate packet in
+     * this phase. Reject before encoding when the bounded writer budget would
+     * be exceeded rather than constructing an unbounded stream. */
+    if (animation->totalBytes > (uint64_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
+    {
+        return TERMAGE_STATUS_IO;
+    }
+
     quiet = KittyGraphicsAnim_QuietMode();
     cellW = context->metrics.cell_width_px;
     cellH = context->metrics.cell_height_px;
@@ -468,6 +476,12 @@ termage_status KittyGraphicsAnim_Play(Context *context, Animation *animation,
         goto done;
     }
 
+    if (stream.count > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
+    {
+        status = TERMAGE_STATUS_IO;
+        goto done;
+    }
+
     if (idIsNew)
     {
         status = Context_KittyGraphics_RegisterId(context, imageId, NULL);
@@ -490,7 +504,7 @@ termage_status KittyGraphicsAnim_Play(Context *context, Animation *animation,
     if (status == TERMAGE_STATUS_OK)
     {
         animation->kittyGraphicsImageId = imageId;
-        status = Context_Flush(context);
+        status = Writer_FlushSession(context);
     }
 
 done:
@@ -536,7 +550,7 @@ termage_status KittyGraphicsAnim_Stop(Context *context, Animation *animation)
             return status;
         }
 
-        return Context_Flush(context);
+        return Writer_FlushSession(context);
     }
 }
 
@@ -576,7 +590,7 @@ termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation)
 
     if (status == TERMAGE_STATUS_OK)
     {
-        status = Context_Flush(context);
+            status = Writer_FlushSession(context);
 
         if (status == TERMAGE_STATUS_OK)
         {

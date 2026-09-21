@@ -112,13 +112,13 @@ package resolves it through pkg-config (`PKG_CONFIG_PATH` for staged installs).
 
 ### C++20 header-only wrapper
 
-Install or vendor the C++ header alongside either the CMake library or the
-amalgamation:
+Install or vendor the C++ header directory alongside either the CMake library
+or the amalgamation. The public entry point remains
+`#include <termage/termage.hpp>` (umbrella over the module headers):
 
 ```sh
-mkdir -p third_party/termage/include/termage
-cp bindings/cpp/include/termage/termage.hpp \
-   third_party/termage/include/termage/
+mkdir -p third_party/termage/include
+cp -r bindings/cpp/include/termage third_party/termage/include/
 cc -std=c17 -Ithird_party/termage -c third_party/termage/termage.c -o termage.o
 c++ -std=c++20 -Ithird_party/termage/include -Ithird_party/termage \
     app.cpp termage.o -lm -o app

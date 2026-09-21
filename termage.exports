@@ -1,5 +1,6 @@
 _termage_animation_create
 _termage_animation_destroy
+_termage_animation_end_stream
 _termage_animation_feed_frame
 _termage_animation_get_frame_count
 _termage_animation_get_frame_delay
@@ -8,7 +9,11 @@ _termage_animation_get_size
 _termage_animation_load_gif
 _termage_animation_load_webp
 _termage_animation_play
+_termage_animation_push_frame_copy
+_termage_animation_push_frame_ref
 _termage_animation_set_loop
+_termage_animation_set_options
+_termage_animation_set_source
 _termage_animation_stop
 _termage_animation_tick
 _termage_clear_region

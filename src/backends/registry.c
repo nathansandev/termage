@@ -44,7 +44,10 @@ static const BackendVTable s_noneBackend = {
     Backend_StubDraw,
     Backend_StubClearScreen,
     Backend_StubClearRegion,
-    Backend_StubDeleteAll
+    Backend_StubDeleteAll,
+    {false, false, false, false, false, false, false, false, false},
+    NULL,
+    NULL
 };
 
 /* Real backend vtables (implemented in later waves). */

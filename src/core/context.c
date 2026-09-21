@@ -409,115 +409,7 @@ termage_status Context_Emit(Context *context, const void *data, size_t size)
 
 termage_status Context_Flush(Context *context)
 {
-    Buffer wrappedBuffer;
-    const uint8_t *data;
-    size_t remaining;
-    size_t offset;
-    bool hasWrappedBuffer = false;
-    termage_status status = TERMAGE_STATUS_OK;
-
-    if (context == NULL)
-    {
-        return TERMAGE_STATUS_INVALID_ARGUMENT;
-    }
-
-    if (context->emitBuffer.count == 0)
-    {
-        return TERMAGE_STATUS_OK;
-    }
-
-    data = context->emitBuffer.data;
-    remaining = context->emitBuffer.count;
-    offset = 0;
-
-    if (context->tmuxWrap)
-    {
-        if (!Buffer_Init(&wrappedBuffer, context->emitBuffer.count))
-        {
-            return TERMAGE_STATUS_OUT_OF_MEMORY;
-        }
-
-        status = Tmux_Wrap(&wrappedBuffer, &context->emitBuffer);
-
-        if (status != TERMAGE_STATUS_OK)
-        {
-            Buffer_Destroy(&wrappedBuffer);
-            return status;
-        }
-
-        data = wrappedBuffer.data;
-        remaining = wrappedBuffer.count;
-        hasWrappedBuffer = true;
-    }
-
-    if (context->writeFn != NULL)
-    {
-        if (context->writeFn(context->writeUserData, data + offset,
-                             remaining) != 0)
-        {
-            status = TERMAGE_STATUS_IO;
-        }
-        else
-        {
-            Buffer_Clear(&context->emitBuffer);
-        }
-    }
-    else if (context->writeFd >= 0)
-    {
-        while (remaining > 0)
-        {
-            ssize_t written = write(context->writeFd, data + offset,
-                                    remaining);
-
-            if (written < 0)
-            {
-                if (errno == EINTR)
-                {
-                    continue;
-                }
-
-                status = TERMAGE_STATUS_IO;
-                break;
-            }
-
-            if (written == 0)
-            {
-                status = TERMAGE_STATUS_IO;
-                break;
-            }
-
-            offset += (size_t)written;
-            remaining -= (size_t)written;
-        }
-
-        if (status == TERMAGE_STATUS_OK && remaining == 0u)
-        {
-            Buffer_Clear(&context->emitBuffer);
-        }
-        else if (offset > 0U && !hasWrappedBuffer)
-        {
-            /* Keep only bytes which the fd has not accepted.  Retaining the
-             * already-written prefix would duplicate output when the caller
-             * retries after a short write followed by an error.  Wrapped
-             * streams cannot be mapped back byte-for-byte (tmux doubles ESC
-             * bytes), so retain the original stream in that case rather than
-             * risk dropping data. */
-            memmove(context->emitBuffer.data,
-                    context->emitBuffer.data + offset, remaining);
-            context->emitBuffer.count = remaining;
-        }
-    }
-    else
-    {
-        status = TERMAGE_STATUS_IO;
-    }
-
-    if (hasWrappedBuffer)
-    {
-        Buffer_Destroy(&wrappedBuffer);
-    }
-
-    return status;
+    return Writer_Flush(context);
 }
 
 termage_status Context_ResolveBackend(Context *context)
@@ -548,6 +440,7 @@ termage_status Context_ResolveBackend(Context *context)
 
     context->backend = backend;
     context->protocol = protocol;
+    context->capabilities = backend->capabilities;
     /* Gate teardown cleanup on any successful resolution, including via
      * protocol_override (a context that never probes still emits DeleteAll
      * on destroy). */

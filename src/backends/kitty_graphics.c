@@ -1208,7 +1208,20 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     placeIn.metrics.grid_cols = context->metrics.grid_cols;
     placeIn.metrics.grid_rows = context->metrics.grid_rows;
 
-    status = Place_Compute(&placeIn, &placeOut);
+    if (context->rendererSubmitting && context->rendererTargetValid)
+    {
+        placeOut.outWpx = context->rendererTargetPixelWidth;
+        placeOut.outHpx = context->rendererTargetPixelHeight;
+        placeOut.cellCol = context->rendererTargetCellCol;
+        placeOut.cellRow = context->rendererTargetCellRow;
+        placeOut.cellCols = context->rendererTargetCellCols;
+        placeOut.cellRows = context->rendererTargetCellRows;
+        status = TERMAGE_STATUS_OK;
+    }
+    else
+    {
+        status = Place_Compute(&placeIn, &placeOut);
+    }
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -1461,6 +1474,63 @@ cleanup:
     return status;
 }
 
+termage_status KittyGraphics_DestroyImage(Context *context, Image *image)
+{
+    Buffer command;
+    char control[64];
+    int length;
+    uint32_t imageId;
+    termage_status status;
+
+    if (context == NULL || image == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    imageId = Context_KittyGraphics_FindImageId(context, image);
+
+    if (imageId == 0U)
+    {
+        image->kittyGraphicsId = 0U;
+        return TERMAGE_STATUS_OK;
+    }
+
+    length = snprintf(control, sizeof control, "a=d,d=i,i=%u,q=%d", imageId,
+                      KittyGraphics_QuietMode());
+
+    if (length < 0 || (size_t)length >= sizeof control)
+    {
+        return TERMAGE_STATUS_ENCODE;
+    }
+
+    if (!Buffer_Init(&command, 96U))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    if (!KittyGraphics_WriteCommand(&command, control, NULL, 0U))
+    {
+        Buffer_Destroy(&command);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    status = Context_Emit(context, command.data, command.count);
+    Buffer_Destroy(&command);
+
+    if (status == TERMAGE_STATUS_OK)
+    {
+        status = Writer_FlushSession(context);
+    }
+
+    if (status == TERMAGE_STATUS_OK)
+    {
+        Context_KittyGraphics_UnregisterId(context, imageId);
+        image->kittyGraphicsId = 0U;
+    }
+
+    return status;
+}
+
 static termage_status KittyGraphics_ClearScreen(Context *context)
 {
     termage_status status;
@@ -1638,7 +1708,10 @@ static const BackendVTable s_kittyGraphicsVTable = {
     KittyGraphics_Draw,
     KittyGraphics_ClearScreen,
     KittyGraphics_ClearRegion,
-    KittyGraphics_DeleteAll
+    KittyGraphics_DeleteAll,
+    {true, true, true, true, false, false, false, true, false},
+    NULL,
+    NULL
 };
 
 const BackendVTable *KittyGraphics_GetVTable(void)

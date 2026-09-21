@@ -1,7 +1,7 @@
 # OpenCV sample images (demo fixtures)
 
 Real demo images copied from the OpenCV project's sample data directory for use
-with the `samples/*/showpng` demos and the C++ binding smoke test.
+with the `samples/*/showpng` demos and the C++ binding tests.
 
 ## Source
 
@@ -21,7 +21,7 @@ with the `samples/*/showpng` demos and the C++ binding smoke test.
 | butterfly.jpg | 493x356 | photo |
 | building.jpg | 868x600 | photo |
 | home.jpg | 512x384 | photo |
-| chicky_512.png | 512x512 RGBA | PNG photo (used by samples/cpp/smoke.cpp) |
+| chicky_512.png | 512x512 RGBA | PNG photo (used by bindings/cpp/tests and showpng) |
 | chessboard.png | 1754x1240 RGBA | geometry pattern |
 | left01.jpg | 640x480 | grayscale photo |
 | gradient.png | 300x300 RGBA | OpenCV's own gradient PNG |

@@ -9,6 +9,18 @@ use crate::context::Context;
 use crate::error::{check, Error, Result, Status};
 use crate::placement::Placement;
 
+/// Native packed format accepted by [`Animation::push_frame_copy`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum PixelFormat {
+    /// Three bytes per pixel, red/green/blue.
+    Rgb24 = sys::TERMAGE_PIXFMT_RGB24,
+    /// Four bytes per pixel, red/green/blue/alpha.
+    Rgba32 = sys::TERMAGE_PIXFMT_RGBA32,
+    /// Four bytes per pixel, blue/green/red/alpha.
+    Bgra32 = sys::TERMAGE_PIXFMT_BGRA32,
+}
+
 /// A caller-owned animation bound to the context that created it.
 ///
 /// The lifetime prevents the owning [`Context`] from being dropped or mutably
@@ -70,6 +82,63 @@ impl<'ctx> Animation<'ctx> {
             )
         })
     }
+
+    /// Copy a validated packed frame into the bounded streaming queue.
+    pub fn push_frame_copy(
+        &mut self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+        stride: usize,
+        format: PixelFormat,
+        pts_ns: u64,
+        duration_ns: u64,
+    ) -> Result<()> {
+        let bytes_per_pixel = match format {
+            PixelFormat::Rgb24 => 3usize,
+            PixelFormat::Rgba32 | PixelFormat::Bgra32 => 4usize,
+        };
+        let row_bytes = (width as usize)
+            .checked_mul(bytes_per_pixel)
+            .ok_or_else(|| Error::from_status(Status::InvalidArgument))?;
+        let required = stride
+            .checked_mul(height as usize)
+            .ok_or_else(|| Error::from_status(Status::InvalidArgument))?;
+        if width == 0
+            || height == 0
+            || stride < row_bytes
+            || stride > isize::MAX as usize
+            || pixels.len() < required
+        {
+            return Err(Error::from_status(Status::InvalidArgument));
+        }
+        let mut view = sys::termage_frame_view::default();
+        view.planes[0] = pixels.as_ptr();
+        view.strides[0] = stride as isize;
+        view.width = width;
+        view.height = height;
+        view.plane_count = 1;
+        view.format = format as sys::termage_pixel_format;
+        // SAFETY: the C call copies all rows before this borrow ends.
+        check(unsafe {
+            sys::termage_animation_push_frame_copy(
+                self.raw,
+                &view,
+                pts_ns,
+                duration_ns,
+            )
+        })
+    }
+
+    /// End a stream after all already accepted frames have been consumed.
+    pub fn end_stream(&mut self) -> Result<()> {
+        // SAFETY: raw is a live animation owned by self.
+        check(unsafe { sys::termage_animation_end_stream(self.raw) })
+    }
+
+    // The C-only ownership APIs are intentionally not exposed here:
+    // termage_animation_push_frame_ref and termage_animation_set_source.
+    // termage_animation_set_options remains available through the raw crate.
 
     /// Set the playback loop count (`0` means infinite).
     pub fn set_loop(&mut self, loop_count: u32) -> Result<()> {

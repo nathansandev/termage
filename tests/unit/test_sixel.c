@@ -91,6 +91,28 @@ static int CaptureContainsCString(const Capture *capture, const char *text)
     return CaptureContains(capture, text, strlen(text));
 }
 
+static size_t CaptureCountCString(const Capture *capture, const char *text)
+{
+    size_t length = strlen(text);
+    size_t count = 0U;
+    size_t offset = 0U;
+
+    while (length > 0U && offset + length <= capture->count)
+    {
+        if (memcmp(capture->data + offset, text, length) == 0)
+        {
+            count += 1U;
+            offset += length;
+        }
+        else
+        {
+            offset += 1U;
+        }
+    }
+
+    return count;
+}
+
 static void CaptureClear(Capture *capture)
 {
     capture->count = 0;
@@ -1334,6 +1356,74 @@ static int TestClearRegion(void)
     return 0;
 }
 
+static int TestRendererCompensationOnlyOnce(void)
+{
+    termage_config config;
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+    termage_placement placement;
+    Capture capture;
+    Context *ctx;
+    const BackendVTable *vtable;
+    uint8_t pixels[4U * 6U * 4U];
+    size_t index;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_SIXEL;
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    ctx = (Context *)context;
+    ctx->metricsExact = true;
+    ctx->metrics.cell_width_px = 1U;
+    ctx->metrics.cell_height_px = 1U;
+    ctx->metrics.grid_cols = 80U;
+    ctx->metrics.grid_rows = 24U;
+    ctx->sixelCursorValid = true;
+    ctx->sixelCursorRow = 24U;
+    ctx->sixelCursorCol = 1U;
+    ctx->sixelGridRows = 24U;
+    ctx->sixelCompensationApplied = false;
+    vtable = Sixel_GetVTable();
+
+    for (index = 0U; index < sizeof pixels; index += 4U)
+    {
+        pixels[index + 0U] = 255U;
+        pixels[index + 1U] = 64U;
+        pixels[index + 2U] = 32U;
+        pixels[index + 3U] = 255U;
+    }
+
+    CHECK(termage_image_create_rgba(context, pixels, 4U, 6U, 16U, &image) ==
+          TERMAGE_STATUS_OK);
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 4U;
+    placement.rows = 6U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+
+    ctx->rendererSubmitting = true;
+    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) ==
+          TERMAGE_STATUS_OK);
+    ctx->rendererSubmitting = false;
+    ctx->rendererSubmitting = true;
+    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) ==
+          TERMAGE_STATUS_OK);
+    ctx->rendererSubmitting = false;
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(ctx->sixelCompensationApplied);
+    CHECK(CaptureCountCString(&capture, "\x1b[5E") == 1U);
+    CHECK(CaptureCountCString(&capture, "\x1b[5A") == 1U);
+
+    termage_image_destroy(image);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    return 0;
+}
+
 int main(void)
 {
     if (TestDrawTwoColor() != 0)
@@ -1367,6 +1457,11 @@ int main(void)
     }
 
     if (TestClearRegion() != 0)
+    {
+        return 1;
+    }
+
+    if (TestRendererCompensationOnlyOnce() != 0)
     {
         return 1;
     }
