@@ -106,26 +106,32 @@ cmake --install build --prefix "$HOME/.local"
 cc -std=c17 -I"$HOME/.local/include" app.c \
    -L"$HOME/.local/lib" -ltermage -lm -o app
 
-# C/C++ vendoring: generate the deterministic single translation unit
-python3 tools/amalgamate.py
-cp dist/termage.c dist/termage.h third_party/termage/
-cc -std=c17 -Ithird_party/termage -c third_party/termage/termage.c -o termage.o
-c++ -std=c++20 -Ithird_party/termage -Ibindings/cpp/include app.cpp termage.o \
-   -lm -o app
+# C/C++/Rust release bundle: copy one deterministic layout into the application
+python3 tools/make_release_bundle.py --out-dir dist/bundle
+mkdir -p thirdparty/termage
+cp -a dist/bundle/. thirdparty/termage/
+cc -std=c17 -Ithirdparty/termage app.c thirdparty/termage/termage.c -lm -o app
+cc -std=c17 -Ithirdparty/termage -c thirdparty/termage/termage.c -o termage.o
+c++ -std=c++20 -Ithirdparty/termage/cpp/include -Ithirdparty/termage \
+   app.cpp termage.o -lm -o app
 
-# Rust: use the safe crate; its default `static` feature vendors the C core
-cargo add --path bindings/rust/termage
+# Rust: use the safe local crate from the release bundle
+# termage = { path = "thirdparty/termage/rust" }
 
-# Go: the Unix cgo package links the installed library via pkg-config
-go mod edit -replace github.com/nathansandev/termage/bindings/go/termage=./bindings/go/termage
-go get github.com/nathansandev/termage/bindings/go/termage@v0.0.0
+# Go: the Unix cgo package uses its committed amalgamation by default
+go mod edit -replace github.com/nathansandev/termage/bindings/go=./bindings/go
+go get github.com/nathansandev/termage/bindings/go
 ```
 
-For a release checkout, replace the local Rust/Go paths with the published
-crate/module versions. The complete copy-and-build examples are in
-[docs/vendoring.md](docs/vendoring.md), [bindings/cpp/README.md](bindings/cpp/README.md),
+The Go import is `github.com/nathansandev/termage/bindings/go` and the package
+requires cgo, a C compiler, and Unix. The default Go mode needs no system
+install, pkg-config, or `LD_LIBRARY_PATH`; `-tags termage_system` is an
+explicit opt-in for an installed library. Rust bundle dependencies are local
+only and are not published. The complete copy-and-build examples are in
+[docs/vendoring.md](docs/vendoring.md), [docs/bindings.md](docs/bindings.md),
+[bindings/cpp/README.md](bindings/cpp/README.md),
 [bindings/rust/README.md](bindings/rust/README.md), and
-[bindings/go/termage/README.md](bindings/go/termage/README.md).
+[bindings/go/README.md](bindings/go/README.md).
 
 ### Amalgamation (single translation unit)
 
@@ -195,6 +201,7 @@ int main(void)
 | [docs/protocols/tmux.md](docs/protocols/tmux.md) | tmux passthrough + U=1 checks |
 | [docs/packaging.md](docs/packaging.md) | Install layout, pkg-config, soname, system codecs |
 | [docs/vendoring.md](docs/vendoring.md) | Drop-in amalgamation / bindings |
+| [docs/bindings.md](docs/bindings.md) | C, C++, Rust, and Go consumer forms |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, decode limits, fuzz triage, reporting |
 | [docs/formats.md](docs/formats.md) | Format notes (incl. SVG policy) |
 | [docs/STYLE.md](docs/STYLE.md) | DStyle pointers, naming table, CI/BSD notes |
@@ -204,13 +211,14 @@ int main(void)
 
 | Language | Path |
 | --- | --- |
-| Rust | `bindings/rust/` — `cargo add --path bindings/rust/termage` |
-| Go | `bindings/go/termage/` — links installed libtermage via pkg-config; see [`bindings/go/termage/README.md`](bindings/go/termage/README.md) |
-| C++20 | `bindings/cpp/include/termage/termage.hpp` — header-only; see [`bindings/cpp/README.md`](bindings/cpp/README.md) |
+| Rust | `bindings/rust/` : `cargo add --path bindings/rust/termage` |
+| Go | `bindings/go/` : vendored cgo by default; see [`bindings/go/README.md`](bindings/go/README.md) |
+| C++20 | `bindings/cpp/include/termage/termage.hpp` : header-only; see [`bindings/cpp/README.md`](bindings/cpp/README.md) |
 
-The Rust package vendors the C core by default; the Go package links the
-installed library. The C++ README includes both installed-library and
-single-file vendoring examples.
+The Rust package is local-only and vendors the C core by default. The Go
+package uses its committed C snapshot by default, with `termage_system` as an
+explicit system-library opt-in. The C++ README includes both installed-library
+and single-file vendoring examples.
 
 ## License
 

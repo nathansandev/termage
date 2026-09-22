@@ -4,7 +4,17 @@
 
 bool Buffer_Init(Buffer *buffer, size_t capacity)
 {
+    return Buffer_InitLimited(buffer, capacity, 0U);
+}
+
+bool Buffer_InitLimited(Buffer *buffer, size_t capacity, size_t limit)
+{
     if (buffer == NULL)
+    {
+        return false;
+    }
+
+    if (limit != 0U && capacity > limit)
     {
         return false;
     }
@@ -12,6 +22,7 @@ bool Buffer_Init(Buffer *buffer, size_t capacity)
     buffer->data = NULL;
     buffer->capacity = 0;
     buffer->count = 0;
+    buffer->limit = limit;
 
     if (capacity == 0)
     {
@@ -41,6 +52,19 @@ void Buffer_Destroy(Buffer *buffer)
     buffer->data = NULL;
     buffer->capacity = 0;
     buffer->count = 0;
+    buffer->limit = 0;
+}
+
+bool Buffer_SetLimit(Buffer *buffer, size_t limit)
+{
+    if (buffer == NULL || (limit != 0U &&
+                          (buffer->capacity > limit || buffer->count > limit)))
+    {
+        return false;
+    }
+
+    buffer->limit = limit;
+    return true;
 }
 
 bool Buffer_Reserve(Buffer *buffer, size_t additional)
@@ -61,6 +85,11 @@ bool Buffer_Reserve(Buffer *buffer, size_t additional)
 
     needed = buffer->count + additional;
 
+    if (buffer->limit != 0U && needed > buffer->limit)
+    {
+        return false;
+    }
+
     if (needed <= buffer->capacity)
     {
         return true;
@@ -77,6 +106,11 @@ bool Buffer_Reserve(Buffer *buffer, size_t additional)
         }
 
         newCapacity *= 2;
+    }
+
+    if (buffer->limit != 0U && newCapacity > buffer->limit)
+    {
+        newCapacity = buffer->limit;
     }
 
     newData = realloc(buffer->data, newCapacity);

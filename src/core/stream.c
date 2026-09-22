@@ -239,12 +239,18 @@ static termage_status Stream_EnsureQueue(Animation *animation)
 {
     AnimationFrameRef **queue;
 
+    if (animation == NULL || animation->streamQueueDepth == 0U ||
+        sizeof *queue > SIZE_MAX / animation->streamQueueDepth)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
     if (animation->streamQueue != NULL)
     {
         return TERMAGE_STATUS_OK;
     }
 
-    queue = calloc(animation->streamQueueDepth, sizeof *queue);
+    queue = calloc((size_t)animation->streamQueueDepth, sizeof *queue);
 
     if (queue == NULL)
     {
@@ -348,6 +354,12 @@ static termage_status Stream_Enqueue(Animation *animation,
 
     index = (animation->streamQueueHead + animation->streamQueueCount) %
             animation->streamQueueDepth;
+
+    if (frame->accountedBytes > UINT64_MAX - animation->streamWorkingBytes)
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
     animation->streamQueue[index] = frame;
     animation->streamQueueCount += 1U;
     animation->streamWorkingBytes += frame->accountedBytes;
@@ -439,11 +451,16 @@ static termage_status Stream_NewCopy(Animation *animation,
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    rowBytes = view->format == TERMAGE_PIXFMT_RGB24
-                   ? (size_t)view->width * 3U
-                   : (size_t)view->width * 4U;
+    if (!Termage_SizeMul((size_t)view->width,
+                         view->format == TERMAGE_PIXFMT_RGB24 ? 3U : 4U,
+                         &rowBytes) ||
+        !Termage_SizeMul(rowBytes, (size_t)view->height, &bytes))
+    {
+        free(frame);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
     copyStride = rowBytes;
-    bytes = copyStride * (size_t)view->height;
     frame->ownedPlanes[0] = malloc(bytes);
 
     if (frame->ownedPlanes[0] == NULL)
@@ -596,6 +613,12 @@ termage_status Animation_PushFrameCopy(Animation *animation,
     if (status != TERMAGE_STATUS_OK)
     {
         return status;
+    }
+
+    if ((uint64_t)spanBytes >
+        (uint64_t)animation->streamOptions.working_set_bytes)
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
     normalized = *view;
@@ -981,6 +1004,7 @@ termage_status Animation_StreamPrepareImage(Animation *animation, Image *image)
     const termage_frame_view *view;
     size_t bytes;
     size_t rowBytes;
+    size_t renderStride;
     uint32_t y;
     uint32_t x;
 
@@ -990,14 +1014,31 @@ termage_status Animation_StreamPrepareImage(Animation *animation, Image *image)
     }
 
     view = &animation->streamCurrent->view;
-    bytes = (size_t)animation->width * 4U * (size_t)animation->height;
+    if (!Termage_SizeMul((size_t)animation->width, 4U, &bytes) ||
+        !Termage_SizeMul(bytes, (size_t)animation->height, &bytes))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    if (!Termage_SizeMul((size_t)animation->width, 4U, &renderStride))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
 
     if (bytes > animation->streamRenderBytes)
     {
         uint64_t oldBytes = (uint64_t)animation->streamRenderBytes;
-        uint64_t newTotal = animation->streamWorkingBytes - oldBytes +
-                            (uint64_t)bytes;
+        uint64_t newTotal;
         uint8_t *grown;
+
+        if (oldBytes > animation->streamWorkingBytes ||
+            (uint64_t)bytes > UINT64_MAX -
+                                   (animation->streamWorkingBytes - oldBytes))
+        {
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+        }
+
+        newTotal = animation->streamWorkingBytes - oldBytes + (uint64_t)bytes;
 
         if (newTotal > (uint64_t)animation->streamOptions.working_set_bytes)
         {
@@ -1016,16 +1057,19 @@ termage_status Animation_StreamPrepareImage(Animation *animation, Image *image)
         animation->streamWorkingBytes = newTotal;
     }
 
-    rowBytes = view->format == TERMAGE_PIXFMT_RGB24
-                   ? (size_t)view->width * 3U
-                   : (size_t)view->width * 4U;
+    if (!Termage_SizeMul((size_t)view->width,
+                         view->format == TERMAGE_PIXFMT_RGB24 ? 3U : 4U,
+                         &rowBytes))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
 
     for (y = 0U; y < view->height; ++y)
     {
         const uint8_t *source =
             view->planes[0] + (size_t)y * (size_t)view->strides[0];
         uint8_t *destination =
-            animation->streamRenderPixels + (size_t)y * (size_t)animation->width * 4U;
+            animation->streamRenderPixels + (size_t)y * renderStride;
 
         if (view->format == TERMAGE_PIXFMT_RGB24)
         {
@@ -1056,7 +1100,7 @@ termage_status Animation_StreamPrepareImage(Animation *animation, Image *image)
     image->pixels = animation->streamRenderPixels;
     image->width = animation->width;
     image->height = animation->height;
-    image->stride = animation->width * 4U;
+    image->stride = (uint32_t)renderStride;
     image->frameCount = 1U;
     image->isOpaque = false;
     return TERMAGE_STATUS_OK;

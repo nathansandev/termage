@@ -78,9 +78,10 @@ runtime packages separately, for example `librsvg2-2`, `libcairo2`, and
 `libglib2.0-0` on Debian-family systems. If they are absent, SVG loads
 return `TERMAGE_STATUS_UNSUPPORTED` while all other codecs remain usable.
 
-The optional loader slot belongs to each context and is unloaded during context
-destruction. Decoded images own only their RGBA pixels and retained source
-bytes, so they remain destroyable after that teardown.
+The context-owned SVG runtime snapshot is released during context destruction,
+but the process-pinned runtime DSOs are not unloaded. Decoded images own only
+their RGBA pixels and retained source bytes, so they remain destroyable after
+that teardown.
 
 For example, a default build reports the codec portion of its stable JSON
 schema as:
@@ -113,9 +114,9 @@ libraries from an ordinary `pkg-config --libs` invocation, while a static
 consumer receives the complete dependency closure from
 `pkg-config --static --libs`.
 
-Configure `CMAKE_INSTALL_PREFIX` to the **final** install root before
-generating `termage.pc` (the `prefix=` line is baked at configure time). Stage
-packages with `DESTDIR`:
+The generated `termage.pc` is relocatable: its `prefix=` is derived from the
+installed file's `pcfiledir`. Stage packages with `DESTDIR`; no regeneration is
+needed just to change the install prefix:
 
 ```sh
 cmake -B build -DCMAKE_INSTALL_PREFIX=/usr \
@@ -126,7 +127,7 @@ PKG_CONFIG_PATH=/tmp/termage-destdir/usr/lib/pkgconfig \
   pkg-config --cflags --static --libs termage
 ```
 
-For a non-system prefix, reconfigure so the pc file matches:
+For a non-system prefix, configure and install as usual:
 
 ```sh
 cmake -B build -DCMAKE_INSTALL_PREFIX=/tmp/termage-stage
@@ -164,6 +165,33 @@ python3 tools/amalgamate.py
 # output is byte-stable across runs
 ```
 
+## C, C++, and Rust release bundle
+
+Generate the deterministic drop-in release bundle with:
+
+```sh
+python3 tools/make_release_bundle.py --out-dir dist/bundle
+mkdir -p thirdparty/termage
+cp -a dist/bundle/. thirdparty/termage/
+```
+
+The bundle contains the C amalgamation, the header-only C++ wrapper under
+`cpp/include/termage`, and local Rust crates under `rust` and `rust/sys`.
+The Rust consumer dependency is exactly:
+
+```toml
+termage = { path = "thirdparty/termage/rust" }
+```
+
+The path contains no `..` segment. Both vendored Rust manifests set
+`publish = false`. C and C++ consumers compile the bundle directly, while the
+Rust `cc` build requires a C compiler. This workflow uses no system install or
+pkg-config and performs no publication.
+
+The release package includes `termage-<ver>-bundle.tar.gz` and its
+`termage-<ver>-bundle.tar.gz.sha256` sidecar. Check the generated bundle with
+`bash scripts/check-release-bundle.sh` before packaging.
+
 ## Soname policy
 
 - `SOVERSION` tracks `TERMAGE_VERSION_MINOR` / CMake `PROJECT_VERSION_MINOR`
@@ -186,6 +214,6 @@ compiler is reported as an explicit `SKIP:`; target binaries are never run on
 the host. Rust target checks follow the same loud-skip rule.
 
 `scripts/publish-dry-run.sh` exercises amalgamation determinism, the source and
-amalgamation archives, and their SHA-256 sidecars without credentials or a
-network upload. It prints the exact artifacts a future publish job would
-upload and exits successfully only after all expected files exist.
+vendor archives, and all SHA-256 sidecars without credentials or a network
+upload. It prints the exact artifacts a future publish job would upload and
+exits successfully only after all six expected files exist.

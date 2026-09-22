@@ -40,6 +40,68 @@ static void Writer_RecordDuration(Context *context, uint64_t started)
     }
 }
 
+static termage_status Writer_FlushWrappedPending(Context *context)
+{
+    size_t offset = 0U;
+    size_t remaining;
+    termage_status status = TERMAGE_STATUS_OK;
+
+    if (context == NULL || context->writerWrappedPending.count == 0U)
+    {
+        return TERMAGE_STATUS_OK;
+    }
+
+    if (context->writeFd < 0)
+    {
+        return TERMAGE_STATUS_IO;
+    }
+
+    remaining = context->writerWrappedPending.count;
+
+    while (remaining > 0U)
+    {
+        ssize_t written = write(context->writeFd,
+                                context->writerWrappedPending.data + offset,
+                                remaining);
+
+        if (written < 0)
+        {
+            if (errno == EINTR)
+            {
+                continue;
+            }
+
+            status = TERMAGE_STATUS_IO;
+            break;
+        }
+
+        if (written == 0)
+        {
+            status = TERMAGE_STATUS_IO;
+            break;
+        }
+
+        offset += (size_t)written;
+        remaining -= (size_t)written;
+        context->writerBytesWritten += (uint64_t)written;
+    }
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        if (offset > 0U)
+        {
+            memmove(context->writerWrappedPending.data,
+                    context->writerWrappedPending.data + offset, remaining);
+            context->writerWrappedPending.count = remaining;
+        }
+
+        return status;
+    }
+
+    Buffer_Clear(&context->writerWrappedPending);
+    return TERMAGE_STATUS_OK;
+}
+
 termage_status Writer_Flush(Context *context)
 {
     Buffer wrappedBuffer;
@@ -47,6 +109,7 @@ termage_status Writer_Flush(Context *context)
     size_t remaining;
     size_t offset;
     bool hasWrappedBuffer = false;
+    bool wrappedTransferred = false;
     termage_status status = TERMAGE_STATUS_OK;
     uint64_t started;
 
@@ -55,21 +118,39 @@ termage_status Writer_Flush(Context *context)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (context->emitBuffer.count == 0U)
+    if (context->emitBuffer.count == 0U &&
+        context->writerWrappedPending.count == 0U)
     {
         return TERMAGE_STATUS_OK;
     }
 
-    data = context->emitBuffer.data;
-    remaining = context->emitBuffer.count;
     offset = 0U;
     started = Writer_NowNs();
+
+    if (context->writerWrappedPending.count != 0U)
+    {
+        status = Writer_FlushWrappedPending(context);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            goto finish;
+        }
+
+        if (context->emitBuffer.count == 0U)
+        {
+            goto finish;
+        }
+    }
+
+    data = context->emitBuffer.data;
+    remaining = context->emitBuffer.count;
 
     /* Multiplexer framing is a writer concern, outside every encoder and
      * therefore outside packet boundaries visible to a callback. */
     if (context->tmuxWrap)
     {
-        if (!Buffer_Init(&wrappedBuffer, context->emitBuffer.count))
+        if (!Buffer_InitLimited(&wrappedBuffer, context->emitBuffer.count,
+                                TERMAGE_WRITER_MAX_PACKET_BYTES))
         {
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
@@ -84,6 +165,13 @@ termage_status Writer_Flush(Context *context)
 
         data = wrappedBuffer.data;
         remaining = wrappedBuffer.count;
+
+        if (remaining > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
+        {
+            Buffer_Destroy(&wrappedBuffer);
+            return TERMAGE_STATUS_IO;
+        }
+
         hasWrappedBuffer = true;
     }
 
@@ -137,10 +225,18 @@ termage_status Writer_Flush(Context *context)
         {
             Buffer_Clear(&context->emitBuffer);
         }
-        else if (offset > 0U && !hasWrappedBuffer)
+        else if (hasWrappedBuffer && remaining > 0U)
         {
-            /* Preserve only the suffix accepted by neither the fd nor a
-             * previous retry, exactly as the original fd sink did. */
+            memmove(wrappedBuffer.data, wrappedBuffer.data + offset, remaining);
+            wrappedBuffer.count = remaining;
+            Buffer_Destroy(&context->writerWrappedPending);
+            context->writerWrappedPending = wrappedBuffer;
+            memset(&wrappedBuffer, 0, sizeof wrappedBuffer);
+            wrappedTransferred = true;
+            Buffer_Clear(&context->emitBuffer);
+        }
+        else if (offset > 0U)
+        {
             memmove(context->emitBuffer.data,
                     context->emitBuffer.data + offset, remaining);
             context->emitBuffer.count = remaining;
@@ -151,7 +247,8 @@ termage_status Writer_Flush(Context *context)
         status = TERMAGE_STATUS_IO;
     }
 
-    if (hasWrappedBuffer)
+finish:
+    if (hasWrappedBuffer && !wrappedTransferred)
     {
         Buffer_Destroy(&wrappedBuffer);
     }
@@ -169,10 +266,12 @@ termage_status Writer_FlushSession(Context *context)
 
     if (status != TERMAGE_STATUS_OK && context != NULL)
     {
-        /* Synchronous sessions have no obsolete-packet queue. In particular,
-         * never retry an all-or-nothing callback packet whose consumption is
-         * ambiguous. */
-        Buffer_Clear(&context->emitBuffer);
+        if (context->writerWrappedPending.count == 0U)
+        {
+            /* Without an exact fd suffix, session output has no safe retry
+             * state and retains the existing drop-on-failure behavior. */
+            Buffer_Clear(&context->emitBuffer);
+        }
         context->writerPendingPacketBytes = 0U;
     }
 

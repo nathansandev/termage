@@ -32,13 +32,9 @@ fi
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$WORK/cargo}" cargo run --quiet --manifest-path \
     "$ROOT/tests/golden/crosslang/rust/Cargo.toml" >"$WORK/rust.out"
 
-# The Go binding links the installed library via pkg-config; stage an install
-# from the CMake build tree so `go run` works without a system install.
-STAGE="$WORK/stage"
-cmake --install "$BUILD_DIR" --prefix "$STAGE" >/dev/null
+# The Go binding compiles its committed amalgamation without system discovery.
 (cd "$ROOT/tests/golden/crosslang/go" && \
-    PKG_CONFIG_PATH="$STAGE/lib/pkgconfig" \
-    LD_LIBRARY_PATH="$STAGE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false \
     go run .) >"$WORK/go.out"
 
 python3 "$ROOT/tests/golden/crosslang/compare.py" \

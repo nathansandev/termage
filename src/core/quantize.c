@@ -143,7 +143,7 @@ static void Quantize_SortPaletteByPop(uint8_t palette[][3], uint32_t *pops,
 
 static bool Quantize_TryExact(const uint8_t *pixels, uint32_t width,
                               uint32_t height, uint32_t stride,
-                              QuantizeResult *out)
+                              int paletteLimit, QuantizeResult *out)
 {
     UniqueColor uniques[k_maxUniqueTrack];
     int uniqueCount = 0;
@@ -193,7 +193,7 @@ static bool Quantize_TryExact(const uint8_t *pixels, uint32_t width,
         }
     }
 
-    if (uniqueCount > k_maxPalette)
+    if (uniqueCount > paletteLimit)
     {
         return false;
     }
@@ -670,6 +670,7 @@ static void Quantize_BoxToColor(const HistBin *hist, const CutBox *box,
 }
 
 static termage_status Quantize_MedianCut(const HistBin *hist,
+                                         int paletteLimit,
                                          QuantizeResult *out)
 {
     CutBox boxes[k_maxPalette];
@@ -688,7 +689,7 @@ static termage_status Quantize_MedianCut(const HistBin *hist,
         return TERMAGE_STATUS_OK;
     }
 
-    while (boxCount < k_maxPalette)
+    while (boxCount < paletteLimit)
     {
         int idx;
         CutBox left;
@@ -766,23 +767,33 @@ static void Quantize_DistributeError(int32_t *errRow, uint32_t width,
 
 static termage_status Quantize_RemapDither(const uint8_t *pixels, uint32_t width,
                                            uint32_t height, uint32_t stride,
-                                           const QuantizeResult *result)
+                                           const QuantizeResult *result,
+                                           int32_t *workspaceErrors)
 {
     int32_t *errors = NULL;
     int32_t *cur;
     int32_t *next;
+    bool ownsErrors = false;
     uint32_t y;
 
-    /* Two rows of RGB error: width * 3 * 2. Overflow-safe size check. */
+    if (workspaceErrors != NULL)
     {
-        size_t errCount = (size_t)width * 6U;
+        errors = workspaceErrors;
+    }
+    else
+    {
+        size_t errCount;
 
-        if (width != 0U && errCount / 6U != (size_t)width)
+        if (!Termage_SizeMul((size_t)width, 6U, &errCount) ||
+            !Termage_SizeMul(errCount, sizeof(int32_t), &errCount))
         {
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
 
+        errCount /= sizeof(int32_t);
+
         errors = calloc(errCount, sizeof(int32_t));
+        ownsErrors = true;
     }
 
     if (errors == NULL)
@@ -790,6 +801,21 @@ static termage_status Quantize_RemapDither(const uint8_t *pixels, uint32_t width
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
+    {
+        size_t errorBytes;
+
+        if (!Termage_SizeMul((size_t)width, 6U, &errorBytes) ||
+            !Termage_SizeMul(errorBytes, sizeof(int32_t), &errorBytes))
+        {
+            if (ownsErrors)
+            {
+                free(errors);
+            }
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+        }
+
+        memset(errors, 0, errorBytes);
+    }
     cur = errors;
     next = errors + (size_t)width * 3U;
 
@@ -841,46 +867,152 @@ static termage_status Quantize_RemapDither(const uint8_t *pixels, uint32_t width
         }
     }
 
-    free(errors);
+    if (ownsErrors)
+    {
+        free(errors);
+    }
     return TERMAGE_STATUS_OK;
 }
 
-termage_status Quantize_Rgba(const uint8_t *pixels, uint32_t width,
-                             uint32_t height, uint32_t stride, bool dither,
-                             QuantizeResult *out)
+static termage_status QuantizeWorkspace_EnsureHistogram(
+    QuantizeWorkspace *workspace)
+{
+    size_t bytes = (size_t)k_histBins * sizeof(HistBin);
+    HistBin *hist;
+
+    if (workspace == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (workspace->histogram != NULL && workspace->histogramBytes >= bytes)
+    {
+        return TERMAGE_STATUS_OK;
+    }
+
+    hist = malloc(bytes);
+
+    if (hist == NULL)
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    free(workspace->histogram);
+    workspace->histogram = hist;
+    workspace->histogramBytes = bytes;
+    return TERMAGE_STATUS_OK;
+}
+
+static termage_status QuantizeWorkspace_EnsureErrors(
+    QuantizeWorkspace *workspace, uint32_t width)
+{
+    size_t count;
+    int32_t *errors;
+
+    if (workspace == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (!Termage_SizeMul((size_t)width, 6U, &count) ||
+        !Termage_SizeMul(count, sizeof(int32_t), &count))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    count /= sizeof(int32_t);
+
+    if (workspace->errors != NULL && workspace->errorCount >= count)
+    {
+        return TERMAGE_STATUS_OK;
+    }
+
+    if (!Termage_SizeMul(count, sizeof(int32_t), &count))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    count /= sizeof(int32_t);
+    errors = realloc(workspace->errors, count * sizeof(int32_t));
+
+    if (errors == NULL)
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    workspace->errors = errors;
+    workspace->errorCount = count;
+    return TERMAGE_STATUS_OK;
+}
+
+void QuantizeWorkspace_Destroy(QuantizeWorkspace *workspace)
+{
+    if (workspace == NULL)
+    {
+        return;
+    }
+
+    free(workspace->histogram);
+    free(workspace->errors);
+    memset(workspace, 0, sizeof *workspace);
+}
+
+termage_status Quantize_RgbaWithWorkspace(const uint8_t *pixels,
+                                          uint32_t width, uint32_t height,
+                                          uint32_t stride, bool dither,
+                                          int paletteLimit,
+                                          QuantizeWorkspace *workspace,
+                                          QuantizeResult *out)
 {
     QuantizeResult local;
-    HistBin *hist = NULL;
+    HistBin *hist;
     termage_status status;
     uint8_t *indices;
 
     if (pixels == NULL || out == NULL || out->indices == NULL || width == 0U ||
-        height == 0U || stride < width * 4U)
+        height == 0U || width > TERMAGE_MAX_IMAGE_DIMENSION ||
+        height > TERMAGE_MAX_IMAGE_DIMENSION ||
+        (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS ||
+        width > UINT32_MAX / 4U ||
+        (uint64_t)stride < (uint64_t)width * 4ULL)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (paletteLimit < 1)
+    {
+        paletteLimit = 1;
+    }
+    else if (paletteLimit > k_maxPalette)
+    {
+        paletteLimit = k_maxPalette;
     }
 
     indices = out->indices;
     memset(&local, 0, sizeof local);
     local.indices = indices;
 
-    if (Quantize_TryExact(pixels, width, height, stride, &local))
+    if (Quantize_TryExact(pixels, width, height, stride, paletteLimit, &local))
     {
         /* Exact palette ready. */
     }
     else
     {
-        hist = malloc((size_t)k_histBins * sizeof(HistBin));
-
-        if (hist == NULL)
+        if (workspace == NULL)
         {
-            return TERMAGE_STATUS_OUT_OF_MEMORY;
+            return TERMAGE_STATUS_INVALID_ARGUMENT;
         }
 
+        status = QuantizeWorkspace_EnsureHistogram(workspace);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            return status;
+        }
+
+        hist = (HistBin *)workspace->histogram;
         Quantize_BuildHistogram(pixels, width, height, stride, hist);
-        status = Quantize_MedianCut(hist, &local);
-        free(hist);
-        hist = NULL;
+        status = Quantize_MedianCut(hist, paletteLimit, &local);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -890,7 +1022,22 @@ termage_status Quantize_Rgba(const uint8_t *pixels, uint32_t width,
 
     if (dither)
     {
-        status = Quantize_RemapDither(pixels, width, height, stride, &local);
+        int32_t *errors = NULL;
+
+        if (workspace != NULL)
+        {
+            status = QuantizeWorkspace_EnsureErrors(workspace, width);
+
+            if (status != TERMAGE_STATUS_OK)
+            {
+                return status;
+            }
+
+            errors = workspace->errors;
+        }
+
+        status = Quantize_RemapDither(pixels, width, height, stride, &local,
+                                      errors);
     }
     else
     {
@@ -909,4 +1056,18 @@ termage_status Quantize_Rgba(const uint8_t *pixels, uint32_t width,
     /* out->indices already set by caller; leave pointer unchanged. */
 
     return TERMAGE_STATUS_OK;
+}
+
+termage_status Quantize_Rgba(const uint8_t *pixels, uint32_t width,
+                             uint32_t height, uint32_t stride, bool dither,
+                             QuantizeResult *out)
+{
+    QuantizeWorkspace workspace;
+    termage_status status;
+
+    memset(&workspace, 0, sizeof workspace);
+    status = Quantize_RgbaWithWorkspace(pixels, width, height, stride, dither,
+                                        k_maxPalette, &workspace, out);
+    QuantizeWorkspace_Destroy(&workspace);
+    return status;
 }

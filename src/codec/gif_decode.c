@@ -593,7 +593,12 @@ static termage_status Gif_Deinterlace(uint8_t *indices, uint32_t width,
     }
 
     rowBytes = (size_t)width;
-    total = rowBytes * (size_t)height;
+
+    if (!Termage_SizeMul(rowBytes, (size_t)height, &total) ||
+        total > (size_t)TERMAGE_MAX_IMAGE_PIXELS)
+    {
+        return TERMAGE_STATUS_DECODE;
+    }
     temp = malloc(total);
 
     if (temp == NULL)

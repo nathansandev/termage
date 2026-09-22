@@ -13,6 +13,7 @@ import "C"
 import (
 	"log"
 	"runtime"
+	"runtime/cgo"
 	"sync/atomic"
 	"unsafe"
 )
@@ -25,6 +26,40 @@ const (
 	PixelFormatRGBA32 PixelFormat = PixelFormat(C.TERMAGE_PIXFMT_RGBA32)
 	PixelFormatBGRA32 PixelFormat = PixelFormat(C.TERMAGE_PIXFMT_BGRA32)
 )
+
+// DropPolicy controls how a full animation queue handles a new frame.
+type DropPolicy int
+
+const (
+	DropOldest   DropPolicy = DropPolicy(C.TERMAGE_ANIMATION_DROP_OLDEST)
+	DropUntilDue DropPolicy = DropPolicy(C.TERMAGE_ANIMATION_DROP_UNTIL_DUE)
+	Backpressure DropPolicy = DropPolicy(C.TERMAGE_ANIMATION_BACKPRESSURE)
+)
+
+// AnimationOptions configures the bounded streaming queue.
+type AnimationOptions struct {
+	QueueDepth         uint32
+	WorkingSetBytes    uint32
+	DropPolicy         DropPolicy
+	MaxLatenessNs      uint64
+	PreparedQueueDepth uint32
+}
+
+// DefaultAnimationOptions returns the defaults used by a new animation.
+func DefaultAnimationOptions() AnimationOptions {
+	return AnimationOptions{
+		QueueDepth:         uint32(C.TERMAGE_ANIMATION_DEFAULT_QUEUE_DEPTH),
+		WorkingSetBytes:    uint32(C.TERMAGE_ANIMATION_DEFAULT_WORKING_SET_BYTES),
+		DropPolicy:         DropPolicy(C.TERMAGE_ANIMATION_DROP_OLDEST),
+		PreparedQueueDepth: 1,
+	}
+}
+
+type frameRefState struct {
+	pinner    runtime.Pinner
+	pixels    []byte
+	onRelease func()
+}
 
 // Animation is an owning handle around termage_animation.
 //
@@ -139,6 +174,62 @@ func (anim *Animation) live() error {
 	return anim.ctx.live()
 }
 
+func frameBytesPerPixel(format PixelFormat) (uint64, error) {
+	switch format {
+	case PixelFormatRGB24:
+		return 3, nil
+	case PixelFormatRGBA32, PixelFormatBGRA32:
+		return 4, nil
+	default:
+		return 0, ErrUnsupported
+	}
+}
+
+func validateFramePixels(pixels []byte, width, height, stride uint32,
+	format PixelFormat) error {
+	bytesPerPixel, err := frameBytesPerPixel(format)
+	if err != nil {
+		return err
+	}
+	rowBytes := uint64(width) * bytesPerPixel
+	if width == 0 || height == 0 || uint64(stride) < rowBytes ||
+		uint64(stride)*uint64(height) > uint64(len(pixels)) {
+		return ErrInvalidArgument
+	}
+	return nil
+}
+
+func animationOptionsToC(options AnimationOptions) C.termage_animation_options {
+	return C.termage_animation_options{
+		struct_size:          C.uint32_t(C.sizeof_termage_animation_options),
+		version:              C.uint32_t(C.TERMAGE_ANIMATION_OPTIONS_VERSION),
+		queue_depth:          C.uint32_t(options.QueueDepth),
+		working_set_bytes:    C.uint32_t(options.WorkingSetBytes),
+		drop_policy:          C.termage_animation_drop_policy(options.DropPolicy),
+		max_lateness_ns:      C.uint64_t(options.MaxLatenessNs),
+		prepared_queue_depth: C.uint32_t(options.PreparedQueueDepth),
+		reserved:             0,
+	}
+}
+
+func releaseFrameRef(userHandle C.uintptr_t) {
+	if userHandle == 0 {
+		return
+	}
+	handle := cgo.Handle(userHandle)
+	value := handle.Value()
+	handle.Delete()
+	state, ok := value.(*frameRefState)
+	if !ok || state == nil {
+		return
+	}
+	state.pinner.Unpin()
+	state.pixels = nil
+	if state.onRelease != nil {
+		state.onRelease()
+	}
+}
+
 // FeedFrame copies an RGBA8 frame into the animation.
 func (anim *Animation) FeedFrame(rgba []byte, width, height, stride, delayMs uint32) error {
 	if err := anim.live(); err != nil {
@@ -163,32 +254,43 @@ func (anim *Animation) PushFrameCopy(pixels []byte, width, height, stride uint32
 	if err := anim.live(); err != nil {
 		return err
 	}
-	bytesPerPixel := uint64(4)
-	if format == PixelFormatRGB24 {
-		bytesPerPixel = 3
-	} else if format != PixelFormatRGBA32 && format != PixelFormatBGRA32 {
-		return ErrUnsupported
+	if err := validateFramePixels(pixels, width, height, stride, format); err != nil {
+		return err
 	}
-	rowBytes := uint64(width) * bytesPerPixel
-	if width == 0 || height == 0 || uint64(stride) < rowBytes ||
-		uint64(stride)*uint64(height) > uint64(len(pixels)) {
-		return ErrInvalidArgument
-	}
-	var view C.termage_frame_view
-	view.struct_size = C.uint32_t(C.sizeof_termage_frame_view)
-	view.version = C.uint32_t(C.TERMAGE_FRAME_VIEW_VERSION)
-	view.width = C.uint32_t(width)
-	view.height = C.uint32_t(height)
-	view.plane_count = 1
-	view.format = C.termage_pixel_format(format)
-	view.pts_ns = C.uint64_t(ptsNs)
-	view.duration_ns = C.uint64_t(durationNs)
-	view.strides[0] = C.ptrdiff_t(stride)
+	var pixelsPtr *C.uint8_t
 	if len(pixels) != 0 {
-		view.planes[0] = (*C.uint8_t)(unsafe.Pointer(&pixels[0]))
+		pixelsPtr = (*C.uint8_t)(unsafe.Pointer(&pixels[0]))
 	}
-	return statusError(C.termage_animation_push_frame_copy(anim.ptr, &view,
-		C.uint64_t(ptsNs), C.uint64_t(durationNs)))
+	status := C.termage_cgo_push_frame_copy(
+		anim.ptr, pixelsPtr, C.uint32_t(width), C.uint32_t(height),
+		C.uint32_t(stride), C.termage_pixel_format(format), C.uint64_t(ptsNs),
+		C.uint64_t(durationNs))
+	runtime.KeepAlive(pixels)
+	return statusError(status)
+}
+
+// PushFrameRef transfers a pinned pixel slice to the animation queue. The
+// release callback runs exactly once when the C layer no longer uses the
+// frame, or synchronously when C rejects the transferred reference.
+func (anim *Animation) PushFrameRef(pixels []byte, width, height, stride uint32,
+	format PixelFormat, ptsNs, durationNs uint64, onRelease func()) error {
+	if err := anim.live(); err != nil {
+		return err
+	}
+	if err := validateFramePixels(pixels, width, height, stride, format); err != nil {
+		return err
+	}
+
+	state := &frameRefState{pixels: pixels, onRelease: onRelease}
+	state.pinner.Pin(&pixels[0])
+	handle := cgo.NewHandle(state)
+	status := C.termage_cgo_push_frame_ref(
+		anim.ptr, (*C.uint8_t)(unsafe.Pointer(&pixels[0])), C.uint32_t(width),
+		C.uint32_t(height), C.uint32_t(stride), C.termage_pixel_format(format),
+		C.uint64_t(ptsNs), C.uint64_t(durationNs),
+		C.termage_handle_to_ptr(C.uintptr_t(handle)))
+	runtime.KeepAlive(pixels)
+	return statusError(status)
 }
 
 // EndStream marks the source complete after queued frames are consumed.
@@ -199,9 +301,19 @@ func (anim *Animation) EndStream() error {
 	return statusError(C.termage_animation_end_stream(anim.ptr))
 }
 
-// The callback-lifetime APIs termage_animation_push_frame_ref and
-// termage_animation_set_source are intentionally not exposed by this binding;
-// termage_animation_set_options remains available through the C ABI.
+// SetOptions replaces the streaming queue configuration. A nil options
+// pointer restores the C defaults.
+func (anim *Animation) SetOptions(options *AnimationOptions) error {
+	if err := anim.live(); err != nil {
+		return err
+	}
+	value := DefaultAnimationOptions()
+	if options != nil {
+		value = *options
+	}
+	cOptions := animationOptionsToC(value)
+	return statusError(C.termage_animation_set_options(anim.ptr, &cOptions))
+}
 
 // SetLoop sets the playback loop count; zero means infinite.
 func (anim *Animation) SetLoop(loopCount uint32) error {

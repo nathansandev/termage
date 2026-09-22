@@ -25,7 +25,7 @@ jobs:
       - name: Record corpus sizes
         run: |
           echo "Fuzz seed corpora:"
-          for d in resp png jpeg webp gif; do
+          for d in resp png jpeg webp gif safety; do
             dir="tests/fuzz/corpora/${d}"
             n=$(find "$dir" -type f | wc -l)
             bytes=$(find "$dir" -type f -print0 | xargs -0 cat 2>/dev/null | wc -c)
@@ -47,7 +47,7 @@ jobs:
             exit 1
           fi
           ran=0
-          for target in fuzz_resp_parser fuzz_png fuzz_jpeg fuzz_webp fuzz_gif; do
+          for target in fuzz_resp_parser fuzz_png fuzz_jpeg fuzz_webp fuzz_gif fuzz_safety; do
             bin="build/fuzz/fuzz/${target}"
             if [ ! -x "$bin" ]; then
               echo "error: missing runnable fuzzer binary: ${bin}" >&2
@@ -59,6 +59,7 @@ jobs:
               fuzz_jpeg)        corpus=tests/fuzz/corpora/jpeg ;;
               fuzz_webp)        corpus=tests/fuzz/corpora/webp ;;
               fuzz_gif)         corpus=tests/fuzz/corpora/gif ;;
+              fuzz_safety)      corpus=tests/fuzz/corpora/safety ;;
             esac
             echo "Soak: ${target} for 3600s on ${corpus}"
             "$bin" "$corpus" -max_total_time=3600 -timeout=10 -print_final_stats=1

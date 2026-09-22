@@ -129,6 +129,16 @@ static int TestHandCases(void)
     CHECK(out.outWpx == 16); /* 2 * 8 */
     CHECK(out.outHpx == 16); /* 1 * 16 */
 
+    /* placement cannot create a raster beyond the whole-image budget */
+    in.imageW = 1U;
+    in.imageH = 1U;
+    in.targetCols = TERMAGE_MAX_IMAGE_DIMENSION;
+    in.targetRows = TERMAGE_MAX_IMAGE_DIMENSION;
+    in.metrics.cell_width_px = 1U;
+    in.metrics.cell_height_px = 1U;
+    in.preserveAspect = false;
+    CHECK(Place_Compute(&in, &out) == TERMAGE_STATUS_INVALID_ARGUMENT);
+
     return 0;
 }
 

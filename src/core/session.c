@@ -4,6 +4,12 @@
 
 #include <stdlib.h>
 
+enum
+{
+    ANIMATION_RENDERER_MAX_CHUNK_B64 =
+        ((TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW + 2U) / 3U) * 4U
+};
+
 static void AnimationRenderer_DestroySessionImage(AnimationRenderer *renderer)
 {
     if (renderer == NULL || renderer->sessionImage == NULL)
@@ -35,6 +41,21 @@ static void AnimationRenderer_DestroyBuffers(AnimationRenderer *renderer)
     renderer->previousHeight = 0U;
 }
 
+static void AnimationRenderer_ClearSource(Context *context)
+{
+    if (context == NULL)
+    {
+        return;
+    }
+
+    context->rendererSourceBytes = NULL;
+    context->rendererSourceSize = 0U;
+    context->rendererSourceFormat = ImageFormat_Unknown;
+    context->rendererSourceWidth = 0U;
+    context->rendererSourceHeight = 0U;
+    context->rendererSourceFinite = false;
+}
+
 static bool AnimationRenderer_InitBuffers(AnimationRenderer *renderer)
 {
     if (renderer == NULL)
@@ -42,25 +63,30 @@ static bool AnimationRenderer_InitBuffers(AnimationRenderer *renderer)
         return false;
     }
 
-    if (!Buffer_Init(&renderer->scratch, 4096U))
+    if (!Buffer_InitLimited(&renderer->scratch, 4096U,
+                            TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         return false;
     }
 
-    if (!Buffer_Init(&renderer->payloadBuf, 4096U))
+    if (!Buffer_InitLimited(&renderer->payloadBuf, 4096U,
+                            TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Buffer_Destroy(&renderer->scratch);
         return false;
     }
 
-    if (!Buffer_Init(&renderer->compressedBuf, 4096U))
+    if (!Buffer_InitLimited(&renderer->compressedBuf, 4096U,
+                            TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Buffer_Destroy(&renderer->payloadBuf);
         Buffer_Destroy(&renderer->scratch);
         return false;
     }
 
-    if (!Buffer_Init(&renderer->b64Buf, 4096U + 16U))
+    if (!Buffer_InitLimited(&renderer->b64Buf,
+                            ANIMATION_RENDERER_MAX_CHUNK_B64 + 16U,
+                            ANIMATION_RENDERER_MAX_CHUNK_B64 + 16U))
     {
         Buffer_Destroy(&renderer->compressedBuf);
         Buffer_Destroy(&renderer->payloadBuf);
@@ -68,7 +94,8 @@ static bool AnimationRenderer_InitBuffers(AnimationRenderer *renderer)
         return false;
     }
 
-    if (!Buffer_Init(&renderer->previousFrame, 0U))
+    if (!Buffer_InitLimited(&renderer->previousFrame, 0U,
+                            TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES))
     {
         Buffer_Destroy(&renderer->b64Buf);
         Buffer_Destroy(&renderer->compressedBuf);
@@ -306,6 +333,16 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     renderer->originCaptured = true;
     renderer->context->rendererSessionActive = true;
 
+    renderer->context->rendererSourceBytes =
+        animation->streaming ? NULL : animation->sourceBytes;
+    renderer->context->rendererSourceSize =
+        animation->streaming ? 0U : animation->sourceSize;
+    renderer->context->rendererSourceFormat =
+        animation->streaming ? ImageFormat_Unknown : animation->sourceFormat;
+    renderer->context->rendererSourceWidth = animation->width;
+    renderer->context->rendererSourceHeight = animation->height;
+    renderer->context->rendererSourceFinite = !animation->streaming;
+
     if (renderer->backend->PrepareSession != NULL)
     {
         status = renderer->backend->PrepareSession(renderer->context);
@@ -314,6 +351,7 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
         {
             renderer->context->rendererSessionActive = false;
             renderer->context->rendererTargetValid = false;
+            AnimationRenderer_ClearSource(renderer->context);
             renderer->prepared = false;
             AnimationRenderer_DestroyBuffers(renderer);
             AnimationRenderer_DestroySessionImage(renderer);
@@ -329,6 +367,7 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     {
         renderer->context->rendererSessionActive = false;
         renderer->context->rendererTargetValid = false;
+        AnimationRenderer_ClearSource(renderer->context);
         renderer->prepared = false;
         AnimationRenderer_DestroyBuffers(renderer);
         AnimationRenderer_DestroySessionImage(renderer);
@@ -361,6 +400,8 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
         {
             renderer->backend->StopSession(renderer->context);
         }
+
+        AnimationRenderer_ClearSource(renderer->context);
 
         Buffer_Clear(&renderer->context->emitBuffer);
         renderer->prepared = false;
@@ -527,6 +568,8 @@ termage_status AnimationRenderer_Stop(Animation *animation)
     {
         renderer->backend->StopSession(renderer->context);
     }
+
+    AnimationRenderer_ClearSource(renderer->context);
 
     if (renderer->sessionImage != NULL)
     {

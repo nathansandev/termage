@@ -62,11 +62,12 @@ dispatch table can distinguish a miss from a recognized family.
 
 Use an explicit loader when the caller has already selected a format. Explicit
 loaders do not trust a filename extension and return `DECODE` for malformed or
-wrong-format bytes. PNG, GIF, JPEG, and WebP source bytes are eligible for
-iTerm2 original-byte passthrough. SVG is intentionally not eligible: iTerm2
-receives a generated PNG so terminals do not need to interpret XML. Kitty's
-file-medium optimization is limited to retained PNG files; all other cases
-use direct bytes or the normal RGBA fallback.
+wrong-format bytes. PNG and JPEG source bytes are eligible for iTerm2
+original-byte passthrough. GIF and WebP inputs use the generated PNG fallback.
+SVG is intentionally not eligible: iTerm2 receives a generated PNG so
+terminals do not need to interpret XML. Kitty's file-medium optimization is
+limited to retained PNG files; all other cases use direct bytes or the normal
+RGBA fallback.
 
 ## JPEG policy
 

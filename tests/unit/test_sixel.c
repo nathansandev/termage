@@ -721,7 +721,7 @@ static int TestDrawTwoColor(void)
 
     memset(&placement, 0, sizeof placement);
     /* Force pixel size 12x6: with default cell 8x16, cols=2 rows=1 and
-     * stretch fills 16x16 — use preserve_aspect=0 with natural size by
+     * stretch fills 16x16, use preserve_aspect=0 with natural size by
      * setting cols/rows so Place yields 12x6.
      * Natural: image 12x6, cell 8x16 → ceil(12/8)=2 cols, ceil(6/16)=1 row
      * → out box 16x16 with aspect → not 12x6.
@@ -1424,6 +1424,225 @@ static int TestRendererCompensationOnlyOnce(void)
     return 0;
 }
 
+static int TestTransparentBackgroundComposite(void)
+{
+    termage_config config;
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+    termage_placement placement;
+    Capture capture;
+    Context *ctx;
+    const BackendVTable *vtable;
+    uint8_t pixels[6U * 4U];
+    size_t index;
+
+    for (index = 0U; index < sizeof pixels; index += 4U)
+    {
+        pixels[index + 0U] = 255U;
+        pixels[index + 1U] = 0U;
+        pixels[index + 2U] = 0U;
+        pixels[index + 3U] = 0U;
+    }
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_SIXEL;
+    config.background_rgba = 0xFF00FF00u;
+    config.sixel_dither = 0;
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    ctx = (Context *)context;
+    ctx->metricsExact = true;
+    ctx->metrics.cell_width_px = 1U;
+    ctx->metrics.cell_height_px = 1U;
+    ctx->metrics.grid_cols = 80U;
+    ctx->metrics.grid_rows = 24U;
+    vtable = Sixel_GetVTable();
+    CHECK(termage_image_create_rgba(context, pixels, 1U, 6U, 4U, &image) ==
+          TERMAGE_STATUS_OK);
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 1U;
+    placement.rows = 6U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) ==
+          TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "#0;2;0;100;0"));
+    CHECK(VerifySixelDecode(&capture, pixels, 1U, 6U, 0,
+                            0xFF00FF00u) == 0);
+
+    termage_image_destroy(image);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static int TestPreparedSessionStableFrames(void)
+{
+    uint8_t pixels[4U * 6U * 4U];
+    termage_config config;
+    termage_context *publicContext = NULL;
+    termage_animation *publicAnimation = NULL;
+    termage_placement placement;
+    Capture capture;
+    Context *context;
+    uint64_t nextDue = 0U;
+    uint8_t *payloadAddress;
+    uint8_t *scaledAddress;
+    size_t index;
+
+    for (index = 0U; index < sizeof pixels; index += 4U)
+    {
+        pixels[index + 0U] = (uint8_t)(index / 4U * 3U);
+        pixels[index + 1U] = 80U;
+        pixels[index + 2U] = 220U;
+        pixels[index + 3U] = 255U;
+    }
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_SIXEL;
+    config.background_rgba = 0xFF000000u;
+    config.sixel_dither = 0;
+    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    context = (Context *)publicContext;
+    context->metricsExact = true;
+    context->metrics.cell_width_px = 1U;
+    context->metrics.cell_height_px = 1U;
+    context->metrics.grid_cols = 80U;
+    context->metrics.grid_rows = 24U;
+    context->sixelPolicy = SixelPolicy_Balanced;
+    CHECK(termage_animation_create(publicContext, &publicAnimation) ==
+          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 4U, 6U, 16U,
+                                       10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 4U, 6U, 16U,
+                                       10U) == TERMAGE_STATUS_OK);
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 4U;
+    placement.rows = 6U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) ==
+          TERMAGE_STATUS_OK);
+    payloadAddress = context->sixelPayload.data;
+    scaledAddress = context->sixelScaled.data;
+    CHECK(context->sixelFrameCount == 1U);
+    CHECK(context->sixelLastOutputBytes > 0U);
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
+          TERMAGE_STATUS_OK);
+    CHECK(context->sixelFrameCount == 2U);
+    CHECK(context->sixelPayload.data == payloadAddress);
+    CHECK(context->sixelScaled.data == scaledAddress);
+    CHECK(CaptureCountCString(&capture, "\x1bP0;1q") == 2U);
+    CHECK(CaptureHasNoTrailingBandLf(&capture));
+    CHECK(context->sixelLastPaletteCount <= 128);
+
+    CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(publicAnimation);
+    termage_context_destroy(publicContext);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static uint32_t Sixel_TestDelayForFps(uint32_t fps)
+{
+    return (1000U + fps / 2U) / fps;
+}
+
+static int TestPreparedSessionSchedulingRates(void)
+{
+    static const uint32_t kRates[] = {15U, 24U, 30U, 60U};
+    static const uint8_t kFrame0[2U * 2U * 4U] = {
+        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U,
+        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U};
+    static const uint8_t kFrame1[2U * 2U * 4U] = {
+        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U,
+        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U};
+    size_t rateIndex;
+
+    for (rateIndex = 0U; rateIndex < sizeof kRates / sizeof kRates[0];
+         ++rateIndex)
+    {
+        termage_config config;
+        termage_context *publicContext = NULL;
+        termage_animation *publicAnimation = NULL;
+        termage_placement placement;
+        Capture capture;
+        Context *context;
+        Animation *animation;
+        uint64_t nextDue = 0U;
+        uint32_t delay = Sixel_TestDelayForFps(kRates[rateIndex]);
+        uint32_t tickIndex;
+
+        memset(&capture, 0, sizeof capture);
+        memset(&config, 0, sizeof config);
+        config.write_fd = -1;
+        config.write_fn = CaptureWrite;
+        config.write_user_data = &capture;
+        config.protocol_override = (int)TERMAGE_PROTOCOL_SIXEL;
+        config.background_rgba = 0xFF000000u;
+        config.sixel_dither = 0;
+        CHECK(termage_context_create(&publicContext, &config) ==
+              TERMAGE_STATUS_OK);
+        context = (Context *)publicContext;
+        context->metricsExact = true;
+        context->metrics.cell_width_px = 1U;
+        context->metrics.cell_height_px = 1U;
+        context->metrics.grid_cols = 80U;
+        context->metrics.grid_rows = 24U;
+        context->sixelPolicy = SixelPolicy_Fast;
+        CHECK(termage_animation_create(publicContext, &publicAnimation) ==
+              TERMAGE_STATUS_OK);
+        animation = (Animation *)publicAnimation;
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U,
+                                           8U, delay) == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U,
+                                           8U, delay) == TERMAGE_STATUS_OK);
+        memset(&placement, 0, sizeof placement);
+        placement.cols = 2U;
+        placement.rows = 2U;
+        placement.preserve_aspect = 0;
+        placement.halign = -1;
+        placement.valign = -1;
+        CHECK(termage_animation_play(publicAnimation, &placement, 0U,
+                                      &nextDue) == TERMAGE_STATUS_OK);
+        CHECK(nextDue == (uint64_t)delay);
+        CHECK(animation->redrawCount == 1U);
+        CHECK(context->emitBuffer.count == 0U);
+        CHECK(context->writerPendingPacketBytes == 0U);
+        CHECK(context->writerWrappedPending.count == 0U);
+
+        for (tickIndex = 0U; tickIndex < 8U; ++tickIndex)
+        {
+            uint64_t due = nextDue;
+
+            CHECK(termage_animation_tick(publicAnimation, due, &nextDue) ==
+                  TERMAGE_STATUS_OK);
+            CHECK(animation->redrawCount == tickIndex + 2U);
+            CHECK(nextDue == due + (uint64_t)delay);
+            CHECK(context->emitBuffer.count == 0U);
+            CHECK(context->writerPendingPacketBytes == 0U);
+            CHECK(context->writerWrappedPending.count == 0U);
+        }
+
+        CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
+        termage_animation_destroy(publicAnimation);
+        termage_context_destroy(publicContext);
+        CaptureFree(&capture);
+    }
+
+    return 0;
+}
+
 int main(void)
 {
     if (TestDrawTwoColor() != 0)
@@ -1462,6 +1681,21 @@ int main(void)
     }
 
     if (TestRendererCompensationOnlyOnce() != 0)
+    {
+        return 1;
+    }
+
+    if (TestTransparentBackgroundComposite() != 0)
+    {
+        return 1;
+    }
+
+    if (TestPreparedSessionStableFrames() != 0)
+    {
+        return 1;
+    }
+
+    if (TestPreparedSessionSchedulingRates() != 0)
     {
         return 1;
     }

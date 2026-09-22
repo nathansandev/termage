@@ -81,6 +81,13 @@ static termage_status Animation_EnsureCapacity(Animation *animation,
         capacity *= 2U;
     }
 
+#if SIZE_MAX <= UINT32_MAX
+    if (capacity > (uint32_t)(SIZE_MAX / sizeof *grown))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+#endif
+
     grown = realloc(animation->frames, (size_t)capacity * sizeof *grown);
 
     if (grown == NULL)
@@ -179,6 +186,9 @@ termage_status Animation_Create(Context *context, Animation **out)
 
     animation->context = context;
     animation->loopCount = 0U;
+    animation->sourceBytes = NULL;
+    animation->sourceSize = 0U;
+    animation->sourceFormat = ImageFormat_Unknown;
     animation->streamOptions = (termage_animation_options)TERMAGE_ANIMATION_OPTIONS_INIT;
     animation->streamQueueDepth = animation->streamOptions.queue_depth;
     *out = animation;
@@ -204,6 +214,11 @@ void Animation_Destroy(Animation *animation)
         (void)KittyGraphicsAnim_Destroy(animation->context, animation);
     }
 
+    free(animation->sourceBytes);
+    animation->sourceBytes = NULL;
+    animation->sourceSize = 0U;
+    animation->sourceFormat = ImageFormat_Unknown;
+
     if (animation->streaming || animation->streamQueue != NULL ||
         animation->streamRenderPixels != NULL || animation->sourceConfigured)
     {
@@ -223,6 +238,44 @@ void Animation_Destroy(Animation *animation)
     }
 
     free(animation);
+}
+
+termage_status Animation_AttachSourceCopy(Animation *animation,
+                                          const uint8_t *bytes, size_t size,
+                                          ImageFormat format)
+{
+    uint8_t *copy;
+
+    if (animation == NULL || (size > 0U && bytes == NULL) ||
+        format == ImageFormat_Unknown)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    copy = NULL;
+
+    if (size > 0U)
+    {
+        if (size > (size_t)TERMAGE_MAX_SOURCE_BYTES)
+        {
+            return TERMAGE_STATUS_DECODE;
+        }
+
+        copy = malloc(size);
+
+        if (copy == NULL)
+        {
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+        }
+
+        memcpy(copy, bytes, size);
+    }
+
+    free(animation->sourceBytes);
+    animation->sourceBytes = copy;
+    animation->sourceSize = size;
+    animation->sourceFormat = format;
+    return TERMAGE_STATUS_OK;
 }
 
 termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
@@ -263,8 +316,11 @@ termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    rowBytes = (size_t)width * 4U;
-    total = rowBytes * (size_t)height;
+    if (!Termage_SizeMul((size_t)width, 4U, &rowBytes) ||
+        !Termage_SizeMul(rowBytes, (size_t)height, &total))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
 
     if (animation->frameCount >= 4096U)
     {
@@ -295,7 +351,7 @@ termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    if (stride == width * 4U)
+    if (stride == (uint32_t)rowBytes)
     {
         memcpy(copy, rgba, total);
     }

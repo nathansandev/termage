@@ -26,7 +26,12 @@ termage_status Image_CheckLimits(uint32_t width, uint32_t height,
         return TERMAGE_STATUS_DECODE;
     }
 
-    if (stride < width * 4U)
+    if (width > UINT32_MAX / 4U)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if ((uint64_t)stride < (uint64_t)width * 4ULL)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -164,6 +169,11 @@ termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
+    if (size > (size_t)TERMAGE_MAX_SOURCE_BYTES)
+    {
+        return TERMAGE_STATUS_DECODE;
+    }
+
     if (size > 0U)
     {
         copy = malloc(size);
@@ -183,6 +193,13 @@ termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes,
 void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size,
                              ImageFormat format, char *pathOwned)
 {
+    if (size > (size_t)TERMAGE_MAX_SOURCE_BYTES)
+    {
+        free(bytes);
+        free(pathOwned);
+        return;
+    }
+
     if (image == NULL)
     {
         free(bytes);
@@ -244,7 +261,10 @@ termage_status Image_CreateRgba(Image **out, const uint8_t *pixels,
         return status;
     }
 
-    needed = (size_t)stride * (size_t)height;
+    if (!Termage_SizeMul((size_t)stride, (size_t)height, &needed))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
     copy = malloc(needed);
 
     if (copy == NULL)

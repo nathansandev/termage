@@ -26,16 +26,48 @@ typedef struct Buffer
     uint8_t *data;
     size_t capacity;
     size_t count;
+    size_t limit;
 } Buffer;
 
 bool Buffer_Init(Buffer *buffer, size_t capacity);
+bool Buffer_InitLimited(Buffer *buffer, size_t capacity, size_t limit);
 void Buffer_Destroy(Buffer *buffer);
+bool Buffer_SetLimit(Buffer *buffer, size_t limit);
 bool Buffer_Reserve(Buffer *buffer, size_t additional);
 bool Buffer_Append(Buffer *buffer, const void *data, size_t size);
 bool Buffer_AppendByte(Buffer *buffer, uint8_t byte);
 bool Buffer_AppendCString(Buffer *buffer, const char *text);
 bool Buffer_AppendU32(Buffer *buffer, uint32_t value);
 void Buffer_Clear(Buffer *buffer);
+
+typedef struct termage_cell
+{
+    uint32_t fg;
+    uint32_t bg;
+} termage_cell;
+
+typedef struct QuantizeWorkspace
+{
+    void *histogram;
+    size_t histogramBytes;
+    int32_t *errors;
+    size_t errorCount;
+} QuantizeWorkspace;
+
+typedef struct QuantizeResult
+{
+    uint8_t palette[256][3];
+    int paletteCount;
+    uint8_t *indices;
+} QuantizeResult;
+
+typedef enum SixelPolicy
+{
+    SixelPolicy_Auto = -1,
+    SixelPolicy_Fast = 0,
+    SixelPolicy_Balanced = 1,
+    SixelPolicy_Quality = 2
+} SixelPolicy;
 
 /* ------------------------------- image -------------------------------- */
 
@@ -142,6 +174,18 @@ typedef struct BackendVTable
 
 #define TERMAGE_WRITER_MAX_PACKET_BYTES (8U * 1024U * 1024U)
 #define TERMAGE_WRITER_PENDING_PACKET_BYTES 0U
+#define TERMAGE_MAX_SOURCE_BYTES (512U * 1024U * 1024U)
+
+static inline bool Termage_SizeMul(size_t left, size_t right, size_t *out)
+{
+    if (out == NULL || (right != 0U && left > SIZE_MAX / right))
+    {
+        return false;
+    }
+
+    *out = left * right;
+    return true;
+}
 
 /* ------------------------------- context ------------------------------- */
 
@@ -228,12 +272,70 @@ typedef struct Context
     uint32_t sixelGridRows;
     bool sixelCompensationApplied;
 
+    /* Prepared half-block session state. */
+    termage_cell *halfblockCurrentCells;
+    termage_cell *halfblockPreviousCells;
+    size_t halfblockCellCount;
+    Buffer halfblockScaled;
+    Buffer halfblockFrame;
+    uint32_t halfblockSampleWidth;
+    uint32_t halfblockSampleHeight;
+    uint8_t *halfblock256Lookup;
+    bool halfblock256LookupReady;
+    bool halfblockSessionPrepared;
+    bool halfblockPreviousValid;
+    uint64_t halfblockSparseFrames;
+    uint64_t halfblockDenseFrames;
+    uint64_t halfblockStableFrames;
+    uint64_t halfblockChangedCells;
+    size_t halfblockLastOutputBytes;
+
+    /* Prepared SIXEL workspace and session metrics. */
+    Buffer sixelScaled;
+    Buffer sixelIndices;
+    Buffer sixelPayload;
+    Buffer sixelPrefix;
+    Buffer sixelLine;
+    QuantizeWorkspace sixelQuantizer;
+    QuantizeResult sixelQuant;
+    uint32_t sixelTargetWidth;
+    uint32_t sixelTargetHeight;
+    SixelPolicy sixelPolicy;
+    bool sixelSessionPrepared;
+    uint64_t sixelFrameCount;
+    size_t sixelLastOutputBytes;
+    int sixelLastPaletteCount;
+
+    /* Prepared iTerm2 workspace and finite-source passthrough state. */
+    Buffer iterm2Scaled;
+    Buffer iterm2Png;
+    Buffer iterm2Base64;
+    Buffer iterm2Osc;
+    int iterm2PngCompressionLevel;
+    bool iterm2SessionPrepared;
+    bool iterm2GifPassthrough;
+    bool iterm2GifSubmitted;
+    uint64_t iterm2FrameCount;
+    size_t iterm2LastPngBytes;
+    size_t iterm2LastOutputBytes;
+
+    /* Retained bytes associated with a finite animation session. The source
+     * remains owned by Animation while the renderer is active. */
+    const uint8_t *rendererSourceBytes;
+    size_t rendererSourceSize;
+    ImageFormat rendererSourceFormat;
+    uint32_t rendererSourceWidth;
+    uint32_t rendererSourceHeight;
+    bool rendererSourceFinite;
+
     /* Synchronous writer metrics. pendingPacketBytes is intentionally zero:
      * the initial writer has no asynchronous queue. */
     uint64_t writerBytesWritten;
     uint64_t writerWriteDurationNs;
     size_t writerPacketCount;
     size_t writerPendingPacketBytes;
+    /* Exact suffix of a partially written tmux packet. */
+    Buffer writerWrappedPending;
     bool writerSynchronizedOpen;
 } Context;
 
@@ -283,7 +385,7 @@ termage_status Writer_EndSynchronized(Context *context);
 
 /* Cumulative animation byte budget. Every frame is a full-canvas RGBA copy,
  * so the product of the 4096-frame cap and a 64 MP canvas would reach ~1 TiB
- * unchecked — an OOM-kill vector reachable from a small untrusted GIF/WebP
+ * unchecked, an OOM-kill vector reachable from a small untrusted GIF/WebP
  * under memory overcommit. Both decoders feed through Animation_FeedFrame, so
  * this single bound covers them. Matches TERMAGE_MAX_FILE_BYTES (512 MiB). */
 #define TERMAGE_ANIMATION_MAX_TOTAL_BYTES (512u * 1024u * 1024u)
@@ -344,6 +446,12 @@ typedef struct Animation
     uint32_t frameCount;
     uint32_t frameCapacity;
     uint32_t loopCount; /* 0 = infinite */
+
+    /* Optional retained finite-source bytes used only by a backend that has a
+     * validated transport for the source format. */
+    uint8_t *sourceBytes;
+    size_t sourceSize;
+    ImageFormat sourceFormat;
 
     /* Cumulative bytes of frame pixel storage (every frame is a full-canvas
      * RGBA copy). Tracked so Animation_FeedFrame can reject a hostile
@@ -419,7 +527,7 @@ typedef struct AnimationRenderer
     /* Strategy D: host-paced double-buffer fallback for basic Kitty without
      * validated animation/edit, including streaming frames. Two image
      * identities (and optional placement ids) alternate; never issues a=f /
-     * a=a. Internal only — no public ABI. */
+     * a=a. Internal only, no public ABI. */
     bool kittyDbPrepared;
     uint8_t kittyDbActive; /* 0 or 1 when a slot is visible; 0xFF = none */
     uint32_t kittyDbImageIds[2];
@@ -435,6 +543,9 @@ termage_status AnimationRenderer_ReprepareResize(Animation *animation);
 
 termage_status Animation_Create(Context *context, Animation **out);
 void Animation_Destroy(Animation *animation);
+termage_status Animation_AttachSourceCopy(Animation *animation,
+                                          const uint8_t *bytes, size_t size,
+                                          ImageFormat format);
 termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
                                    uint32_t width, uint32_t height,
                                    uint32_t stride, uint32_t delayMs);

@@ -90,6 +90,11 @@ if(TERMAGE_BUILD_CONFORMANCE)
         set_tests_properties(conformance_fake_terminal_${profile}
             PROPERTIES SKIP_RETURN_CODE 77 LABELS "conformance")
     endforeach()
+
+    add_test(NAME conformance_fake_terminal_protocol_fixtures
+             COMMAND termage_fake_terminal --protocol-fixtures)
+    set_tests_properties(conformance_fake_terminal_protocol_fixtures
+        PROPERTIES LABELS "conformance")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -130,7 +135,8 @@ if(TERMAGE_FUZZING)
         fuzz_png
         fuzz_jpeg
         fuzz_webp
-        fuzz_gif)
+        fuzz_gif
+        fuzz_safety)
 
     set(TERMAGE_FUZZ_INCLUDE_DIRS
         "${CMAKE_SOURCE_DIR}/src"

@@ -252,9 +252,9 @@ cleanup:
     return ok;
 }
 
-termage_status PngEncode_RgbaToPng(const uint8_t *rgba, uint32_t width,
-                                   uint32_t height, uint32_t stride,
-                                   Buffer *out)
+termage_status PngEncode_RgbaToPngLevel(const uint8_t *rgba, uint32_t width,
+                                        uint32_t height, uint32_t stride,
+                                        int compressionLevel, Buffer *out)
 {
     static const uint8_t s_signature[8] = {
         0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au
@@ -274,12 +274,25 @@ termage_status PngEncode_RgbaToPng(const uint8_t *rgba, uint32_t width,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
+    if (compressionLevel < 0 || compressionLevel > 9)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
     if (rgba == NULL || width == 0U || height == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (stride < width * 4U)
+    if (width > TERMAGE_MAX_IMAGE_DIMENSION ||
+        height > TERMAGE_MAX_IMAGE_DIMENSION ||
+        (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS)
+    {
+        return TERMAGE_STATUS_ENCODE;
+    }
+
+    if (width > UINT32_MAX / 4U ||
+        (uint64_t)stride < (uint64_t)width * 4ULL)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -287,17 +300,17 @@ termage_status PngEncode_RgbaToPng(const uint8_t *rgba, uint32_t width,
     /* Overflow guard: filtered size = height * (width*4 + 1). */
     rowBytes = width * 4U;
 
-    if (width > (UINT32_MAX - 1U) / 4U)
-    {
-        return TERMAGE_STATUS_ENCODE;
-    }
-
     if (height > SIZE_MAX / ((size_t)rowBytes + 1U))
     {
         return TERMAGE_STATUS_ENCODE;
     }
 
     filteredSize = (size_t)height * ((size_t)rowBytes + 1U);
+
+    if (filteredSize > (size_t)TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+    {
+        return TERMAGE_STATUS_ENCODE;
+    }
     filtered = malloc(filteredSize);
 
     if (filtered == NULL)
@@ -311,15 +324,16 @@ termage_status PngEncode_RgbaToPng(const uint8_t *rgba, uint32_t width,
         return TERMAGE_STATUS_ENCODE;
     }
 
-    /* zlib-wrapped deflate at level 6 (PNG IDAT requirement). */
+    /* zlib-wrapped deflate at the caller-selected level. */
     flags = (int)tdefl_create_comp_flags_from_zip_params(
-        6, MZ_DEFAULT_WINDOW_BITS, MZ_DEFAULT_STRATEGY);
+        compressionLevel, MZ_DEFAULT_WINDOW_BITS, MZ_DEFAULT_STRATEGY);
     compressed =
         tdefl_compress_mem_to_heap(filtered, filteredSize, &compressedSize, flags);
     free(filtered);
     filtered = NULL;
 
-    if (compressed == NULL || compressedSize == 0)
+    if (compressed == NULL || compressedSize == 0 ||
+        compressedSize > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
     {
         free(compressed);
         return TERMAGE_STATUS_ENCODE;
@@ -363,4 +377,11 @@ fail_rollback:
     free(compressed);
     out->count = savedCount;
     return status;
+}
+
+termage_status PngEncode_RgbaToPng(const uint8_t *rgba, uint32_t width,
+                                    uint32_t height, uint32_t stride,
+                                    Buffer *out)
+{
+    return PngEncode_RgbaToPngLevel(rgba, width, height, stride, 6, out);
 }

@@ -79,7 +79,7 @@ Animation loaders multiply by frame count but refuse past
   than reallocating without bound.
 - `termage_detect` saves/restores termios and applies
   `probe_timeout_ms` (default 200 ms) so a silent tty cannot hang the
-  caller forever (`TERMAGE_STATUS_TIMEOUT`).
+  caller forever; a deadline abandons the wait and detection falls back.
 - `termage_probe_feed` only consumes bytes the host supplies; it never
   reads a fd itself in the feed path.
 
@@ -124,7 +124,8 @@ terminal remains responsible for its own sensitive-path policy.
 
 ## Fuzz regime and triage
 
-**Targets** (under `tests/fuzz/`): response parser, PNG, JPEG, WebP, GIF.
+**Targets** (under `tests/fuzz/`): response parser, PNG, JPEG, WebP, GIF,
+safety.
 
 **CI**
 

@@ -415,17 +415,27 @@ static termage_status KittyGraphics_PackPixels(const Image *image, bool useRgb,
 {
     uint32_t y;
     size_t rowBytes;
+    size_t totalBytes;
 
-    if (useRgb)
+    if (image == NULL || image->width == 0U || image->height == 0U)
     {
-        rowBytes = (size_t)image->width * 3U;
-    }
-    else
-    {
-        rowBytes = (size_t)image->width * 4U;
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (!Buffer_Reserve(out, rowBytes * (size_t)image->height))
+    if (!Termage_SizeMul((size_t)image->width, useRgb ? 3U : 4U,
+                         &rowBytes) ||
+        !Termage_SizeMul(rowBytes, (size_t)image->height, &totalBytes))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    if (totalBytes == 0U ||
+        totalBytes > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
+    {
+        return TERMAGE_STATUS_IO;
+    }
+
+    if (!Buffer_Reserve(out, totalBytes))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
@@ -865,7 +875,9 @@ static termage_status KittyGraphics_TransmitChunked(
     bool ctrlReady = false;
     termage_status status = TERMAGE_STATUS_OK;
 
-    if (!Buffer_Init(&b64Chunk, TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64 + 16U))
+    if (!Buffer_InitLimited(&b64Chunk,
+                            TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64 + 16U,
+                            TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64 + 16U))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
@@ -1283,7 +1295,8 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
             format = 32U;
         }
 
-        if (!Buffer_Init(&rawBuffer, 0U))
+        if (!Buffer_InitLimited(&rawBuffer, 0U,
+                                TERMAGE_WRITER_MAX_PACKET_BYTES))
         {
             Image_Destroy(scaled);
             return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -1305,7 +1318,8 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
         if (pngThreshold == NULL || pngThreshold[0] != '0' ||
             pngThreshold[1] != '\0')
         {
-            if (!Buffer_Init(&pngBuffer, 0U))
+            if (!Buffer_InitLimited(&pngBuffer, 0U,
+                                    TERMAGE_WRITER_MAX_PACKET_BYTES))
             {
                 status = TERMAGE_STATUS_OUT_OF_MEMORY;
                 goto cleanup;
@@ -1372,10 +1386,21 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
         goto cleanup;
     }
 
-    if (!Buffer_Init(&stream, useFile ? 256U : payloadLen + 256U))
     {
-        status = TERMAGE_STATUS_OUT_OF_MEMORY;
-        goto cleanup;
+        size_t initialCapacity = 256U;
+
+        if (!useFile && payloadLen < (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES -
+                              256U)
+        {
+            initialCapacity = payloadLen + 256U;
+        }
+
+        if (!Buffer_InitLimited(&stream, initialCapacity,
+                                TERMAGE_WRITER_MAX_PACKET_BYTES))
+        {
+            status = TERMAGE_STATUS_OUT_OF_MEMORY;
+            goto cleanup;
+        }
     }
 
     streamReady = true;

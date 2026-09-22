@@ -26,7 +26,8 @@ The amalgamation already embeds miniz, stb_image's JPEG decoder, and the
 libwebp decode/demux subset. Static SVG is **not** vendored: the generated
 source contains the disabled SVG stub by default and therefore needs no
 runtime SVG libraries. The current checkout footprint is approximately
-`289 KiB` for `vendor/jpeg` and `885 KiB` for `vendor/webp` (including their
+`290 kB` for `vendor/jpeg` and `885 kB` for `vendor/webp` (decimal bytes,
+including their
 licenses and source metadata); the generated single C file grows accordingly.
 No other codec libraries are required.
 
@@ -99,16 +100,70 @@ Amalgamation growth is expected and accepted (sqlite-style single-file
 distribution). The JPEG and WebP vendor trees dominate the size; do not strip
 provenance records or licenses to shrink the blob.
 
-## Option C — language bindings
+## Option C: manual release bundle
+
+Generate the deterministic bundle with the make target (it runs
+`python3 tools/make_release_bundle.py`, which writes `dist/bundle/`) and copy the
+resulting folder into the consumer tree:
+
+```sh
+make bundle
+mkdir -p thirdparty
+cp -a dist/bundle thirdparty/termage
+```
+
+Alternatively, unpack the release archive
+`termage-<ver>-bundle.tar.gz`, which contains one top-level
+`termage-<ver>-bundle` folder to rename:
+
+```sh
+mkdir -p thirdparty
+tar -xzf dist/release/termage-*-bundle.tar.gz -C thirdparty
+mv thirdparty/termage-*-bundle thirdparty/termage
+```
+
+The bundle layout is:
+
+```text
+thirdparty/termage/
+  termage.c
+  termage.h
+  CMakeLists.txt
+  cpp/include/termage/termage.hpp
+  rust/Cargo.toml
+  rust/sys/Cargo.toml
+```
+
+The C consumer command is `cc -std=c17 -Ithirdparty/termage app.c
+thirdparty/termage/termage.c -lm -o app`. C++ consumers include
+`<termage/termage.hpp>` with `-Ithirdparty/termage/cpp/include` and
+`-Ithirdparty/termage`, then link the amalgamation object and `-lm`. CMake
+consumers use `add_subdirectory(thirdparty/termage)` and link
+`termage::termage`.
+
+Rust consumers use the parent-free path dependency
+`termage = { path = "thirdparty/termage/rust" }`. The vendored Rust manifests
+use `publish = false`, and the child `sys` crate builds the bundled C source
+with the `cc` crate. Rust bundle use is local only. It does not require a
+system install or pkg-config and is not published.
+
+Run `make release` to create the local archives under `dist/release/`. The
+release bundle archive is `termage-<ver>-bundle.tar.gz` with a matching
+`.sha256` sidecar. Run `bash scripts/check-release-bundle.sh` to check bundle
+freshness and version coupling.
+
+## Option D: language bindings
 
 | Language | Path | Notes |
 | --- | --- | --- |
 | Rust | `bindings/rust/` | `termage-sys` (ffi) + `termage` (safe API) |
-| Go | `bindings/go/termage/` | cgo; links installed `libtermage` via pkg-config |
+| Go | `bindings/go/` | cgo; vendored by default, system mode is an explicit opt-in |
 | C++ | `bindings/cpp/include/termage/termage.hpp` | Header-only C++20 RAII over the C ABI |
 
-Bindings do not change the C ABI. Point them at a built `libtermage`; the Go
-package resolves it through pkg-config (`PKG_CONFIG_PATH` for staged installs).
+Bindings do not change the C ABI. The Go package uses the exact import
+`github.com/nathansandev/termage/bindings/go`, requires cgo, a C compiler, and
+Unix, and uses its committed amalgamation in the default mode. The opt-in
+`termage_system` build tag selects an installed library through pkg-config.
 
 ### C++20 header-only wrapper
 
@@ -130,34 +185,34 @@ contract and does not translate failures into exceptions.
 
 ### Rust workspace
 
-From a checkout, use the safe crate as a path dependency. Its default feature
-vendors and compiles the C implementation:
+From a checkout, use the safe crate as a local path dependency. Its default
+feature vendors and compiles the C implementation:
 
 ```sh
 cargo add --path bindings/rust/termage
 cargo build -p termage
 ```
 
-The raw `termage-sys` crate can instead disable `static` and link an installed
-library. The safe `Animation<'ctx>` lifetime enforces the C ABI's
-destroy-before-context rule; `Image` remains independently owned.
+The safe `Animation<'ctx>` lifetime enforces the C ABI's destroy-before-context
+rule; `Image` remains independently owned. Rust is local only and is not
+published.
 
 ### Go cgo package
 
-The Go package is Unix-only and links the installed library through
-pkg-config — the same model `termage-sys` uses by default. It contains no C
-sources and no generated snapshot:
+The Go package is Unix-only and uses the committed amalgamation by default:
 
 ```sh
-cmake -B build -DCMAKE_INSTALL_PREFIX=/usr/local
-cmake --build build -j
-cmake --install build
-go mod edit -replace github.com/nathansandev/termage/bindings/go/termage=./bindings/go/termage
-go get github.com/nathansandev/termage/bindings/go/termage@v0.0.0
+go mod edit -replace github.com/nathansandev/termage/bindings/go=./bindings/go
+go get github.com/nathansandev/termage/bindings/go
 ```
 
-For uninstalled builds, point `PKG_CONFIG_PATH` at a staging prefix
-(`cmake --install build --prefix "$PWD/stage"`).
+The package requires cgo and a C compiler. The default build needs no system
+install, pkg-config, or `LD_LIBRARY_PATH`. Use `-tags termage_system` only when
+the installed-library workflow is explicitly desired.
+
+The vendored implementation is committed as `bindings/go/contrib/termage.c`
+with its matching header. See [docs/bindings.md](bindings.md) for the
+binding-specific consumption details.
 
 ## What you must not do
 

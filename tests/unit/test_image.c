@@ -73,6 +73,14 @@ int main(void)
     CHECK(status == TERMAGE_STATUS_INVALID_ARGUMENT);
     CHECK(image == NULL);
 
+    /* whole-image pixel budget is checked before copying caller memory */
+    status = termage_image_create_rgba(
+        context, pixels, TERMAGE_MAX_IMAGE_DIMENSION,
+        (TERMAGE_MAX_IMAGE_PIXELS / TERMAGE_MAX_IMAGE_DIMENSION) + 1U,
+        TERMAGE_MAX_IMAGE_DIMENSION * 4U, &image);
+    CHECK(status == TERMAGE_STATUS_DECODE);
+    CHECK(image == NULL);
+
     /* dim > TERMAGE_MAX_IMAGE_DIMENSION rejected */
     status = termage_image_create_rgba(context, pixels,
                                        TERMAGE_MAX_IMAGE_DIMENSION + 1u, 1, 4,

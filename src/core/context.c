@@ -311,6 +311,8 @@ termage_status Context_Init(Context *context, const termage_config *config)
     context->backgroundRgba = TERMAGE_DEFAULT_BG_RGBA;
     context->protocol = TERMAGE_PROTOCOL_NONE;
     context->backend = Backend_Get(TERMAGE_PROTOCOL_NONE);
+    context->sixelPolicy = SixelPolicy_Auto;
+    context->iterm2PngCompressionLevel = 0;
 
     if (config != NULL)
     {
@@ -339,13 +341,22 @@ termage_status Context_Init(Context *context, const termage_config *config)
         context->sixelDither = config->sixel_dither;
     }
 
-    if (!Buffer_Init(&context->emitBuffer, 4096))
+    if (!Buffer_InitLimited(&context->emitBuffer, 4096U,
+                            TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    if (!Buffer_InitLimited(&context->writerWrappedPending, 0U,
+                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    {
+        Buffer_Destroy(&context->emitBuffer);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
     if (!Buffer_Init(&context->probePassthrough, 0))
     {
+        Buffer_Destroy(&context->writerWrappedPending);
         Buffer_Destroy(&context->emitBuffer);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
@@ -360,6 +371,13 @@ void Context_Deinit(Context *context)
     if (context == NULL)
     {
         return;
+    }
+
+    if (context->rendererSessionActive && context->backend != NULL &&
+        context->backend->StopSession != NULL)
+    {
+        context->backend->StopSession(context);
+        context->rendererSessionActive = false;
     }
 
     if (context->backend != NULL && context->backend->DeleteAll != NULL &&
@@ -394,12 +412,25 @@ void Context_Deinit(Context *context)
     context->svgRuntime = NULL;
 
     Buffer_Destroy(&context->emitBuffer);
+    Buffer_Destroy(&context->writerWrappedPending);
     Buffer_Destroy(&context->probePassthrough);
     context->backend = NULL;
 }
 
 termage_status Context_Emit(Context *context, const void *data, size_t size)
 {
+    if (context == NULL || (size > 0U && data == NULL))
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (context->emitBuffer.count > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES ||
+        size > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES -
+                   context->emitBuffer.count)
+    {
+        return TERMAGE_STATUS_IO;
+    }
+
     if (!Buffer_Append(&context->emitBuffer, data, size))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;

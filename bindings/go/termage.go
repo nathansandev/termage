@@ -5,10 +5,9 @@
 
 // Package termage is the idiomatic Go binding for the termage C library.
 //
-// It wraps the frozen C ABI (include/termage.h) via cgo and links the
-// installed libtermage through pkg-config — the same model termage-sys uses
-// by default. Install the library first (`cmake --install build`) or point
-// PKG_CONFIG_PATH at a staging prefix; the package contains no C sources.
+// It wraps the frozen C ABI (include/termage.h) via cgo and uses the committed
+// amalgamation by default. The termage_system build tag opts into linking an
+// installed libtermage through pkg-config.
 //
 // Ownership:
 //   - Context and Image are caller-owned. Call Close when finished.
@@ -19,9 +18,6 @@
 package termage
 
 /*
-#cgo pkg-config: termage
-#cgo CFLAGS: -std=c17 -D_POSIX_C_SOURCE=200809L
-
 #include "termage_cgo.h"
 */
 import "C"
@@ -80,4 +76,14 @@ func termageGoWrite(userHandle C.uintptr_t, data unsafe.Pointer, size C.size_t) 
 		return 1
 	}
 	return 0
+}
+
+//export termageGoReleaseFrameRef
+func termageGoReleaseFrameRef(userHandle C.uintptr_t) {
+	defer func() {
+		if recover() != nil {
+			return
+		}
+	}()
+	releaseFrameRef(userHandle)
 }

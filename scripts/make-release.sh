@@ -4,6 +4,8 @@
 # Produces under dist/release/:
 #   termage-<ver>-amalgamation.tar.gz
 #   termage-<ver>-amalgamation.tar.gz.sha256
+#   termage-<ver>-bundle.tar.gz
+#   termage-<ver>-bundle.tar.gz.sha256
 #   termage-<ver>-source.tar.gz          (optional git archive)
 #   termage-<ver>-source.tar.gz.sha256
 #
@@ -20,6 +22,12 @@ version="$(
 if [[ -z "$version" ]]; then
   version="0.1.0"
 fi
+
+echo "==> check-go-amalgamation: checking Go amalgamation freshness"
+bash "$ROOT/scripts/check-go-amalgamation.sh"
+
+echo "==> check-release-bundle: checking release bundle freshness"
+bash "$ROOT/scripts/check-release-bundle.sh"
 
 out="$ROOT/dist/release"
 stage="$out/stage-amalg-$version"
@@ -58,7 +66,7 @@ cat >"$stage/README.txt" <<EOF
 termage ${version} amalgamation
 ===============================
 
-termage.c / termage.h — complete standalone link unit (src + vendored codecs).
+termage.c / termage.h: complete standalone link unit (src + vendored codecs).
 
 Build self-test:
   clang -std=c17 -Wall -Wextra -Wpedantic -Werror -DTERMAGE_AMALGAMATION \\
@@ -79,6 +87,15 @@ mv "$stage" "$pack_root"
 tar -C "$out" -czf "$out/$amalg_tar" "termage-${version}-amalgamation"
 rm -rf "$pack_root"
 ( cd "$out" && sha256sum "$amalg_tar" >"${amalg_tar}.sha256" )
+
+echo "==> packing release bundle tarball"
+bundle_tar="termage-${version}-bundle.tar.gz"
+bundle_stage="$out/termage-${version}-bundle"
+rm -rf "$bundle_stage"
+python3 "$ROOT/tools/make_release_bundle.py" --out-dir "$bundle_stage"
+tar -C "$out" -czf "$out/$bundle_tar" "termage-${version}-bundle"
+rm -rf "$bundle_stage"
+( cd "$out" && sha256sum "$bundle_tar" >"${bundle_tar}.sha256" )
 
 # Source tarball: optional. Prefer a pre-made tree list so this script does
 # not require git write/read plumbing in restricted environments.

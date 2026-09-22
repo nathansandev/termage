@@ -21,9 +21,10 @@ Additive changes inside `0.1.x` do not bump SOVERSION. This matches Plan 000
 major-based scheme only by updating CMake, this section, and
 `docs/packaging.md` together.
 
-Baseline symbol list: `scripts/abi-baseline.txt` (every public `termage_*`
-function in `include/termage.h`, including animation additions). Enforce with
-`scripts/abi-check.sh` (header presence always; shared exports on Linux CI).
+Baseline symbol list: `scripts/abi-baseline.txt` (a frozen ABI baseline for
+public `termage_*` functions; newer additive functions are not necessarily in
+the file). Enforce with `scripts/abi-check.sh` (header presence always; shared
+exports on Linux CI).
 
 **Soft-freeze checkpoint (Plans 040 / 050, 2026-09-11):** after iTerm2 and
 Kitty graphics transport completion the still-image + detect + draw surface is
@@ -73,7 +74,8 @@ typedef enum termage_status {
     TERMAGE_STATUS_UNSUPPORTED = 5,
     TERMAGE_STATUS_DECODE = 6,
     TERMAGE_STATUS_ENCODE = 7,
-    TERMAGE_STATUS_PROTOCOL = 8
+    TERMAGE_STATUS_PROTOCOL = 8,
+    TERMAGE_STATUS_WOULD_BLOCK = 9
 } termage_status;
 ```
 
@@ -131,10 +133,10 @@ typedef struct termage_config {
 } termage_config;
 ```
 
-| Field | Default (zeroed / NULL config) | Notes |
+| Field | NULL config or zero value | Notes |
 | --- | --- | --- |
-| `write_fd` | `-1` effective when `write_fn` set; else caller should set | Ignored if `write_fn` non-NULL |
-| `write_fn` | NULL | Preferred sink |
+| `write_fd` | `-1` with a NULL config; `0` in a supplied zeroed config | Copied as supplied. Set a negative value when `write_fn` is non-NULL; a nonnegative fd with a callback returns `INVALID_ARGUMENT` |
+| `write_fn` | NULL | Preferred sink; mutually exclusive with a nonnegative `write_fd` |
 | `write_user_data` | NULL | Passed to `write_fn` |
 | `probe_timeout_ms` | `TERMAGE_DEFAULT_PROBE_TIMEOUT_MS` if 0 | |
 | `protocol_override` | 0 = auto | `termage_protocol` value |
@@ -295,7 +297,7 @@ metrics on the context.
 | `context` | non-null | borrow / mutate |
 | `tty_fd` | open fd | borrow |
 
-**Status:** `OK`, `INVALID_ARGUMENT`, `IO`, `TIMEOUT`, `UNSUPPORTED`.
+**Status:** `OK`, `INVALID_ARGUMENT`.
 
 ---
 
@@ -337,7 +339,7 @@ termage_status termage_probe_end(termage_context *context,
 Resolves and caches. `protocol` may be NULL if the caller only wants the
 side effect on the context.
 
-**Status:** `OK`, `INVALID_ARGUMENT`, `TIMEOUT`, `UNSUPPORTED`, …
+**Status:** `OK`, `INVALID_ARGUMENT`, `OUT_OF_MEMORY`.
 
 ---
 
@@ -393,7 +395,8 @@ termage_status termage_image_load_file(termage_context *context,
                                        termage_image **image);
 ```
 
-Reads up to `TERMAGE_MAX_FILE_BYTES`, then sniffs.
+Reads up to the 512 MiB codec input limit, then sniffs. The limit is an
+internal codec constant, not part of the public header.
 
 The decoded image owns a copy of the encoded file bytes and a copy of `path`.
 The path is used only as a best-effort local Kitty transport optimization and
@@ -434,8 +437,8 @@ termage_status termage_image_load_png_file(termage_context *context,
                                            termage_image **image);
 ```
 
-Same limits as `termage_image_load_png` after the file read
-(`TERMAGE_MAX_FILE_BYTES`).
+Same limits as `termage_image_load_png` after the file read, including the
+512 MiB codec input limit.
 
 The image retains the file's encoded PNG bytes and a private copy of `path`.
 
@@ -559,14 +562,14 @@ cursor (no absolute CUP on the first row); each cell row ends with
 should `termage_flush` after draw. Exact streams are pinned by
 `tests/unit/test_halfblock.c` and `tests/golden/halfblock/`.
 
-**iTerm2 / OSC 1337:** an image loaded from PNG, GIF, JPEG, or WebP bytes is
-sent with those original encoded bytes, base64-encoded exactly once. This
-preserves terminal-side formats such as GIF animation and avoids a local
-decode/re-encode round trip. Images created with `termage_image_create_rgba`,
-QOI images, SVG images, and any other image without a supported retained source
-fall back to the existing scaled, composited PNG encoder. Original-byte
-passthrough also means post-decode transforms (for example JPEG EXIF
-orientation) are not applied to that iTerm2 payload.
+**iTerm2 / OSC 1337:** an image loaded from PNG or JPEG bytes is sent with
+those original encoded bytes, base64-encoded exactly once. This avoids a local
+decode/re-encode round trip. GIF and WebP images, images created with
+`termage_image_create_rgba`, QOI images, SVG images, and any other image
+without a supported retained source fall back to the existing scaled,
+composited PNG encoder. Original-byte passthrough also means post-decode
+transforms (for example JPEG EXIF orientation) are not applied to that iTerm2
+payload.
 
 **Kitty graphics:** retained PNGs use `t=f` only on Kitty or Ghostty hosts when
 the retained path is a readable regular local file and no SSH environment is
@@ -626,14 +629,159 @@ destroys the animation handle. NULL-safe destroy. Frames copied on feed/load.
 
 ### Playback model
 
-- **Kitty graphics protocol:** `play` transmits frames and starts terminal-driven animation;
-  `tick` is a no-op while terminal-driven; `stop` halts; destroy deletes
-  the image id.
+- **Kitty graphics protocol:** for a non-streaming animation with verified
+  Kitty animation capability, `play` transmits frames and starts
+  terminal-driven animation; `tick` is a no-op and `next_due_ms` is zero.
+  Kitty basic playback and streaming playback use host pacing instead. In
+  those cases, `tick` advances playback using `next_due_ms`; `stop` halts and
+  destroy deletes the image id.
 - **SIXEL / half-block / iTerm2:** host-driven. `play` draws frame 0 and
   returns `next_due_ms`. Host calls `tick` when the clock reaches that
   time. Late ticks skip frames (never queue unbounded).
 
 `loop_count` 0 = infinite. `delay_ms` 0 on feed is stored as 100 ms.
+
+### Streaming frame types
+
+Streaming frames use versioned, caller-initialized structures. The `struct_size`
+field must be at least the current structure size and `version` must match the
+corresponding `TERMAGE_*_VERSION` macro. The `*_INIT` macros provide the current
+size and version for `termage_frame_view`, `termage_frame_ref`,
+`termage_frame_source_ops`, and `termage_animation_options`.
+
+#### `termage_pixel_format`
+
+```c
+typedef enum termage_pixel_format {
+    TERMAGE_PIXFMT_RGB24 = 1,
+    TERMAGE_PIXFMT_RGBA32 = 2,
+    TERMAGE_PIXFMT_BGRA32 = 3,
+    TERMAGE_PIXFMT_YUV420P = 4,
+    TERMAGE_PIXFMT_NV12 = 5
+} termage_pixel_format;
+```
+
+`RGB24` has three bytes per pixel. `RGBA32` and `BGRA32` have four. The YUV
+formats are reserved in the current streaming renderer and return
+`UNSUPPORTED` when submitted through the streaming frame APIs.
+
+#### `termage_animation_drop_policy`
+
+```c
+typedef enum termage_animation_drop_policy {
+    TERMAGE_ANIMATION_DROP_OLDEST = 0,
+    TERMAGE_ANIMATION_DROP_UNTIL_DUE = 1,
+    TERMAGE_ANIMATION_BACKPRESSURE = 2
+} termage_animation_drop_policy;
+```
+
+When the bounded queue is full, `DROP_OLDEST` releases its oldest frame,
+`DROP_UNTIL_DUE` releases due frames until space is available, and
+`BACKPRESSURE` returns `TERMAGE_STATUS_WOULD_BLOCK`. `DROP_UNTIL_DUE` also
+returns `WOULD_BLOCK` when no due frame can be released.
+
+#### `termage_color_info`
+
+```c
+typedef struct termage_color_info {
+    uint32_t struct_size;
+    uint32_t version;
+    uint32_t primaries;
+    uint32_t transfer;
+    uint32_t matrix;
+    uint32_t range;
+} termage_color_info;
+```
+
+Color metadata is carried in a frame view. A zero-initialized value is accepted;
+otherwise `struct_size` and `version` must be valid. The current streaming
+renderer validates this structure but does not interpret the metadata fields.
+
+#### `termage_frame_view`
+
+```c
+typedef struct termage_frame_view {
+    uint32_t struct_size;
+    uint32_t version;
+    const uint8_t *planes[4];
+    ptrdiff_t strides[4];
+    uint32_t width;
+    uint32_t height;
+    uint8_t plane_count;
+    termage_pixel_format format;
+    uint64_t pts_ns;
+    uint64_t duration_ns;
+    termage_color_info color;
+} termage_frame_view;
+```
+
+The current renderer accepts one non-null packed plane, a positive stride at
+least as wide as one row, nonzero dimensions, and the RGB formats documented
+above. Dimensions and pixel counts use the same image limits as the image
+loaders. `TERMAGE_FRAME_PTS_UNKNOWN` lets the streaming queue continue from the
+previous frame's presentation timestamp; a zero duration is normalized to 100
+ms. `termage_animation_push_frame_copy` takes timestamp and duration arguments,
+which replace the corresponding values in the view.
+
+#### `termage_frame_ref`
+
+```c
+typedef struct termage_frame_ref {
+    uint32_t struct_size;
+    uint32_t version;
+    termage_frame_view view;
+    termage_frame_release_fn release;
+    void *release_userdata;
+} termage_frame_ref;
+```
+
+Used with `termage_animation_push_frame_ref`, this transfers the frame
+reference to termage. The release callback, when non-NULL, is called exactly
+once after the frame leaves the queue and renderer. If the reference is
+rejected, the callback is called before the push returns. The input structure
+is cleared after ownership is accepted or rejected.
+
+#### `termage_frame_source_ops`
+
+```c
+typedef struct termage_frame_source_ops {
+    uint32_t struct_size;
+    uint32_t version;
+    int (*next_frame)(void *userdata, termage_frame_ref *out);
+    int (*seek)(void *userdata, uint64_t pts_ns);
+    void (*close)(void *userdata);
+    void (*cancel)(void *userdata);
+} termage_frame_source_ops;
+```
+
+`next_frame` is required. It returns `1` with a frame, `0` at end of stream,
+`TERMAGE_FRAME_SOURCE_NOT_READY` when a live nonblocking source has no frame,
+or a negative value on error. A not-ready source remains open, and playback
+returns `TERMAGE_STATUS_WOULD_BLOCK` with a retry deadline. End of stream calls
+`close`; an error or playback stop calls `cancel` when supplied, then `close`.
+The `userdata` pointer is passed to every callback.
+
+#### `termage_animation_options`
+
+```c
+typedef struct termage_animation_options {
+    uint32_t struct_size;
+    uint32_t version;
+    uint32_t queue_depth;
+    uint32_t working_set_bytes;
+    termage_animation_drop_policy drop_policy;
+    uint64_t max_lateness_ns;
+    uint32_t prepared_queue_depth;
+    uint32_t reserved;
+} termage_animation_options;
+```
+
+`TERMAGE_ANIMATION_OPTIONS_INIT` sets queue depth to 3, working-set limit to
+512 MiB, `DROP_OLDEST`, no lateness limit, prepared queue depth 1, and a zero
+reserved field. `queue_depth` must be 1 through 4096, `working_set_bytes` must
+be nonzero, and `prepared_queue_depth` must be at most 2. A nonzero
+`max_lateness_ns` causes an overdue frame beyond that limit to be discarded
+when host-driven playback selects the next frame.
 
 ### `termage_animation_create`
 
@@ -661,6 +809,68 @@ termage_status termage_animation_feed_frame(termage_animation *animation,
 ```
 
 Copies RGBA. All frames must share dimensions after the first.
+
+### `termage_animation_push_frame_copy`
+
+```c
+termage_status termage_animation_push_frame_copy(
+    termage_animation *animation, const termage_frame_view *view,
+    uint64_t pts_ns, uint64_t duration_ns);
+```
+
+Copies the packed frame into the bounded streaming queue. The caller may reuse
+the planes after the call returns. Frames after the first must match its
+dimensions. Returns `WOULD_BLOCK` when the configured queue policy cannot
+accept the frame, `DECODE` for dimensions beyond the image limits,
+`UNSUPPORTED` for the reserved YUV formats, and `OUT_OF_MEMORY` when the frame
+or configured working set cannot be allocated.
+
+### `termage_animation_push_frame_ref`
+
+```c
+termage_status termage_animation_push_frame_ref(
+    termage_animation *animation, termage_frame_ref *owned_ref);
+```
+
+Transfers `owned_ref` into the bounded streaming queue without copying its
+planes. The release callback owns cleanup of the supplied reference and is
+called exactly once, including when validation or queue admission rejects it.
+The caller must not reuse the reference or its planes until that callback has
+run.
+
+### `termage_animation_set_source`
+
+```c
+termage_status termage_animation_set_source(
+    termage_animation *animation, const termage_frame_source_ops *ops,
+    void *userdata);
+```
+
+Installs a nonblocking frame source and starts streaming mode. `ops` is copied;
+the callback data remains borrowed through the source callbacks. The animation
+must not be playing, and `next_frame` must be non-NULL. Replacing an existing
+source cancels and closes the old source.
+
+### `termage_animation_end_stream`
+
+```c
+termage_status termage_animation_end_stream(termage_animation *animation);
+```
+
+Marks streaming complete, closes the configured source without cancellation,
+and lets already queued frames drain. Playback remains active until the queued
+frames finish or an error occurs.
+
+### `termage_animation_set_options`
+
+```c
+termage_status termage_animation_set_options(
+    termage_animation *animation, const termage_animation_options *options);
+```
+
+Replaces the streaming queue configuration. The animation must not be playing
+and its streaming queue must be empty. Invalid structure metadata or option
+ranges return `INVALID_ARGUMENT`. The queue is created as frames are pushed.
 
 ### `termage_animation_set_loop`
 
@@ -746,8 +956,10 @@ termage_status termage_animation_stop(termage_animation *animation);
 
 ## Threading summary
 
-- No global mutable state.
-- One context per thread, or external synchronization.
+- Contexts are not thread-safe. Use one context per thread, or provide external
+  synchronization.
+- PNG encoding lazily initializes a process-global CRC table. Synchronize
+  concurrent first-time PNG encodes.
 - Returned version/status strings are static and immutable.
 
 ---

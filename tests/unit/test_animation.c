@@ -22,12 +22,21 @@ typedef struct Capture
     size_t capacity;
     size_t count;
     int calls;
+    int failOnCall;
+    int failedCalls;
 } Capture;
 
 static int CaptureWrite(void *userData, const void *data, size_t size)
 {
     Capture *capture = userData;
     uint8_t *grown;
+
+    capture->calls += 1;
+    if (capture->failOnCall == capture->calls)
+    {
+        capture->failedCalls += 1;
+        return 1;
+    }
 
     if (size > 0 && data == NULL)
     {
@@ -61,7 +70,6 @@ static int CaptureWrite(void *userData, const void *data, size_t size)
         capture->count += size;
     }
 
-    capture->calls += 1;
     return 0;
 }
 
@@ -832,6 +840,49 @@ static int Test_ByteBudgetRejects(void)
     return 0;
 }
 
+static int Test_StopAndDestroyAfterWriterError(void)
+{
+    termage_context *context = NULL;
+    termage_animation *animation = NULL;
+    termage_config config;
+    Capture capture;
+    Context *raw;
+    uint8_t pixels[4] = {200U, 100U, 50U, 255U};
+    uint64_t nextDue = 0U;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    raw = (Context *)context;
+    raw->metrics.cell_width_px = 1U;
+    raw->metrics.cell_height_px = 2U;
+    raw->metrics.grid_cols = 80U;
+    raw->metrics.grid_rows = 24U;
+    raw->metricsExact = true;
+    CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, 1U, 1U, 4U, 1U) ==
+          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(animation, pixels, 1U, 1U, 4U, 1U) ==
+          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(animation, NULL, 0U, &nextDue) ==
+          TERMAGE_STATUS_OK);
+
+    capture.failOnCall = capture.calls + 1;
+    CHECK(termage_animation_tick(animation, nextDue, &nextDue) ==
+          TERMAGE_STATUS_IO);
+    CHECK(capture.failedCalls == 1);
+    capture.failOnCall = 0;
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(animation);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    return 0;
+}
+
 int main(void)
 {
     if (Test_GifMultiFrame() != 0 || Test_GifDisposal3() != 0 ||
@@ -842,7 +893,8 @@ int main(void)
         Test_KittyGraphicsLiveRootEdit() != 0 ||
         Test_KittyGraphicsLiveStopDeletes() != 0 ||
         Test_FeedAndStaticGifStillWorks() != 0 ||
-        Test_ByteBudgetRejects() != 0)
+        Test_ByteBudgetRejects() != 0 ||
+        Test_StopAndDestroyAfterWriterError() != 0)
     {
         return 1;
     }

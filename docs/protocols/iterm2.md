@@ -9,7 +9,7 @@ checks into deterministic harness work and optional live smoke.
 | --- | --- | --- |
 | OSC 1337 arg serializer + terminators | `tests/unit/test_iterm2.c` | Golden sizing modes, ST terminator, no `;;` artifacts |
 | PNG encode round-trip | `tests/unit/test_png_encode.c`, `test_roundtrip` paths | RGBA → PNG → decode lossless |
-| Original-byte passthrough | `tests/unit/test_iterm2.c` | File-loaded PNG/GIF/JPEG/WebP keep source bytes |
+| Original-byte passthrough | `tests/unit/test_iterm2.c` | File-loaded PNG/JPEG keep source bytes; GIF/WebP use PNG fallback |
 | Fake PTY non-scroller | `termage_fake_terminal --profile non-scroller` | Probe/passthrough hygiene shared by OSC draws |
 
 Build the harness with `-DTERMAGE_BUILD_CONFORMANCE=ON` (see
@@ -41,8 +41,9 @@ minimum verify:
 
 1. Cell sizing (`width=N` / `height=M`) matches placement cols/rows.
 2. `preserveAspectRatio` behavior on non-square images.
-3. GIF passthrough animates when the terminal supports it.
+3. GIF and WebP inputs render through the generated PNG fallback.
 4. `clear_screen` / `clear_region` are text-only (protocol has no image delete).
 
 Known hosts: iTerm2 3.5+, wezTerm (OSC 1337), mintty, VS Code with
-`terminal.integrated.enableImages`, Konsole (best-effort).
+`terminal.integrated.enableImages` and explicit iTerm2 selection, Konsole
+(best-effort).

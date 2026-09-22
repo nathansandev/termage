@@ -6,10 +6,17 @@
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     Image *image = NULL;
+    Animation *animation = NULL;
 
     if (Webp_Decode(NULL, data, size, &image) == TERMAGE_STATUS_OK)
     {
         Image_Destroy(image);
+    }
+
+    if (Webp_DecodeAnimation(NULL, data, size, &animation) ==
+        TERMAGE_STATUS_OK)
+    {
+        Animation_Destroy(animation);
     }
 
     return 0;

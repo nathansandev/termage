@@ -129,6 +129,7 @@ static int TestSessionRegionAndCursor(void)
     Animation *animation;
     Capture capture;
     uint64_t nextDue = 0U;
+    int callsAfterFailure;
 
     memset(&config, 0, sizeof config);
     memset(&capture, 0, sizeof capture);
@@ -176,6 +177,10 @@ static int TestSessionRegionAndCursor(void)
     CHECK(animation->renderer != NULL);
     CHECK(animation->renderer->prepared == false);
     CHECK(context->rendererSessionActive == false);
+    callsAfterFailure = capture.calls;
+    CHECK(context->emitBuffer.count == 0U);
+    CHECK(termage_flush(publicContext) == TERMAGE_STATUS_OK);
+    CHECK(capture.calls == callsAfterFailure);
 
     CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
     CHECK(capture.count >= 2U);

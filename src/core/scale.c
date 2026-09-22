@@ -408,6 +408,86 @@ static void Scale_SampleBoxNeon(const Image *src, uint32_t dstW, uint32_t dstH,
 
 #endif /* GNUC || clang */
 
+termage_status Scale_BoxToBuffer(const Image *src, uint32_t width,
+                                 uint32_t height, uint8_t *outPixels,
+                                 size_t outCapacity)
+{
+    termage_status status;
+    uint32_t stride;
+    size_t bytes;
+    bool upscale;
+
+    if (src == NULL || src->pixels == NULL || outPixels == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (width == 0U || height == 0U)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (width > TERMAGE_MAX_IMAGE_DIMENSION ||
+        height > TERMAGE_MAX_IMAGE_DIMENSION)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (width > UINT32_MAX / 4U)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    status = Image_CheckLimits(width, height, width * 4U);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
+
+    stride = width * 4U;
+
+    if (!Termage_SizeMul((size_t)stride, (size_t)height, &bytes))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+
+    if (bytes > outCapacity)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    upscale = (width >= src->width && height >= src->height);
+
+    if (upscale)
+    {
+        Scale_SampleNearest(src, width, height, outPixels);
+    }
+    else
+    {
+#if defined(__GNUC__) || defined(__clang__)
+#    if defined(__x86_64__) || defined(__i386__)
+        if (__builtin_cpu_supports("avx2"))
+        {
+            Scale_SampleBoxAvx2(src, width, height, outPixels);
+        }
+        else
+        {
+            Scale_SampleBox(src, width, height, outPixels);
+        }
+#    elif defined(__aarch64__) || defined(__ARM_NEON)
+        Scale_SampleBoxNeon(src, width, height, outPixels);
+#    else
+        Scale_SampleBox(src, width, height, outPixels);
+#    endif
+#else
+        Scale_SampleBox(src, width, height, outPixels);
+#endif
+    }
+
+    return TERMAGE_STATUS_OK;
+}
+
 termage_status Scale_BoxTo(const Image *src, uint32_t width, uint32_t height,
                            Image **out)
 {
@@ -416,7 +496,6 @@ termage_status Scale_BoxTo(const Image *src, uint32_t width, uint32_t height,
     uint32_t stride;
     size_t bytes;
     Image *image;
-    bool upscale;
 
     if (out == NULL)
     {
@@ -439,15 +518,24 @@ termage_status Scale_BoxTo(const Image *src, uint32_t width, uint32_t height,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = Image_CheckLimits(width, height, width * 4U);
+    if (width > UINT32_MAX / 4U)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    stride = width * 4U;
+
+    status = Image_CheckLimits(width, height, stride);
 
     if (status != TERMAGE_STATUS_OK)
     {
         return status;
     }
 
-    stride = width * 4U;
-    bytes = (size_t)stride * (size_t)height;
+    if (!Termage_SizeMul((size_t)stride, (size_t)height, &bytes))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
     pixels = malloc(bytes);
 
     if (pixels == NULL)
@@ -455,32 +543,12 @@ termage_status Scale_BoxTo(const Image *src, uint32_t width, uint32_t height,
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    upscale = (width >= src->width && height >= src->height);
+    status = Scale_BoxToBuffer(src, width, height, pixels, bytes);
 
-    if (upscale)
+    if (status != TERMAGE_STATUS_OK)
     {
-        Scale_SampleNearest(src, width, height, pixels);
-    }
-    else
-    {
-#if defined(__GNUC__) || defined(__clang__)
-#    if defined(__x86_64__) || defined(__i386__)
-        if (__builtin_cpu_supports("avx2"))
-        {
-            Scale_SampleBoxAvx2(src, width, height, pixels);
-        }
-        else
-        {
-            Scale_SampleBox(src, width, height, pixels);
-        }
-#    elif defined(__aarch64__) || defined(__ARM_NEON)
-        Scale_SampleBoxNeon(src, width, height, pixels);
-#    else
-        Scale_SampleBox(src, width, height, pixels);
-#    endif
-#else
-        Scale_SampleBox(src, width, height, pixels);
-#endif
+        free(pixels);
+        return status;
     }
 
     image = NULL;

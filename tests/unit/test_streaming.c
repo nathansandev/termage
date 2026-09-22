@@ -30,7 +30,19 @@ typedef struct ReleaseState
     uint32_t cancels;
     uint32_t nextCalls;
     uint32_t notReadyCalls;
+    uint32_t writeCalls;
 } ReleaseState;
+
+static int Test_SubmitFailureWrite(void *userData, const void *data,
+                                   size_t size)
+{
+    ReleaseState *state = userData;
+
+    (void)data;
+    (void)size;
+    state->writeCalls += 1U;
+    return state->writeCalls == 2U ? 1 : 0;
+}
 
 static void Test_Release(void *userData)
 {
@@ -400,6 +412,78 @@ static int Test_SourceNotReadyAndProducerWait(void)
     return 0;
 }
 
+static int Test_AllocationFailureAndCancellationDuringSubmit(void)
+{
+    termage_animation_options options = TERMAGE_ANIMATION_OPTIONS_INIT;
+    termage_animation_options submitOptions = TERMAGE_ANIMATION_OPTIONS_INIT;
+    termage_animation *animation = NULL;
+    termage_frame_ref ref;
+    ReleaseState state;
+    uint8_t pixel[4] = {9U, 8U, 7U, 255U};
+
+    memset(&state, 0, sizeof state);
+    options.queue_depth = 1U;
+    options.working_set_bytes = 3U;
+    CHECK(termage_animation_create(NULL, &animation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_set_options(animation, &options) ==
+          TERMAGE_STATUS_OK);
+    ref = Test_Ref(pixel, 0U, 10000000U, &state);
+    CHECK(termage_animation_push_frame_ref(animation, &ref) ==
+          TERMAGE_STATUS_OUT_OF_MEMORY);
+    CHECK(state.releases == 1U);
+    CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(animation);
+    CHECK(state.releases == 1U);
+
+    {
+        termage_config config;
+        termage_context *context = NULL;
+        termage_animation *errorAnimation = NULL;
+        termage_frame_source_ops ops = {
+            .struct_size = (uint32_t)sizeof(termage_frame_source_ops),
+            .version = TERMAGE_FRAME_SOURCE_OPS_VERSION,
+            .next_frame = Test_SourceInfinite,
+            .seek = NULL,
+            .close = Test_SourceClose,
+            .cancel = Test_SourceCancel};
+        Context *raw;
+
+        memset(&config, 0, sizeof config);
+        config.write_fd = -1;
+        config.write_fn = Test_SubmitFailureWrite;
+        config.write_user_data = &state;
+        config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+        CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+        raw = (Context *)context;
+        raw->metrics.cell_width_px = 1U;
+        raw->metrics.cell_height_px = 2U;
+        raw->metrics.grid_cols = 80U;
+        raw->metrics.grid_rows = 24U;
+        raw->metricsExact = true;
+        CHECK(termage_animation_create(context, &errorAnimation) ==
+              TERMAGE_STATUS_OK);
+        submitOptions.queue_depth = 1U;
+        submitOptions.working_set_bytes = 8U;
+        CHECK(termage_animation_set_options(errorAnimation, &submitOptions) ==
+              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_set_source(errorAnimation, &ops, &state) ==
+              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_play(errorAnimation, NULL, 0U, NULL) ==
+              TERMAGE_STATUS_IO);
+        CHECK(state.writeCalls >= 2U);
+        CHECK(state.releases == 2U);
+        CHECK(state.cancels == 1U && state.closes == 1U);
+
+        CHECK(termage_animation_stop(errorAnimation) == TERMAGE_STATUS_OK);
+        termage_animation_destroy(errorAnimation);
+        CHECK(state.releases == 2U);
+        CHECK(state.cancels == 1U && state.closes == 1U);
+        termage_context_destroy(context);
+    }
+
+    return 0;
+}
+
 static int Test_PtsAndBoundedMemory(void)
 {
     termage_animation *animation = NULL;
@@ -454,13 +538,44 @@ static int Test_PtsAndBoundedMemory(void)
     return 0;
 }
 
+static int Test_FrameSpanAndPreparedBudget(void)
+{
+    termage_animation_options options = TERMAGE_ANIMATION_OPTIONS_INIT;
+    termage_animation *animation = NULL;
+    termage_frame_view view = TERMAGE_FRAME_VIEW_INIT;
+    uint8_t pixel[4] = {0U, 0U, 0U, 255U};
+
+    options.working_set_bytes = 4U;
+    CHECK(termage_animation_create(NULL, &animation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_set_options(animation, &options) ==
+          TERMAGE_STATUS_OK);
+
+    view.planes[0] = pixel;
+    view.strides[0] = PTRDIFF_MAX;
+    view.width = 1U;
+    view.height = 2U;
+    view.plane_count = 1U;
+    view.format = TERMAGE_PIXFMT_RGBA32;
+    CHECK(termage_animation_push_frame_copy(animation, &view, 0U, 1U) ==
+          TERMAGE_STATUS_OUT_OF_MEMORY);
+
+    view.strides[0] = 4;
+    view.height = 1U;
+    CHECK(termage_animation_push_frame_copy(animation, &view, 0U, 1U) ==
+          TERMAGE_STATUS_OK);
+    termage_animation_destroy(animation);
+    return 0;
+}
+
 int main(void)
 {
     if (Test_Validation() != 0 || Test_ReleaseLifecycle() != 0 ||
         Test_SourceEofAndCancel() != 0 ||
         Test_QueueReplacementAndPtsRollback() != 0 ||
         Test_SourceNotReadyAndProducerWait() != 0 ||
-        Test_PtsAndBoundedMemory() != 0)
+        Test_AllocationFailureAndCancellationDuringSubmit() != 0 ||
+        Test_PtsAndBoundedMemory() != 0 ||
+        Test_FrameSpanAndPreparedBudget() != 0)
     {
         return 1;
     }

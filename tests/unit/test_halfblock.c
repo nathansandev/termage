@@ -90,6 +90,28 @@ static int CaptureContainsCString(const Capture *capture, const char *text)
     return CaptureContains(capture, text, strlen(text));
 }
 
+static size_t CaptureCountCString(const Capture *capture, const char *text)
+{
+    size_t textSize = strlen(text);
+    size_t count = 0U;
+    size_t offset = 0U;
+
+    while (textSize > 0U && offset + textSize <= capture->count)
+    {
+        if (memcmp(capture->data + offset, text, textSize) == 0)
+        {
+            count += 1U;
+            offset += textSize;
+        }
+        else
+        {
+            offset += 1U;
+        }
+    }
+
+    return count;
+}
+
 static size_t CaptureCountByte(const Capture *capture, uint8_t byte)
 {
     size_t count = 0;
@@ -209,7 +231,7 @@ static void FillQuadPixels(uint8_t pixels[2 * 2 * 4])
 
 static void FillUniformColumnPixels(uint8_t pixels[2 * 2 * 4])
 {
-    /* Both columns: red over blue — adjacent cells share one SGR. */
+    /* Both columns: red over blue, adjacent cells share one SGR. */
     pixels[0] = 255;
     pixels[1] = 0;
     pixels[2] = 0;
@@ -346,6 +368,287 @@ static int TestSgrCollapseTruecolor(void)
     termage_image_destroy(image);
     termage_context_destroy(context);
     CaptureFree(&capture);
+    return 0;
+}
+
+static int TestTransparentComposite(void)
+{
+    static const char kExpected[] =
+        "\x1b[38;2;128;0;127;48;2;0;0;255m\xE2\x96\x80"
+        "\x1b[0m\n";
+    uint8_t pixels[2U * 4U] = {255U, 0U, 0U, 128U, 0U, 0U, 0U, 0U};
+    termage_config config;
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+    termage_placement placement;
+    Capture capture;
+    Context *ctx;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+    config.color_depth_hint = 24;
+    config.background_rgba = 0xFF0000FFu;
+
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    ctx = (Context *)context;
+    ApplyCellMetrics(ctx);
+    CHECK(termage_image_create_rgba(context, pixels, 1U, 2U, 4U, &image) ==
+          TERMAGE_STATUS_OK);
+
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 1U;
+    placement.rows = 1U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureEquals(&capture, kExpected, sizeof kExpected - 1U));
+
+    termage_image_destroy(image);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static int TestPreparedSessionDiffing(void)
+{
+    uint8_t frame0[2U * 2U * 4U];
+    uint8_t frame1[2U * 2U * 4U];
+    uint8_t frame2[2U * 2U * 4U];
+    termage_config config;
+    termage_context *publicContext = NULL;
+    termage_animation *publicAnimation = NULL;
+    termage_placement placement;
+    Capture capture;
+    Context *context;
+    uint64_t nextDue = 0U;
+
+    memset(frame0, 0, sizeof frame0);
+    memset(frame1, 0, sizeof frame1);
+    memset(frame2, 0, sizeof frame2);
+
+    frame0[0] = 255U;
+    frame0[3] = 255U;
+    frame0[4] = 255U;
+    frame0[7] = 255U;
+    frame0[8 + 2U] = 255U;
+    frame0[8 + 3U] = 255U;
+    frame0[12U + 2U] = 255U;
+    frame0[12U + 3U] = 255U;
+    memcpy(frame1, frame0, sizeof frame0);
+    memcpy(frame2, frame0, sizeof frame0);
+    frame2[4U] = 0U;
+    frame2[5U] = 255U;
+    frame2[6U] = 0U;
+    frame2[7U] = 255U;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+    config.color_depth_hint = 256;
+    config.background_rgba = 0xFF000000u;
+
+    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    context = (Context *)publicContext;
+    ApplyCellMetrics(context);
+    CHECK(termage_animation_create(publicContext, &publicAnimation) ==
+          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, frame0, 2U, 2U, 8U,
+                                       10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, frame1, 2U, 2U, 8U,
+                                       10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, frame2, 2U, 2U, 8U,
+                                       10U) == TERMAGE_STATUS_OK);
+
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 2U;
+    placement.rows = 2U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+
+    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) ==
+          TERMAGE_STATUS_OK);
+    CHECK(context->halfblock256LookupReady);
+    CHECK(context->halfblockDenseFrames == 1U);
+    CHECK(context->halfblockPreviousValid);
+    CHECK(context->halfblockLastOutputBytes > 0U);
+
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
+          TERMAGE_STATUS_OK);
+    CHECK(context->halfblockStableFrames == 1U);
+    CHECK(context->halfblockLastOutputBytes == 0U);
+
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
+          TERMAGE_STATUS_OK);
+    CHECK(context->halfblockSparseFrames == 1U);
+    CHECK(context->halfblockChangedCells == 1U);
+    CHECK(context->halfblockLastOutputBytes > 0U);
+    CHECK(!CaptureContainsCString(&capture, "\x1b[1;1H"));
+
+    CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(publicAnimation);
+    termage_context_destroy(publicContext);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static int TestPreparedSessionSgrRestore(void)
+{
+    static const char kRedSgr[] =
+        "\x1b[38;2;255;0;0;48;2;0;0;0m";
+    uint8_t frame0[3U * 4U * 4U];
+    uint8_t frame1[3U * 4U * 4U];
+    termage_config config;
+    termage_context *publicContext = NULL;
+    termage_animation *publicAnimation = NULL;
+    termage_placement placement;
+    Capture capture;
+    Context *context;
+    uint64_t nextDue = 0U;
+    size_t index;
+
+    memset(frame0, 0, sizeof frame0);
+    for (index = 3U; index < sizeof frame0; index += 4U)
+    {
+        frame0[index] = 255U;
+    }
+    memcpy(frame1, frame0, sizeof frame0);
+    frame1[0U] = 255U;
+    frame1[(2U * 3U + 2U) * 4U] = 255U;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+    config.color_depth_hint = 24;
+    config.background_rgba = 0xFF000000u;
+
+    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    context = (Context *)publicContext;
+    ApplyCellMetrics(context);
+    CHECK(termage_animation_create(publicContext, &publicAnimation) ==
+          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, frame0, 3U, 4U, 12U,
+                                       10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, frame1, 3U, 4U, 12U,
+                                       10U) == TERMAGE_STATUS_OK);
+
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 3U;
+    placement.rows = 2U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+
+    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) ==
+          TERMAGE_STATUS_OK);
+    CaptureClear(&capture);
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
+          TERMAGE_STATUS_OK);
+    CHECK(context->halfblockChangedCells == 2U);
+    CHECK(context->halfblockSparseFrames == 1U);
+    CHECK(CaptureCountCString(&capture, kRedSgr) == 2U);
+
+    CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(publicAnimation);
+    termage_context_destroy(publicContext);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static uint32_t Halfblock_TestDelayForFps(uint32_t fps)
+{
+    return (1000U + fps / 2U) / fps;
+}
+
+static int TestPreparedSessionSchedulingRates(void)
+{
+    static const uint32_t kRates[] = {15U, 24U, 30U, 60U};
+    static const uint8_t kFrame0[2U * 2U * 4U] = {
+        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U,
+        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U};
+    static const uint8_t kFrame1[2U * 2U * 4U] = {
+        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U,
+        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U};
+    size_t rateIndex;
+
+    for (rateIndex = 0U; rateIndex < sizeof kRates / sizeof kRates[0];
+         ++rateIndex)
+    {
+        termage_config config;
+        termage_context *publicContext = NULL;
+        termage_animation *publicAnimation = NULL;
+        termage_placement placement;
+        Capture capture;
+        Context *context;
+        Animation *animation;
+        uint64_t nextDue = 0U;
+        uint32_t delay = Halfblock_TestDelayForFps(kRates[rateIndex]);
+        uint32_t tickIndex;
+
+        memset(&capture, 0, sizeof capture);
+        memset(&config, 0, sizeof config);
+        config.write_fd = -1;
+        config.write_fn = CaptureWrite;
+        config.write_user_data = &capture;
+        config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+        config.color_depth_hint = 24;
+        config.background_rgba = 0xFF000000u;
+        CHECK(termage_context_create(&publicContext, &config) ==
+              TERMAGE_STATUS_OK);
+        context = (Context *)publicContext;
+        ApplyCellMetrics(context);
+        CHECK(termage_animation_create(publicContext, &publicAnimation) ==
+              TERMAGE_STATUS_OK);
+        animation = (Animation *)publicAnimation;
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U,
+                                           8U, delay) == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U,
+                                           8U, delay) == TERMAGE_STATUS_OK);
+        memset(&placement, 0, sizeof placement);
+        placement.cols = 2U;
+        placement.rows = 1U;
+        placement.preserve_aspect = 0;
+        placement.halign = -1;
+        placement.valign = -1;
+        CHECK(termage_animation_play(publicAnimation, &placement, 0U,
+                                      &nextDue) == TERMAGE_STATUS_OK);
+        CHECK(nextDue == (uint64_t)delay);
+        CHECK(animation->redrawCount == 1U);
+        CHECK(context->emitBuffer.count == 0U);
+        CHECK(context->writerPendingPacketBytes == 0U);
+        CHECK(context->writerWrappedPending.count == 0U);
+
+        for (tickIndex = 0U; tickIndex < 8U; ++tickIndex)
+        {
+            uint64_t due = nextDue;
+
+            CHECK(termage_animation_tick(publicAnimation, due, &nextDue) ==
+                  TERMAGE_STATUS_OK);
+            CHECK(animation->redrawCount == tickIndex + 2U);
+            CHECK(nextDue == due + (uint64_t)delay);
+            CHECK(context->emitBuffer.count == 0U);
+            CHECK(context->writerPendingPacketBytes == 0U);
+            CHECK(context->writerWrappedPending.count == 0U);
+        }
+
+        CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
+        termage_animation_destroy(publicAnimation);
+        termage_context_destroy(publicContext);
+        CaptureFree(&capture);
+    }
+
     return 0;
 }
 
@@ -750,6 +1053,26 @@ int main(void)
     }
 
     if (TestSgrCollapseTruecolor() != 0)
+    {
+        return 1;
+    }
+
+    if (TestTransparentComposite() != 0)
+    {
+        return 1;
+    }
+
+    if (TestPreparedSessionDiffing() != 0)
+    {
+        return 1;
+    }
+
+    if (TestPreparedSessionSgrRestore() != 0)
+    {
+        return 1;
+    }
+
+    if (TestPreparedSessionSchedulingRates() != 0)
     {
         return 1;
     }

@@ -24,7 +24,8 @@ static uint32_t Place_MulDivRound(uint32_t numerA, uint32_t numerB,
                                   uint32_t denom)
 {
     uint64_t product;
-    uint64_t rounded;
+    uint64_t quotient;
+    uint64_t remainder;
 
     if (denom == 0U)
     {
@@ -32,19 +33,25 @@ static uint32_t Place_MulDivRound(uint32_t numerA, uint32_t numerB,
     }
 
     product = (uint64_t)numerA * (uint64_t)numerB;
-    rounded = (product + ((uint64_t)denom / 2ULL)) / (uint64_t)denom;
+    quotient = product / (uint64_t)denom;
+    remainder = product % (uint64_t)denom;
 
-    if (rounded == 0ULL)
+    if (remainder >= ((uint64_t)denom + 1ULL) / 2ULL)
+    {
+        quotient += 1ULL;
+    }
+
+    if (quotient == 0ULL)
     {
         return 1U;
     }
 
-    if (rounded > (uint64_t)TERMAGE_MAX_IMAGE_DIMENSION)
+    if (quotient > (uint64_t)TERMAGE_MAX_IMAGE_DIMENSION)
     {
         return TERMAGE_MAX_IMAGE_DIMENSION;
     }
 
-    return (uint32_t)rounded;
+    return (uint32_t)quotient;
 }
 
 static uint32_t Place_CeilDiv(uint32_t numer, uint32_t denom)
@@ -54,7 +61,7 @@ static uint32_t Place_CeilDiv(uint32_t numer, uint32_t denom)
         return 1U;
     }
 
-    return (numer + denom - 1U) / denom;
+    return numer / denom + (numer % denom != 0U ? 1U : 0U);
 }
 
 static uint32_t Place_BoxAxis(uint32_t cells, uint32_t cellPx)
@@ -188,6 +195,12 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
 
     outWpx = Place_ClampDim(outWpx);
     outHpx = Place_ClampDim(outHpx);
+
+    if ((uint64_t)outWpx * (uint64_t)outHpx >
+        (uint64_t)TERMAGE_MAX_IMAGE_PIXELS)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
 
     cellCols = Place_CeilDiv(outWpx, cellW);
     cellRows = Place_CeilDiv(outHpx, cellH);

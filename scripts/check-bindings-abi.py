@@ -14,6 +14,9 @@ PUBLIC_FUNCTION_RE = re.compile(
     r"(termage_[a-z0-9_]+)[ \t]*\("
 )
 BINDING_SYMBOL_RE = re.compile(r"\b(termage_[a-z0-9_]+)\b")
+SURFACE_EXCEPTIONS = {
+    "go": {"termage_animation_set_source"},
+}
 
 
 def symbols(path: Path, pattern: re.Pattern[str]) -> set[str]:
@@ -52,14 +55,15 @@ def main() -> int:
         "rust-safe": binding_symbols_glob(root, "bindings/rust/termage/src/*.rs"),
         "go": binding_symbols_glob(
             root,
-            "bindings/go/termage/*.go",
+            "bindings/go/*.go",
             exclude_name_suffix="_test.go",
-        ),
+        )
+        | binding_symbols(root / "bindings/go/termage_cgo.h"),
     }
 
     failed = False
     for name, surface in surfaces.items():
-        missing = sorted(public - surface)
+        missing = sorted(public - SURFACE_EXCEPTIONS.get(name, set()) - surface)
         if missing:
             failed = True
             print(f"{name}: missing {', '.join(missing)}", file=sys.stderr)

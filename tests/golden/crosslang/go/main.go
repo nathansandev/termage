@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/nathansandev/termage/bindings/go/termage"
+	"github.com/nathansandev/termage/bindings/go"
 )
 
 var frame0 = []byte{

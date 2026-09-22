@@ -9,7 +9,9 @@
 #include "termage.h"
 
 #include "core.h"
+#include "detect/detect.h"
 #include "detect/probe.h"
+#include "../unit/kitty_anim_parser.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -64,6 +66,75 @@ typedef struct FakeProfile
      * skip probing entirely (forced capability profile). */
     int protocolOverride;
 } FakeProfile;
+
+typedef struct FakeCapture
+{
+    uint8_t *data;
+    size_t count;
+    size_t capacity;
+} FakeCapture;
+
+static int Fake_CaptureWrite(void *userData, const void *data, size_t size)
+{
+    FakeCapture *capture = userData;
+    size_t needed;
+    size_t capacity;
+    uint8_t *grown;
+
+    if (capture == NULL || (size > 0u && data == NULL) ||
+        size > SIZE_MAX - capture->count)
+    {
+        return 1;
+    }
+
+    needed = capture->count + size;
+    if (needed > capture->capacity)
+    {
+        capacity = capture->capacity == 0u ? 256u : capture->capacity;
+        while (capacity < needed)
+        {
+            if (capacity > SIZE_MAX / 2u)
+            {
+                capacity = needed;
+                break;
+            }
+            capacity *= 2u;
+        }
+
+        grown = realloc(capture->data, capacity);
+        if (grown == NULL)
+        {
+            return 1;
+        }
+
+        capture->data = grown;
+        capture->capacity = capacity;
+    }
+
+    if (size > 0u)
+    {
+        memcpy(capture->data + capture->count, data, size);
+    }
+    capture->count = needed;
+    return 0;
+}
+
+static void Fake_CaptureClear(FakeCapture *capture)
+{
+    if (capture != NULL)
+    {
+        capture->count = 0u;
+    }
+}
+
+static void Fake_CaptureDestroy(FakeCapture *capture)
+{
+    if (capture != NULL)
+    {
+        free(capture->data);
+        memset(capture, 0, sizeof *capture);
+    }
+}
 
 static const uint8_t k_nonScrollerResponses[] =
     "\x1b[?62c"
@@ -253,7 +324,8 @@ static int Fake_ClearEnvironment(void)
         "TERMAGE_PROTOCOL",    "TERMAGE_CELL",       "TERM_PROGRAM",
         "KITTY_WINDOW_ID",     "GHOSTTY_RESOURCES_PATH",
         "WEZTERM_EXECUTABLE",  "ITERM_SESSION_ID",   "ALACRITTY_WINDOW_ID",
-        "KONSOLE_VERSION",     "TMUX",               "STY",
+        "KONSOLE_VERSION",     "TERMAGE_KITTY_GRAPHICS_VERBOSE",
+        "TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD", "TMUX", "STY",
         "COLORTERM"};
     size_t index;
 
@@ -601,6 +673,1063 @@ static int Fake_ReadAck(int fd)
     }
 }
 
+static int Fake_FindSt(const uint8_t *data, size_t size, size_t start,
+                       size_t *end)
+{
+    size_t index;
+
+    if (data == NULL || end == NULL || start > size)
+    {
+        return -1;
+    }
+
+    for (index = start; index + 1u < size; ++index)
+    {
+        if (data[index] == 0x1bu && data[index + 1u] == (uint8_t)'\\')
+        {
+            *end = index;
+            return 0;
+        }
+    }
+
+    return -1;
+}
+
+static int Fake_FindTmuxSt(const uint8_t *data, size_t size, size_t start,
+                           size_t *end)
+{
+    size_t index;
+
+    if (data == NULL || end == NULL || start > size)
+    {
+        return -1;
+    }
+
+    for (index = start; index + 1u < size; ++index)
+    {
+        if (data[index] != 0x1bu)
+        {
+            continue;
+        }
+
+        if (data[index + 1u] == 0x1bu)
+        {
+            index += 1u;
+            continue;
+        }
+
+        if (data[index + 1u] == (uint8_t)'\\')
+        {
+            *end = index;
+            return 0;
+        }
+    }
+
+    return -1;
+}
+
+static int Fake_FindCsiEnd(const uint8_t *data, size_t size, size_t start,
+                           size_t *end)
+{
+    size_t index;
+
+    if (data == NULL || end == NULL || start + 2u > size ||
+        data[start] != 0x1bu || data[start + 1u] != (uint8_t)'[')
+    {
+        return -1;
+    }
+
+    for (index = start + 2u; index < size; ++index)
+    {
+        if (data[index] >= 0x40u && data[index] <= 0x7eu)
+        {
+            *end = index + 1u;
+            return 0;
+        }
+
+        if (data[index] == 0x1bu)
+        {
+            return -1;
+        }
+    }
+
+    return -1;
+}
+
+static size_t Fake_CountByte(const uint8_t *data, size_t size, uint8_t value)
+{
+    size_t index;
+    size_t count = 0u;
+
+    for (index = 0u; index < size; ++index)
+    {
+        if (data[index] == value)
+        {
+            count += 1u;
+        }
+    }
+
+    return count;
+}
+
+static int Fake_ValidateSixelFrame(const uint8_t *data, size_t start,
+                                   size_t end)
+{
+    size_t bodyStart = start + 6u;
+    const uint8_t *body;
+    size_t bodySize;
+
+    if (end < bodyStart || memcmp(data + start, "\x1bP0;1q", 6u) != 0)
+    {
+        return -1;
+    }
+
+    body = data + bodyStart;
+    bodySize = end - bodyStart;
+    if (bodySize == 0u || Fake_CountByte(body, bodySize, (uint8_t)'#') < 2u ||
+        Fake_CountByte(body, bodySize, (uint8_t)'-') == 0u ||
+        body[bodySize - 1u] == (uint8_t)'-')
+    {
+        return -1;
+    }
+
+    if (Fake_Contains(body, bodySize, "\" 1 ; 1 ; ") == 0 ||
+        Fake_Contains(body, bodySize, "#0;2;") == 0 ||
+        Fake_Contains(body, bodySize, "#1;2;") == 0)
+    {
+        return -1;
+    }
+
+    return 0;
+}
+
+static int Fake_ValidateSixelStream(const FakeCapture *capture,
+                                    size_t expectedFrames)
+{
+    size_t index = 0u;
+    size_t frames = 0u;
+
+    if (capture == NULL)
+    {
+        return -1;
+    }
+
+    while (index < capture->count)
+    {
+        size_t end;
+
+        if (capture->data[index] != 0x1bu)
+        {
+            index += 1u;
+            continue;
+        }
+
+        if (index + 2u < capture->count && capture->data[index + 1u] == 'P')
+        {
+            if (Fake_FindSt(capture->data, capture->count, index + 2u, &end) !=
+                    0 || Fake_ValidateSixelFrame(capture->data, index, end) !=
+                         0)
+            {
+                return -1;
+            }
+            frames += 1u;
+            index = end + 2u;
+            continue;
+        }
+
+        if (index + 1u < capture->count && capture->data[index + 1u] == '[')
+        {
+            if (Fake_FindCsiEnd(capture->data, capture->count, index, &end) !=
+                0)
+            {
+                return -1;
+            }
+            index = end;
+            continue;
+        }
+
+        if (index + 1u < capture->count &&
+            (capture->data[index + 1u] == '7' ||
+             capture->data[index + 1u] == '8'))
+        {
+            index += 2u;
+            continue;
+        }
+
+        return -1;
+    }
+
+    return frames == expectedFrames ? 0 : -1;
+}
+
+static int Fake_ValidateOsc1337(const FakeCapture *capture,
+                                size_t expectedFrames)
+{
+    size_t index = 0u;
+    size_t frames = 0u;
+
+    if (capture == NULL)
+    {
+        return -1;
+    }
+
+    while (index < capture->count)
+    {
+        size_t end;
+
+        if (index + 2u < capture->count && capture->data[index] == 0x1bu &&
+            capture->data[index + 1u] == ']' &&
+            memcmp(capture->data + index, "\x1b]1337;File=", 12u) == 0)
+        {
+            size_t bodyStart = index + 12u;
+            size_t colon;
+            size_t bodySize;
+            size_t cursor;
+
+            if (Fake_FindSt(capture->data, capture->count, bodyStart, &end) !=
+                0)
+            {
+                return -1;
+            }
+
+            bodySize = end - bodyStart;
+            colon = bodyStart;
+            while (colon < end && capture->data[colon] != (uint8_t)':')
+            {
+                colon += 1u;
+            }
+
+            if (colon == end ||
+                Fake_Contains(capture->data + bodyStart, colon - bodyStart,
+                              "name=termage;size=") == 0 ||
+                Fake_Contains(capture->data + bodyStart, colon - bodyStart,
+                              ";inline=1;") == 0 ||
+                Fake_Contains(capture->data + bodyStart, colon - bodyStart,
+                              "preserveAspectRatio=1") == 0)
+            {
+                return -1;
+            }
+
+            if (colon + 1u >= end)
+            {
+                return -1;
+            }
+
+            for (cursor = colon + 1u; cursor < end; ++cursor)
+            {
+                uint8_t value = capture->data[cursor];
+                if (!((value >= 'A' && value <= 'Z') ||
+                      (value >= 'a' && value <= 'z') ||
+                      (value >= '0' && value <= '9') || value == '+' ||
+                      value == '/' || value == '='))
+                {
+                    return -1;
+                }
+            }
+
+            if (bodySize == 0u)
+            {
+                return -1;
+            }
+
+            frames += 1u;
+            index = end + 2u;
+            continue;
+        }
+
+        if (capture->data[index] != 0x1bu)
+        {
+            index += 1u;
+            continue;
+        }
+
+        if (index + 1u < capture->count && capture->data[index + 1u] == '[')
+        {
+            if (Fake_FindCsiEnd(capture->data, capture->count, index, &end) !=
+                0)
+            {
+                return -1;
+            }
+            index = end;
+            continue;
+        }
+
+        return -1;
+    }
+
+    return frames == expectedFrames ? 0 : -1;
+}
+
+static int Fake_ValidateTmuxWrapped(const FakeCapture *capture)
+{
+    size_t end;
+    size_t index;
+    size_t wrappers = 0u;
+    uint8_t *unwrapped = NULL;
+    size_t innerSize;
+    KittyAnimCommand *commands = NULL;
+    size_t commandCount = 0u;
+    int result = -1;
+
+    if (capture == NULL || capture->count < 8u ||
+        memcmp(capture->data, "\x1bPtmux;", 7u) != 0 ||
+        Fake_FindTmuxSt(capture->data, capture->count, 7u, &end) != 0)
+    {
+        return -1;
+    }
+
+    for (index = 0u; index + 6u < capture->count; ++index)
+    {
+        if (memcmp(capture->data + index, "\x1bPtmux;", 7u) == 0)
+        {
+            wrappers += 1u;
+        }
+    }
+
+    if (wrappers != 1u || end <= 7u)
+    {
+        return -1;
+    }
+
+    innerSize = end - 7u;
+    unwrapped = malloc(innerSize == 0u ? 1u : innerSize);
+    if (unwrapped == NULL)
+    {
+        return -1;
+    }
+
+    {
+        size_t source;
+        size_t target = 0u;
+
+        for (source = 7u; source < end; ++source)
+        {
+            if (capture->data[source] == 0x1bu && source + 1u < end &&
+                capture->data[source + 1u] == 0x1bu)
+            {
+                source += 1u;
+            }
+            unwrapped[target++] = capture->data[source];
+        }
+        innerSize = target;
+    }
+
+    if (Fake_Contains(unwrapped, innerSize, "\x1bPtmux;") != 0 ||
+        Fake_Contains(unwrapped, innerSize, "\x1b_G") == 0 ||
+        KittyAnimParser_Parse(unwrapped, innerSize, &commands,
+                              &commandCount) != 0 ||
+        commandCount != 1u || commands[0].action != KITTY_ANIM_ACTION_T ||
+        commands[0].payloadSize != 3u)
+    {
+        goto cleanup;
+    }
+
+    result = end + 2u == capture->count ? 0 : -1;
+cleanup:
+    KittyAnimParser_Free(commands, commandCount);
+    free(unwrapped);
+    return result;
+}
+
+static int Fake_InitFixtureContext(termage_protocol protocol,
+                                   FakeCapture *capture,
+                                   termage_context **out)
+{
+    termage_config config;
+    Context *raw;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = Fake_CaptureWrite;
+    config.write_user_data = capture;
+    config.protocol_override = (int)protocol;
+
+    if (termage_context_create(out, &config) != TERMAGE_STATUS_OK)
+    {
+        return -1;
+    }
+
+    raw = (Context *)*out;
+    raw->metrics.cell_width_px = 8u;
+    raw->metrics.cell_height_px = 6u;
+    raw->metrics.grid_cols = 80u;
+    raw->metrics.grid_rows = 24u;
+    raw->metricsExact = true;
+    return 0;
+}
+
+static termage_placement Fake_FixturePlacement(uint32_t cols, uint32_t rows)
+{
+    termage_placement placement;
+
+    memset(&placement, 0, sizeof placement);
+    placement.cols = cols;
+    placement.rows = rows;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+    return placement;
+}
+
+static void Fake_FillChecker(uint8_t *pixels, uint32_t width,
+                            uint32_t height, uint8_t first)
+{
+    uint32_t y;
+    uint32_t x;
+
+    for (y = 0u; y < height; ++y)
+    {
+        for (x = 0u; x < width; ++x)
+        {
+            size_t offset = ((size_t)y * width + x) * 4u;
+            bool alternate = ((x + y) & 1u) != 0u;
+            pixels[offset + 0u] = alternate ? first : (uint8_t)(first + 40u);
+            pixels[offset + 1u] = alternate ? 20u : 180u;
+            pixels[offset + 2u] = alternate ? 220u : 30u;
+            pixels[offset + 3u] = 255u;
+        }
+    }
+}
+
+static int Fake_DrawFixtureImage(termage_context *context,
+                                 const uint8_t *pixels, uint32_t width,
+                                 uint32_t height,
+                                 const termage_placement *placement)
+{
+    termage_image *image = NULL;
+    termage_status status;
+
+    status = termage_image_create_rgba(context, pixels, width, height,
+                                       width * 4u, &image);
+    if (status == TERMAGE_STATUS_OK)
+    {
+        status = termage_draw(context, image, placement);
+    }
+    if (status == TERMAGE_STATUS_OK)
+    {
+        status = termage_flush(context);
+    }
+
+    termage_image_destroy(image);
+    return status == TERMAGE_STATUS_OK ? 0 : -1;
+}
+
+static int Fake_ValidateSixelFixture(void)
+{
+    termage_context *context = NULL;
+    termage_animation *animation = NULL;
+    FakeCapture capture;
+    uint8_t first[8u * 12u * 4u];
+    uint8_t second[8u * 12u * 4u];
+    uint64_t nextDue = 0u;
+
+    memset(&capture, 0, sizeof capture);
+    Fake_FillChecker(first, 8u, 12u, 10u);
+    Fake_FillChecker(second, 8u, 12u, 90u);
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_SIXEL, &capture, &context) !=
+            0 ||
+        termage_animation_create(context, &animation) != TERMAGE_STATUS_OK ||
+        termage_animation_feed_frame(animation, first, 8u, 12u, 32u, 1u) !=
+            TERMAGE_STATUS_OK ||
+        termage_animation_feed_frame(animation, second, 8u, 12u, 32u, 1u) !=
+            TERMAGE_STATUS_OK ||
+        termage_animation_set_loop(animation, 0u) != TERMAGE_STATUS_OK ||
+        termage_animation_play(animation, NULL, 0u, &nextDue) !=
+            TERMAGE_STATUS_OK ||
+        termage_animation_tick(animation, nextDue, &nextDue) !=
+            TERMAGE_STATUS_OK ||
+        termage_animation_stop(animation) != TERMAGE_STATUS_OK)
+    {
+        termage_animation_destroy(animation);
+        termage_context_destroy(context);
+        Fake_CaptureDestroy(&capture);
+        return -1;
+    }
+
+    if (Fake_ValidateSixelStream(&capture, 2u) != 0 ||
+        Fake_Contains(capture.data, capture.count, "\x1b[6n") != 0 ||
+        Fake_Contains(capture.data, capture.count, "\x1b" "7") == 0 ||
+        Fake_Contains(capture.data, capture.count, "\x1b" "8") == 0)
+    {
+        termage_animation_destroy(animation);
+        termage_context_destroy(context);
+        Fake_CaptureDestroy(&capture);
+        return -1;
+    }
+
+    termage_animation_destroy(animation);
+    termage_context_destroy(context);
+    Fake_CaptureDestroy(&capture);
+    return 0;
+}
+
+static int Fake_ValidateIterm2Fixture(void)
+{
+    termage_context *context = NULL;
+    FakeCapture capture;
+    termage_placement placement;
+    uint8_t pixels[2u * 2u * 4u];
+
+    memset(&capture, 0, sizeof capture);
+    Fake_FillChecker(pixels, 2u, 2u, 25u);
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_ITERM2, &capture, &context) !=
+        0)
+    {
+        Fake_CaptureDestroy(&capture);
+        return -1;
+    }
+
+    placement = Fake_FixturePlacement(1u, 1u);
+    if (Fake_DrawFixtureImage(context, pixels, 2u, 2u, &placement) != 0)
+    {
+        termage_context_destroy(context);
+        Fake_CaptureDestroy(&capture);
+        return -1;
+    }
+
+    placement = Fake_FixturePlacement(0u, 0u);
+    if (Fake_DrawFixtureImage(context, pixels, 2u, 2u, &placement) != 0 ||
+        Fake_ValidateOsc1337(&capture, 2u) != 0)
+    {
+        termage_context_destroy(context);
+        Fake_CaptureDestroy(&capture);
+        return -1;
+    }
+
+    termage_context_destroy(context);
+    Fake_CaptureDestroy(&capture);
+    return 0;
+}
+
+static int Fake_ValidateKittyAnimationFixture(void)
+{
+    termage_context *context = NULL;
+    termage_animation *animation = NULL;
+    FakeCapture capture;
+    KittyAnimCommand *commands = NULL;
+    size_t commandCount = 0u;
+    uint8_t first[64u * 64u * 4u];
+    uint8_t second[64u * 64u * 4u];
+    uint64_t nextDue = 0u;
+    uint32_t imageId;
+    size_t index;
+    int result = -1;
+
+    memset(&capture, 0, sizeof capture);
+    memset(first, 0x40, sizeof first);
+    memset(second, 0x80, sizeof second);
+
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture,
+                                &context) != 0 ||
+        termage_animation_create(context, &animation) != TERMAGE_STATUS_OK ||
+        termage_animation_feed_frame(animation, first, 64u, 64u, 256u, 4u) !=
+            TERMAGE_STATUS_OK ||
+        termage_animation_feed_frame(animation, second, 64u, 64u, 256u, 8u) !=
+            TERMAGE_STATUS_OK ||
+        termage_animation_feed_frame(animation, first, 64u, 64u, 256u, 4u) !=
+            TERMAGE_STATUS_OK ||
+        termage_animation_set_loop(animation, 2u) != TERMAGE_STATUS_OK ||
+        termage_animation_play(animation, NULL, 0u, &nextDue) !=
+            TERMAGE_STATUS_OK ||
+        KittyAnimParser_Parse(capture.data, capture.count, &commands,
+                              &commandCount) != 0)
+    {
+        goto cleanup;
+    }
+
+    if (commandCount == 0u || KittyAnimParser_ValidateChunking(
+                                 commands, commandCount) != 0 ||
+        KittyAnimParser_CountTransmissions(commands, commandCount,
+                                           KITTY_ANIM_ACTION_T) != 1u ||
+        KittyAnimParser_CountTransmissions(commands, commandCount,
+                                           KITTY_ANIM_ACTION_F) != 2u ||
+        KittyAnimParser_CountTransmissions(commands, commandCount,
+                                           KITTY_ANIM_ACTION_A) != 2u)
+    {
+        goto cleanup;
+    }
+
+    imageId = commands[0].imageId;
+    if (imageId == 0u)
+    {
+        goto cleanup;
+    }
+
+    for (index = 0u; index < commandCount; ++index)
+    {
+        if ((commands[index].action == KITTY_ANIM_ACTION_T ||
+             commands[index].action == KITTY_ANIM_ACTION_F) &&
+            commands[index].imageId != 0u &&
+            commands[index].imageId != imageId)
+        {
+            goto cleanup;
+        }
+    }
+
+    {
+        const KittyAnimCommand *start = NULL;
+
+        for (index = 0u; index < commandCount; ++index)
+        {
+            if (commands[index].action == KITTY_ANIM_ACTION_A &&
+                commands[index].state == 3u)
+            {
+                start = &commands[index];
+                break;
+            }
+        }
+
+        if (start == NULL || start->loopValue != 3u)
+        {
+            goto cleanup;
+        }
+    }
+
+    if (KittyAnimParser_CountAction(commands, commandCount,
+                                   KITTY_ANIM_ACTION_T) == 0u ||
+        Fake_Contains(capture.data, capture.count, ",o=z") == 0)
+    {
+        goto cleanup;
+    }
+
+    KittyAnimParser_Free(commands, commandCount);
+    commands = NULL;
+    commandCount = 0u;
+    Fake_CaptureClear(&capture);
+    if (termage_animation_stop(animation) != TERMAGE_STATUS_OK ||
+        KittyAnimParser_Parse(capture.data, capture.count, &commands,
+                              &commandCount) != 0 ||
+        commandCount == 0u ||
+        KittyAnimParser_CountAction(commands, commandCount,
+                                   KITTY_ANIM_ACTION_A) != 1u ||
+        KittyAnimParser_CountAction(commands, commandCount,
+                                   KITTY_ANIM_ACTION_D) != 1u ||
+        commands[commandCount - 1u].deleteImage == false ||
+        commands[commandCount - 1u].imageId != imageId)
+    {
+        goto cleanup;
+    }
+
+    result = 0;
+
+cleanup:
+    KittyAnimParser_Free(commands, commandCount);
+    termage_animation_destroy(animation);
+    termage_context_destroy(context);
+    Fake_CaptureDestroy(&capture);
+    return result;
+}
+
+static int Fake_ValidateKittyFallbackFixture(void)
+{
+    termage_context *context = NULL;
+    termage_animation *animation = NULL;
+    FakeCapture capture;
+    KittyAnimCommand *commands = NULL;
+    size_t commandCount = 0u;
+    uint8_t first[16];
+    uint8_t second[16];
+    uint64_t nextDue = 0u;
+    Context *raw;
+    int result = -1;
+
+    memset(&capture, 0, sizeof capture);
+    Fake_FillChecker(first, 2u, 2u, 10u);
+    Fake_FillChecker(second, 2u, 2u, 80u);
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture,
+                                &context) != 0)
+    {
+        goto cleanup;
+    }
+
+    raw = (Context *)context;
+    raw->probeResolvedMask = PROBE_RESOLVED_KITTY_GRAPHICS;
+    if (termage_animation_create(context, &animation) != TERMAGE_STATUS_OK ||
+        termage_animation_feed_frame(animation, first, 2u, 2u, 8u, 1u) !=
+            TERMAGE_STATUS_OK ||
+        termage_animation_feed_frame(animation, second, 2u, 2u, 8u, 1u) !=
+            TERMAGE_STATUS_OK ||
+        termage_animation_play(animation, NULL, 0u, &nextDue) !=
+            TERMAGE_STATUS_OK ||
+        KittyAnimParser_Parse(capture.data, capture.count, &commands,
+                              &commandCount) != 0)
+    {
+        goto cleanup;
+    }
+
+    if (KittyAnimParser_CountAction(commands, commandCount,
+                                   KITTY_ANIM_ACTION_F) != 0u ||
+        KittyAnimParser_CountAction(commands, commandCount,
+                                   KITTY_ANIM_ACTION_A) != 0u ||
+        KittyAnimParser_CountTransmissions(commands, commandCount,
+                                           KITTY_ANIM_ACTION_T) != 1u)
+    {
+        goto cleanup;
+    }
+
+    KittyAnimParser_Free(commands, commandCount);
+    commands = NULL;
+    commandCount = 0u;
+    Fake_CaptureClear(&capture);
+    if (termage_animation_tick(animation, nextDue, &nextDue) !=
+            TERMAGE_STATUS_OK ||
+        KittyAnimParser_Parse(capture.data, capture.count, &commands,
+                              &commandCount) != 0 ||
+        KittyAnimParser_CountAction(commands, commandCount,
+                                   KITTY_ANIM_ACTION_F) != 0u ||
+        KittyAnimParser_CountAction(commands, commandCount,
+                                   KITTY_ANIM_ACTION_A) != 0u ||
+        KittyAnimParser_CountTransmissions(commands, commandCount,
+                                           KITTY_ANIM_ACTION_T) != 1u)
+    {
+        goto cleanup;
+    }
+
+    result = 0;
+
+cleanup:
+    KittyAnimParser_Free(commands, commandCount);
+    termage_animation_destroy(animation);
+    termage_context_destroy(context);
+    Fake_CaptureDestroy(&capture);
+    return result;
+}
+
+static int Fake_ValidateKittyLiveEditFixture(void)
+{
+    termage_context *context = NULL;
+    termage_animation *animation = NULL;
+    FakeCapture capture;
+    KittyAnimCommand *commands = NULL;
+    size_t commandCount = 0u;
+    termage_frame_view view;
+    uint8_t first[16];
+    uint8_t second[16];
+    uint64_t nextDue = 0u;
+    uint32_t imageId;
+    size_t index;
+    int result = -1;
+
+    memset(&capture, 0, sizeof capture);
+    Fake_FillChecker(first, 2u, 2u, 10u);
+    Fake_FillChecker(second, 2u, 2u, 90u);
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture,
+                                &context) != 0 ||
+        termage_animation_create(context, &animation) != TERMAGE_STATUS_OK)
+    {
+        goto cleanup;
+    }
+
+    view = (termage_frame_view)TERMAGE_FRAME_VIEW_INIT;
+    view.planes[0] = first;
+    view.strides[0] = 8;
+    view.width = 2u;
+    view.height = 2u;
+    view.plane_count = 1u;
+    view.format = TERMAGE_PIXFMT_RGBA32;
+    if (termage_animation_push_frame_copy(animation, &view, 0u, 1000000u) !=
+            TERMAGE_STATUS_OK)
+    {
+        goto cleanup;
+    }
+
+    view.planes[0] = second;
+    if (termage_animation_push_frame_copy(animation, &view, 1000000u,
+                                          1000000u) != TERMAGE_STATUS_OK ||
+        termage_animation_play(animation, NULL, 0u, &nextDue) !=
+            TERMAGE_STATUS_OK ||
+        termage_animation_tick(animation, nextDue, &nextDue) !=
+            TERMAGE_STATUS_OK ||
+        KittyAnimParser_Parse(capture.data, capture.count, &commands,
+                              &commandCount) != 0)
+    {
+        goto cleanup;
+    }
+
+    imageId = 0u;
+    for (index = 0u; index < commandCount; ++index)
+    {
+        if (commands[index].action == KITTY_ANIM_ACTION_T &&
+            commands[index].imageId != 0u)
+        {
+            imageId = commands[index].imageId;
+            break;
+        }
+    }
+
+    if (imageId == 0u)
+    {
+        goto cleanup;
+    }
+
+    for (index = 0u; index < commandCount; ++index)
+    {
+        if (commands[index].action == KITTY_ANIM_ACTION_F)
+        {
+            if (commands[index].imageId != 0u &&
+                commands[index].imageId != imageId)
+            {
+                goto cleanup;
+            }
+            if (commands[index].frameIndex != 1u)
+            {
+                goto cleanup;
+            }
+        }
+    }
+
+    if (KittyAnimParser_CountTransmissions(commands, commandCount,
+                                           KITTY_ANIM_ACTION_T) != 1u ||
+        KittyAnimParser_CountTransmissions(commands, commandCount,
+                                           KITTY_ANIM_ACTION_F) < 1u)
+    {
+        goto cleanup;
+    }
+
+    result = 0;
+
+cleanup:
+    KittyAnimParser_Free(commands, commandCount);
+    termage_animation_destroy(animation);
+    termage_context_destroy(context);
+    Fake_CaptureDestroy(&capture);
+    return result;
+}
+
+static size_t Fake_FindBytes(const uint8_t *data, size_t size,
+                             const char *needle)
+{
+    size_t needleSize = strlen(needle);
+    size_t index;
+
+    if (needleSize == 0u || needleSize > size)
+    {
+        return SIZE_MAX;
+    }
+
+    for (index = 0u; index + needleSize <= size; ++index)
+    {
+        if (memcmp(data + index, needle, needleSize) == 0)
+        {
+            return index;
+        }
+    }
+
+    return SIZE_MAX;
+}
+
+static int Fake_ValidateKittyPlacementFixture(void)
+{
+    termage_context *context = NULL;
+    termage_animation *animation = NULL;
+    FakeCapture capture;
+    KittyAnimCommand *commands = NULL;
+    size_t commandCount = 0u;
+    uint8_t first[16];
+    uint8_t second[16];
+    Context *raw;
+    Animation *internal;
+    size_t index;
+    size_t syncBegin;
+    size_t syncEnd;
+    int seenPlacementOne = 0;
+    int seenPlacementTwo = 0;
+    int result = -1;
+
+    memset(&capture, 0, sizeof capture);
+    Fake_FillChecker(first, 2u, 2u, 10u);
+    Fake_FillChecker(second, 2u, 2u, 90u);
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture,
+                                &context) != 0 ||
+        termage_animation_create(context, &animation) != TERMAGE_STATUS_OK ||
+        termage_animation_feed_frame(animation, first, 2u, 2u, 8u, 1u) !=
+            TERMAGE_STATUS_OK ||
+        termage_animation_feed_frame(animation, second, 2u, 2u, 8u, 1u) !=
+            TERMAGE_STATUS_OK)
+    {
+        goto cleanup;
+    }
+
+    raw = (Context *)context;
+    internal = (Animation *)animation;
+    internal->placement = Fake_FixturePlacement(1u, 1u);
+    internal->hasPlacement = true;
+    internal->playing = true;
+    if (Context_ResolveBackend(raw) != TERMAGE_STATUS_OK)
+    {
+        goto cleanup;
+    }
+
+    raw->capabilities.kittyGraphicsBasic = true;
+    raw->capabilities.kittyGraphicsAnimation = false;
+    raw->capabilities.kittyPlacementIds = true;
+    raw->capabilities.synchronizedOutput = true;
+    raw->capabilities.kittySharedMemory = false;
+    raw->capabilities.kittyGraphicsFileTransport = false;
+
+    if (AnimationRenderer_Prepare(internal) != TERMAGE_STATUS_OK ||
+        KittyGraphicsAnim_DoubleBufferPrepare(internal) != TERMAGE_STATUS_OK)
+    {
+        goto cleanup;
+    }
+
+    Fake_CaptureClear(&capture);
+    if (KittyGraphicsAnim_DoubleBufferSubmit(internal) != TERMAGE_STATUS_OK)
+    {
+        goto cleanup;
+    }
+    internal->currentIndex = 1u;
+    if (KittyGraphicsAnim_DoubleBufferSubmit(internal) != TERMAGE_STATUS_OK ||
+        KittyAnimParser_Parse(capture.data, capture.count, &commands,
+                              &commandCount) != 0 ||
+        KittyAnimParser_ValidateChunking(commands, commandCount) != 0)
+    {
+        goto cleanup;
+    }
+
+    for (index = 0u; index < commandCount; ++index)
+    {
+        if (commands[index].action == KITTY_ANIM_ACTION_T &&
+            (index == 0u || !commands[index - 1u].continuation))
+        {
+            if (commands[index].placementId == 1u)
+            {
+                seenPlacementOne = 1;
+            }
+            else if (commands[index].placementId == 2u)
+            {
+                seenPlacementTwo = 1;
+            }
+            else
+            {
+                goto cleanup;
+            }
+        }
+    }
+
+    syncBegin = Fake_FindBytes(capture.data, capture.count, "\x1b[?2026h");
+    syncEnd = Fake_FindBytes(capture.data, capture.count, "\x1b[?2026l");
+    if (!seenPlacementOne || !seenPlacementTwo || syncBegin == SIZE_MAX ||
+        syncEnd == SIZE_MAX || syncBegin >= syncEnd ||
+        Fake_Contains(capture.data, capture.count, "\x1b[6n") != 0)
+    {
+        goto cleanup;
+    }
+
+    KittyAnimParser_Free(commands, commandCount);
+    commands = NULL;
+    commandCount = 0u;
+    Fake_CaptureClear(&capture);
+    if (termage_animation_stop(animation) != TERMAGE_STATUS_OK ||
+        KittyAnimParser_Parse(capture.data, capture.count, &commands,
+                              &commandCount) != 0 ||
+        KittyAnimParser_CountAction(commands, commandCount,
+                                   KITTY_ANIM_ACTION_D) != 2u)
+    {
+        goto cleanup;
+    }
+
+    result = 0;
+
+cleanup:
+    KittyAnimParser_Free(commands, commandCount);
+    termage_animation_destroy(animation);
+    termage_context_destroy(context);
+    Fake_CaptureDestroy(&capture);
+    return result;
+}
+
+static int Fake_ValidateTmuxAndScreenFixtures(void)
+{
+    termage_context *context = NULL;
+    FakeCapture capture;
+    Context *raw;
+    EnvResult environment;
+    char *screenEnvironment[] = {
+        (char *)"TERM=screen", (char *)"STY=screen-fixture", NULL};
+    uint8_t pixels[8u * 12u * 4u];
+    termage_placement placement;
+    static const uint8_t kittyCommand[] =
+        "\x1b_Ga=T,f=24,s=1,v=1,t=d,i=7,q=2;AAAA\x1b\\";
+    int result = -1;
+
+    memset(&capture, 0, sizeof capture);
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_KITTY_GRAPHICS, &capture,
+                                &context) != 0)
+    {
+        goto cleanup;
+    }
+
+    raw = (Context *)context;
+    raw->tmuxWrap = true;
+    if (Context_Emit(raw, kittyCommand, sizeof kittyCommand - 1u) !=
+            TERMAGE_STATUS_OK ||
+        termage_flush(context) != TERMAGE_STATUS_OK ||
+        Fake_ValidateTmuxWrapped(&capture) != 0)
+    {
+        goto cleanup;
+    }
+
+    termage_context_destroy(context);
+    context = NULL;
+    Fake_CaptureClear(&capture);
+    if (Detect_EnvScan(screenEnvironment, &environment) != TERMAGE_STATUS_OK ||
+        environment.screen == 0 || environment.tmux != 0 ||
+        environment.halfblockCandidate == 0)
+    {
+        goto cleanup_environment;
+    }
+    Fake_FillChecker(pixels, 8u, 12u, 20u);
+    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_SIXEL, &capture, &context) !=
+            0)
+    {
+        goto cleanup_environment;
+    }
+    placement = Fake_FixturePlacement(1u, 2u);
+    raw = (Context *)context;
+    raw->tmuxWrap = environment.tmux != 0;
+    if (Fake_DrawFixtureImage(context, pixels, 8u, 12u, &placement) != 0 ||
+        Fake_ValidateSixelStream(&capture, 1u) != 0 ||
+        Fake_Contains(capture.data, capture.count, "\x1bPtmux;") != 0)
+    {
+        goto cleanup_environment;
+    }
+
+    result = 0;
+
+cleanup_environment:
+    termage_context_destroy(context);
+    context = NULL;
+cleanup:
+    termage_context_destroy(context);
+    Fake_CaptureDestroy(&capture);
+    return result;
+}
+
+static int Fake_RunProtocolFixtures(void)
+{
+    if (Fake_ClearEnvironment() != 0)
+    {
+        fprintf(stderr, "FAIL: protocol fixture environment setup\n");
+        return 1;
+    }
+
+    if (Fake_ValidateKittyAnimationFixture() != 0 ||
+        Fake_ValidateKittyFallbackFixture() != 0 ||
+        Fake_ValidateKittyLiveEditFixture() != 0 ||
+        Fake_ValidateKittyPlacementFixture() != 0 ||
+        Fake_ValidateSixelFixture() != 0 ||
+        Fake_ValidateIterm2Fixture() != 0 ||
+        Fake_ValidateTmuxAndScreenFixtures() != 0)
+    {
+        fprintf(stderr, "FAIL: protocol fixture stream validation\n");
+        return 1;
+    }
+
+    puts("fake-terminal protocol fixtures: PASS");
+    return 0;
+}
+
 static int Fake_Responder(int master, const FakeProfile *profile, int readyFd,
                           int ackFd)
 {
@@ -897,10 +2026,15 @@ int main(int argc, char **argv)
 {
     const FakeProfile *profile;
 
+    if (argc == 2 && strcmp(argv[1], "--protocol-fixtures") == 0)
+    {
+        return Fake_RunProtocolFixtures();
+    }
+
     if (argc != 3 || strcmp(argv[1], "--profile") != 0)
     {
         fprintf(stderr,
-                "usage: %s --profile "
+                "usage: %s --protocol-fixtures | --profile "
                 "non-scroller|scroller|kitty-error|kitty-animation|"
                 "kitty-basic-only|kitty-forced\n",
                 argv[0]);

@@ -5,8 +5,9 @@ how to integrate detection, drawing, and animation into host programs.
 
 ## Rules of thumb
 
-1. **You own I/O.** Supply `write_fd` and/or `write_fn`. Call
-   `termage_flush` when you need bytes on the wire.
+1. **You own I/O.** Supply one output sink, `write_fd` or `write_fn`. When
+   using `write_fn`, set `write_fd` to a negative value. Call `termage_flush`
+   when you need bytes on the wire.
 2. **One context per thread.** Contexts are not thread-safe.
 3. **Detect once, re-probe on resize.** Cache stays on the context;
    `SIGWINCH` → update metrics (re-run detect or probe).
@@ -56,8 +57,9 @@ int show_file(const char *path)
         return 1;
 
     st = termage_detect(ctx, STDOUT_FILENO);
-    if (st != TERMAGE_STATUS_OK && st != TERMAGE_STATUS_TIMEOUT) {
-        /* still may work with protocol_override or halfblock fallback */
+    if (st != TERMAGE_STATUS_OK) {
+        termage_context_destroy(ctx);
+        return 1;
     }
 
     st = termage_image_load_file(ctx, path, &img);
@@ -290,6 +292,7 @@ for (;;) {
 }
 ```
 
-With the Kitty graphics protocol, `tick` may no-op while the terminal drives
-the animation;
-`stop` ends it.
+With the Kitty graphics protocol, `tick` is a no-op only for non-streaming
+playback when verified terminal-driven animation is active. Kitty basic and
+streaming playback use host pacing through `next_due_ms`; `stop` ends either
+mode.

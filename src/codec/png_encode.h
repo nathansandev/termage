@@ -18,8 +18,12 @@ extern "C"
  * out unmodified beyond any prior content (append-only; partial append is
  * rolled back by restoring out->count). */
 termage_status PngEncode_RgbaToPng(const uint8_t *rgba, uint32_t width,
-                                   uint32_t height, uint32_t stride,
-                                   Buffer *out);
+                                    uint32_t height, uint32_t stride,
+                                    Buffer *out);
+
+termage_status PngEncode_RgbaToPngLevel(const uint8_t *rgba, uint32_t width,
+                                        uint32_t height, uint32_t stride,
+                                        int compressionLevel, Buffer *out);
 
 #ifdef __cplusplus
 }

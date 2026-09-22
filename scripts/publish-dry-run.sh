@@ -2,8 +2,8 @@
 # Exercise release packaging without contacting a registry or GitHub.
 #
 # The caller may set TERMAGE_SOURCE_TAR=1/0 and TERMAGE_SIGN=0. This wrapper
-# always disables signing and requires the amalgamation plus source archive so
-# CI covers the complete Unix release surface without publishing anything.
+# always disables signing and requires the amalgamation, release bundle, and
+# source archives so CI covers the complete Unix release surface without publishing.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,6 +21,8 @@ out="$ROOT/dist/release"
 for artifact in \
     "termage-${version}-amalgamation.tar.gz" \
     "termage-${version}-amalgamation.tar.gz.sha256" \
+    "termage-${version}-bundle.tar.gz" \
+    "termage-${version}-bundle.tar.gz.sha256" \
     "termage-${version}-source.tar.gz" \
     "termage-${version}-source.tar.gz.sha256"; do
     if [[ ! -s "$out/$artifact" ]]; then

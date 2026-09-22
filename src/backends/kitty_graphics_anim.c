@@ -92,18 +92,21 @@ static bool KittyGraphicsAnim_WriteCommand(Buffer *out, const char *control,
 /* Cheap alpha scan over an RGBA8 rectangle inside a tight canvas
  * (stride = canvasW * 4). */
 static bool KittyGraphicsAnim_RectIsOpaque(const uint8_t *rgba, uint32_t canvasW,
-                                           uint32_t x, uint32_t y, uint32_t w,
-                                           uint32_t h)
+                                           uint32_t canvasH, uint32_t x,
+                                           uint32_t y, uint32_t w, uint32_t h)
 {
     uint32_t row;
     uint32_t col;
 
-    if (rgba == NULL || canvasW == 0U || w == 0U || h == 0U)
+    if (rgba == NULL || canvasW == 0U || canvasH == 0U || w == 0U ||
+        h == 0U || canvasW > TERMAGE_MAX_IMAGE_DIMENSION ||
+        canvasH > TERMAGE_MAX_IMAGE_DIMENSION ||
+        (uint64_t)canvasW * (uint64_t)canvasH > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return false;
     }
 
-    if (x > canvasW || w > canvasW - x)
+    if (x > canvasW || w > canvasW - x || y > canvasH || h > canvasH - y)
     {
         return false;
     }
@@ -127,7 +130,8 @@ static bool KittyGraphicsAnim_RectIsOpaque(const uint8_t *rgba, uint32_t canvasW
 
 static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
                                                     const uint8_t *rgba,
-                                                    uint32_t canvasW, uint32_t x,
+                                                    uint32_t canvasW,
+                                                    uint32_t canvasH, uint32_t x,
                                                     uint32_t y, uint32_t w,
                                                     uint32_t h, bool useRgb)
 {
@@ -136,18 +140,24 @@ static termage_status KittyGraphicsAnim_PackPayload(Buffer *out,
     uint32_t row;
     uint32_t col;
 
-    if (out == NULL || rgba == NULL || canvasW == 0U || w == 0U || h == 0U)
+    if (out == NULL || rgba == NULL || canvasW == 0U || canvasH == 0U ||
+        w == 0U || h == 0U || canvasW > TERMAGE_MAX_IMAGE_DIMENSION ||
+        canvasH > TERMAGE_MAX_IMAGE_DIMENSION ||
+        (uint64_t)canvasW * (uint64_t)canvasH > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (x > canvasW || w > canvasW - x)
+    if (x > canvasW || w > canvasW - x || y > canvasH || h > canvasH - y)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    pixelCount = (size_t)w * (size_t)h;
-    need = useRgb ? pixelCount * 3U : pixelCount * 4U;
+    if (!Termage_SizeMul((size_t)w, (size_t)h, &pixelCount) ||
+        !Termage_SizeMul(pixelCount, useRgb ? 3U : 4U, &need))
+    {
+        return TERMAGE_STATUS_IO;
+    }
 
     if (need == 0U || need > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
     {
@@ -275,7 +285,7 @@ void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
     uint32_t minY;
     uint32_t maxX;
     uint32_t maxY;
-    uint32_t changed;
+    uint64_t changed;
     uint32_t row;
     uint32_t col;
 
@@ -286,7 +296,10 @@ void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
 
     memset(outRect, 0, sizeof *outRect);
 
-    if (prevRgba == NULL || currRgba == NULL || width == 0U || height == 0U)
+    if (prevRgba == NULL || currRgba == NULL || width == 0U || height == 0U ||
+        width > TERMAGE_MAX_IMAGE_DIMENSION ||
+        height > TERMAGE_MAX_IMAGE_DIMENSION ||
+        (uint64_t)width * (uint64_t)height > TERMAGE_MAX_IMAGE_PIXELS)
     {
         return;
     }
@@ -312,6 +325,11 @@ void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
             if (prevPx[0] != currPx[0] || prevPx[1] != currPx[1] ||
                 prevPx[2] != currPx[2] || prevPx[3] != currPx[3])
             {
+                if (changed == UINT32_MAX)
+                {
+                    return;
+                }
+
                 changed += 1U;
 
                 if (col < minX)
@@ -346,7 +364,7 @@ void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
     outRect->y = minY;
     outRect->w = (maxX - minX) + 1U;
     outRect->h = (maxY - minY) + 1U;
-    outRect->changedPixels = changed;
+    outRect->changedPixels = (uint32_t)changed;
 }
 
 bool KittyGraphicsAnim_PartialIsCheaper(size_t partialSize, size_t fullSize)
@@ -391,9 +409,9 @@ static termage_status KittyGraphicsAnim_MeasurePacked(
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    useRgb = KittyGraphicsAnim_RectIsOpaque(rgba, canvasW, x, y, w, h);
+    useRgb = KittyGraphicsAnim_RectIsOpaque(rgba, canvasW, canvasH, x, y, w, h);
     status = KittyGraphicsAnim_PackPayload(&renderer->payloadBuf, rgba, canvasW,
-                                           x, y, w, h, useRgb);
+                                           canvasH, x, y, w, h, useRgb);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -554,7 +572,12 @@ static termage_status KittyGraphicsAnim_RememberFrame(
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    need = (size_t)width * (size_t)height * 4U;
+    if (!Termage_SizeMul((size_t)width, (size_t)height, &need) ||
+        !Termage_SizeMul(need, 4U, &need) ||
+        need > (size_t)TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
     Buffer_Clear(&renderer->previousFrame);
 
     if (!Buffer_Reserve(&renderer->previousFrame, need))
@@ -910,12 +933,13 @@ static termage_status KittyGraphicsAnim_TransmitFrame(
     }
 
     context = renderer->context;
-    useRgb = KittyGraphicsAnim_RectIsOpaque(rgba, canvasW, packX, packY, packW,
-                                            packH);
+    useRgb = KittyGraphicsAnim_RectIsOpaque(rgba, canvasW, canvasH, packX, packY,
+                                            packW, packH);
     format = useRgb ? 24U : 32U;
 
     status = KittyGraphicsAnim_PackPayload(&renderer->payloadBuf, rgba, canvasW,
-                                           packX, packY, packW, packH, useRgb);
+                                           canvasH, packX, packY, packW, packH,
+                                           useRgb);
 
     if (status != TERMAGE_STATUS_OK)
     {

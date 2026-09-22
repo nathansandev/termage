@@ -50,6 +50,11 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out);
 termage_status Scale_BoxTo(const Image *src, uint32_t width, uint32_t height,
                            Image **out);
 
+/* Same scaling operation into caller-owned RGBA storage. */
+termage_status Scale_BoxToBuffer(const Image *src, uint32_t width,
+                                 uint32_t height, uint8_t *outPixels,
+                                 size_t outCapacity);
+
 /* In-place straight-alpha composite of the image over an opaque background
  * color (0xAARRGGBB). Fully-opaque images are a no-op. */
 void Composite_OverBg(Image *image, uint32_t bgRgba);

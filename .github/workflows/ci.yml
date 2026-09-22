@@ -287,6 +287,7 @@ jobs:
             docs/terminals.md \
             docs/packaging.md \
             docs/vendoring.md \
+            docs/bindings.md \
             docs/SECURITY.md \
             docs/formats.md \
             docs/protocols/sixel.md \
@@ -552,12 +553,28 @@ jobs:
           cmp /tmp/termage-amalg-a/termage.c /tmp/termage-amalg-b/termage.c
           cmp /tmp/termage-amalg-a/termage.h /tmp/termage-amalg-b/termage.h
           echo "ok: two independent amalgamation runs are byte-identical"
+      - name: Check committed Go amalgamation freshness
+        run: bash scripts/check-go-amalgamation.sh
       - name: Compile and run self-test
         run: |
           clang -std=c17 -Wall -Wextra -Wpedantic -Werror \
             -DTERMAGE_AMALGAMATION \
             -o /tmp/t /tmp/termage-amalg-a/termage.c -lm
           /tmp/t
+
+  release-bundle:
+    name: release-bundle-ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install release consumer toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang g++ cmake python3
+      - name: Check release bundle freshness
+        run: bash scripts/check-release-bundle.sh
+      - name: Build release consumers
+        run: bash tests/integration/release-consumers/run.sh
 
   # Plan 000 gate: each fuzz target runs 60 s with zero findings.
   # ubuntu-latest must provide libFuzzer; compile-only is not enough here.
@@ -573,7 +590,7 @@ jobs:
       - name: Record corpus sizes
         run: |
           echo "Fuzz seed corpora:"
-          for d in resp png jpeg webp gif; do
+          for d in resp png jpeg webp gif safety; do
             dir="tests/fuzz/corpora/${d}"
             if [ -d "$dir" ]; then
               n=$(find "$dir" -type f | wc -l)
@@ -607,7 +624,7 @@ jobs:
             exit 1
           fi
           ran=0
-          for target in fuzz_resp_parser fuzz_png fuzz_jpeg fuzz_webp fuzz_gif; do
+          for target in fuzz_resp_parser fuzz_png fuzz_jpeg fuzz_webp fuzz_gif fuzz_safety; do
             bin="build/fuzz/fuzz/${target}"
             if [ ! -x "$bin" ]; then
               echo "error: missing runnable fuzzer binary: ${bin}" >&2
@@ -619,6 +636,7 @@ jobs:
               fuzz_jpeg)        corpus=tests/fuzz/corpora/jpeg ;;
               fuzz_webp)        corpus=tests/fuzz/corpora/webp ;;
               fuzz_gif)         corpus=tests/fuzz/corpora/gif ;;
+              fuzz_safety)      corpus=tests/fuzz/corpora/safety ;;
             esac
             echo "Fuzz gate: ${target} (${corpus}) max_total_time=60"
             "$bin" "$corpus" -max_total_time=60 -timeout=5 -print_final_stats=1
@@ -646,12 +664,32 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-  bindings-go:
-    name: bindings-go
+  bindings-go-vendored:
+    name: bindings-go-vendored-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: bindings/go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+      - name: go vet without system library discovery
+        run: env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH go vet ./...
+      - name: go test without system library discovery
+        run: env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH go test ./...
+
+  bindings-go-system:
+    name: bindings-go-system
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: bindings/go/termage
+        working-directory: bindings/go
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -661,8 +699,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config
-      # The Go binding links the installed library via pkg-config; build and
-      # stage an install from the canonical tree (no committed C sources).
       - name: Build and install libtermage
         working-directory: ${{ github.workspace }}
         run: |
@@ -671,16 +707,38 @@ jobs:
             -DTERMAGE_BUILD_TESTS=OFF
           cmake --build build -j
           cmake --install build --prefix "$GITHUB_WORKSPACE/stage"
-      - name: go vet
+      - name: go vet with system library
         env:
           PKG_CONFIG_PATH: ${{ github.workspace }}/stage/lib/pkgconfig
           LD_LIBRARY_PATH: ${{ github.workspace }}/stage/lib
-        run: go vet ./...
-      - name: go test
+        run: go vet -tags termage_system ./...
+      - name: go test with system library
         env:
           PKG_CONFIG_PATH: ${{ github.workspace }}/stage/lib/pkgconfig
           LD_LIBRARY_PATH: ${{ github.workspace }}/stage/lib
-        run: go test ./...
+        run: go test -tags termage_system ./...
+
+  bindings-go-consumer:
+    name: bindings-go-consumer-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: tests/integration/go-consumer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+      - name: go vet without system library discovery
+        run: env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH go vet ./...
+      - name: go test without system library discovery
+        run: env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH go test ./...
+      - name: go build without system library discovery
+        run: env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH go build -o "$RUNNER_TEMP/termage-go-consumer" .
 
   bindings-cpp:
     name: bindings-cpp

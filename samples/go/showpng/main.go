@@ -22,7 +22,7 @@ import (
 	"runtime"
 	"strconv"
 
-	"github.com/nathansandev/termage/bindings/go/termage"
+	"github.com/nathansandev/termage/bindings/go"
 )
 
 // stdoutIsTTY reports whether stdout is a character device (presence-style

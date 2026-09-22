@@ -66,6 +66,12 @@ termage_status Webp_Decode(Context *context, const uint8_t *data, size_t size,
         return TERMAGE_STATUS_DECODE;
     }
 
+    if ((uint32_t)width > UINT32_MAX / 4U)
+    {
+        Webp_Backend_Free(buffer);
+        return TERMAGE_STATUS_DECODE;
+    }
+
     image = NULL;
     status = Image_CreateOwned(&image, buffer, (uint32_t)width,
                                (uint32_t)height, (uint32_t)width * 4u, false);
@@ -178,6 +184,13 @@ termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
         }
 
         /* buffer is owned by the decoder until the next GetNext/Delete. */
+        if (info.canvasWidth > UINT32_MAX / 4U)
+        {
+            Animation_Destroy(animation);
+            Webp_Backend_AnimDelete(decoder);
+            return TERMAGE_STATUS_DECODE;
+        }
+
         status = Animation_FeedFrame(animation, buffer, info.canvasWidth,
                                      info.canvasHeight,
                                      info.canvasWidth * 4u, delayMs);

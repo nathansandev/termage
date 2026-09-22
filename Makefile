@@ -13,7 +13,7 @@
 IMG  ?= samples/data/chicky_512.png
 COLS ?= 40
 
-.PHONY: lib c-sample-build c-sample-run cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-sample-build go-sample-run help
+.PHONY: lib c-sample-build c-sample-run cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-contrib-sync go-sample-build go-sample-run bundle release help
 
 # Configure (if needed) and build libtermage.a via CMake. No-op when up to date.
 lib:
@@ -53,16 +53,28 @@ rust-sample-build:
 rust-sample-run: rust-sample-build
 	cd bindings/rust && cargo run -q -p termage --example showpng -- ../../$(IMG) $(COLS)
 
+# Refresh the committed Go binding amalgamation.
+go-contrib-sync:
+	bash scripts/sync-go-amalgamation.sh
+
 # Build the Go showpng sample -> build/showpng_go (workdir samples/go/showpng)
-# The Go binding links the installed library via pkg-config; stage an install
-# from the existing build tree first.
-go-sample-build: lib
-	cmake --install build --prefix build/stage >/dev/null
-	cd samples/go/showpng && PKG_CONFIG_PATH="$(CURDIR)/build/stage/lib/pkgconfig" LD_LIBRARY_PATH="$(CURDIR)/build/stage/lib" $(HOME)/.local/bin/go build -o ../../../build/showpng_go .
+# The Go binding compiles its committed amalgamation, so no CMake install or
+# system library discovery is needed.
+go-sample-build:
+	mkdir -p build
+	cd samples/go/showpng && env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH $(HOME)/.local/bin/go build -o ../../../build/showpng_go .
 
 # Run the Go sample: build/showpng_go $(IMG) $(COLS)
 go-sample-run: go-sample-build
-	LD_LIBRARY_PATH="$(CURDIR)/build/stage/lib" build/showpng_go $(IMG) $(COLS)
+	env -u LD_LIBRARY_PATH build/showpng_go $(IMG) $(COLS)
+
+# Generate the drop-in C, C++, and Rust bundle under dist/bundle.
+bundle:
+	python3 tools/make_release_bundle.py
+
+# Build the complete local release archive set under dist/release.
+release:
+	TERMAGE_SOURCE_TAR=1 TERMAGE_SIGN=0 bash scripts/make-release.sh
 
 # List all targets
 help:
@@ -76,7 +88,10 @@ help:
 	@echo "  cpp-test-run   - run the C++ binding tests (repo-root fixtures)"
 	@echo "  rust-sample-build - build the Rust showpng example (cargo, workdir bindings/rust)"
 	@echo "  rust-sample-run   - run the Rust sample: cargo run --example showpng -- ../../\$$(IMG) \$$(COLS)"
+	@echo "  go-contrib-sync   - refresh the committed Go binding amalgamation"
 	@echo "  go-sample-build - build the Go showpng sample -> build/showpng_go"
 	@echo "  go-sample-run   - run the Go sample: build/showpng_go \$$(IMG) \$$(COLS)"
+	@echo "  bundle          - generate the C, C++, and Rust bundle folder dist/bundle"
+	@echo "  release         - build all local release archives under dist/release"
 	@echo "  help         - list all targets"
 	@echo "Variables: IMG (default: $(IMG)), COLS (default: $(COLS)), TERMAGE_PROTOCOL (env)"

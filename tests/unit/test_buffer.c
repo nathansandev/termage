@@ -52,6 +52,13 @@ int main(void)
     CHECK(buffer.count == 1);
     Buffer_Destroy(&buffer);
 
+    CHECK(Buffer_InitLimited(&buffer, 4U, 8U) == true);
+    CHECK(Buffer_Append(&buffer, "12345678", 8U) == true);
+    CHECK(Buffer_AppendByte(&buffer, one) == false);
+    CHECK(buffer.count == 8U);
+    CHECK(Buffer_SetLimit(&buffer, 4U) == false);
+    Buffer_Destroy(&buffer);
+
     /* AppendU32 / AppendCString */
     CHECK(Buffer_Init(&buffer, 0) == true);
     CHECK(Buffer_AppendCString(&buffer, hello) == true);
