@@ -6,8 +6,14 @@
 
 /* Host-driven animation core + public playback.
  *
- * Kitty graphics protocol path: KittyGraphicsAnim_* transmits frames once and
- * lets the terminal pace.
+ * Kitty graphics protocol:
+ *   - Finite + verified animation capability: preload once (strategy A) and
+ *     let the terminal pace.
+ *   - Finite + Kitty basic only: host-paced session submit (strategy D).
+ *   - Streaming + Kitty basic only: host-paced complete-root replacement
+ *     (strategy D), with the same PTS pacing and bounded queue.
+ *   - Streaming + validated Kitty animation: live root-frame edits (strategy
+ *     B), host PTS pacing.
  * Other backends: play/tick submit through one prepared renderer session with
  * skip-late policy. */
 
@@ -87,6 +93,14 @@ static termage_status Animation_EnsureCapacity(Animation *animation,
     return TERMAGE_STATUS_OK;
 }
 
+static bool Animation_BackendIsKitty(const Animation *animation)
+{
+    return animation != NULL && animation->context != NULL &&
+           animation->context->backend != NULL &&
+           animation->context->backend->protocol ==
+               TERMAGE_PROTOCOL_KITTY_GRAPHICS;
+}
+
 static termage_status Animation_DrawCurrent(Animation *animation)
 {
     termage_status status;
@@ -98,7 +112,20 @@ static termage_status Animation_DrawCurrent(Animation *animation)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    status = AnimationRenderer_Submit(animation);
+    if (animation->streaming && Animation_BackendIsKitty(animation) &&
+        animation->context->capabilities.kittyGraphicsAnimation)
+    {
+        status = KittyGraphicsAnim_LiveSubmit(animation);
+    }
+    else if (animation->renderer->kittyDbPrepared)
+    {
+        /* Strategy D: basic Kitty host-paced double-buffer (no a=f / a=a). */
+        status = KittyGraphicsAnim_DoubleBufferSubmit(animation);
+    }
+    else
+    {
+        status = AnimationRenderer_Submit(animation);
+    }
 
     if (animation->streaming)
     {
@@ -291,8 +318,37 @@ termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
                             animation->frames[animation->frameCount - 1U].ptsNs,
                             animation->frames[animation->frameCount - 1U]
                                 .durationNs);
+    slot->sourceX = 0U;
+    slot->sourceY = 0U;
+    slot->sourceW = 0U;
+    slot->sourceH = 0U;
+    slot->disposal = 0U;
+    slot->blend = 0U;
     animation->totalBytes += total;
     animation->frameCount += 1U;
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status Animation_SetLastFrameSource(Animation *animation,
+                                            uint32_t sourceX, uint32_t sourceY,
+                                            uint32_t sourceW, uint32_t sourceH,
+                                            uint8_t disposal, uint8_t blend)
+{
+    AnimFrame *slot;
+
+    if (animation == NULL || animation->frameCount == 0U ||
+        animation->frames == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    slot = &animation->frames[animation->frameCount - 1U];
+    slot->sourceX = sourceX;
+    slot->sourceY = sourceY;
+    slot->sourceW = sourceW;
+    slot->sourceH = sourceH;
+    slot->disposal = disposal;
+    slot->blend = blend;
     return TERMAGE_STATUS_OK;
 }
 
@@ -386,10 +442,10 @@ termage_status Animation_Play(Animation *animation,
         return status;
     }
 
-    if (!animation->streaming && animation->context->capabilities.kittyGraphicsAnimation)
+    if (!animation->streaming &&
+        animation->context->capabilities.kittyGraphicsAnimation)
     {
-        status = KittyGraphicsAnim_Play(animation->context, animation,
-                                &animation->placement);
+        status = KittyGraphicsAnim_Play(animation);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -405,6 +461,40 @@ termage_status Animation_Play(Animation *animation,
         {
             /* Terminal paces; host need not tick. */
             *nextDueMs = 0U;
+        }
+
+        return TERMAGE_STATUS_OK;
+    }
+
+    /* Basic-only Kitty without animation/edit: try strategy D double-buffer
+     * for finite and streaming frames. Soft-fail keeps the existing
+     * single-image host-paced submit path. */
+    if (Animation_BackendIsKitty(animation) &&
+        animation->context->capabilities.kittyGraphicsBasic &&
+        !animation->context->capabilities.kittyGraphicsAnimation)
+    {
+        (void)KittyGraphicsAnim_DoubleBufferPrepare(animation);
+    }
+
+    if (animation->streaming && Animation_BackendIsKitty(animation) &&
+        animation->context->capabilities.kittyGraphicsAnimation)
+    {
+        status = KittyGraphicsAnim_LivePrepare(animation);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            (void)AnimationRenderer_Stop(animation);
+            (void)Animation_StreamStop(animation);
+            animation->playing = false;
+            return status;
+        }
+
+        Animation_StreamReleaseCurrent(animation);
+        animation->terminalDriven = false;
+
+        if (nextDueMs != NULL)
+        {
+            *nextDueMs = animation->nextDueMs;
         }
 
         return TERMAGE_STATUS_OK;

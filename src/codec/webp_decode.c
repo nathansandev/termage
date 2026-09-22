@@ -189,6 +189,18 @@ termage_status Webp_DecodeAnimation(Context *context, const uint8_t *data,
             return status;
         }
 
+        {
+            WebpBackendFrameMeta meta;
+
+            if (Webp_Backend_AnimGetFrameMeta(decoder, produced + 1u, &meta) &&
+                meta.valid && meta.width > 0u && meta.height > 0u)
+            {
+                (void)Animation_SetLastFrameSource(animation, meta.x, meta.y,
+                                                   meta.width, meta.height,
+                                                   meta.dispose, meta.blend);
+            }
+        }
+
         produced += 1u;
     }
 

@@ -1156,7 +1156,8 @@ static const BackendVTable s_sixelVTable = {
     Sixel_ClearScreen,
     Sixel_ClearRegion,
     Sixel_DeleteAll,
-    {false, false, false, false, true, false, false, false, false},
+    {false, false, false, false, true, false, false, false, false, false,
+     false, false, false},
     Sixel_PrepareSession,
     Sixel_StopSession
 };

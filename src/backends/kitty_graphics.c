@@ -1709,7 +1709,10 @@ static const BackendVTable s_kittyGraphicsVTable = {
     KittyGraphics_ClearScreen,
     KittyGraphics_ClearRegion,
     KittyGraphics_DeleteAll,
-    {true, true, true, true, false, false, false, true, false},
+    /* basic, anim, partial, file, sixel, iterm2, multipart, truecolor, sync,
+     * composition, placementIds, sharedMemory, zlib */
+    {true, true, true, true, false, false, false, true, false, true, true,
+     false, true},
     NULL,
     NULL
 };

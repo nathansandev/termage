@@ -61,11 +61,15 @@ static int TestNonTty(void)
 
 static int TestPty(void)
 {
+    /* Still-image OK then a second Gi=31;OK for the animation (a=f) step.
+     * Both can ride in one write: the probe consumes the first OK, emits the
+     * a=T/a=f queries, then treats the next Gi=31 reply as animation. */
     static const char responses[] =
         "\x1b_Gi=31;OK\x1b\\"
         "\x1b[?62;4c"
         "\x1b[6;28;14t"
-        "\x1b[8;45;140t";
+        "\x1b[8;45;140t"
+        "\x1b_Gi=31;OK\x1b\\";
     char *slaveName;
     pid_t child;
     int master;

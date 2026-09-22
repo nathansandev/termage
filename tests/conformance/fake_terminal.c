@@ -53,6 +53,16 @@ typedef struct FakeProfile
     int sixelDraw;
     uint32_t cursorRow;
     uint32_t cursorCol;
+    /* After a successful still-image (a=q) reply, the probe sends a quiet
+     * a=T create, then an a=f frame, and after the reply a quiet cleanup
+     * (a=d,d=i,i=31). Non-NULL: consume the full sequence in order and write
+     * this animation reply (typically Gi=31;OK or Gi=31;E...). NULL: no
+     * animation follow-up (still-image-error profiles, non-Kitty profiles). */
+    const uint8_t *kittyAnimResponse;
+    size_t kittyAnimResponseSize;
+    /* Non-zero: force this protocol via termage_config.protocol_override and
+     * skip probing entirely (forced capability profile). */
+    int protocolOverride;
 } FakeProfile;
 
 static const uint8_t k_nonScrollerResponses[] =
@@ -71,6 +81,15 @@ static const uint8_t k_kittyErrorResponses[] =
     "\x1b[6;16;8t"
     "\x1b_Gi=31;ENOENT\x1b\\";
 static const uint8_t k_kittyErrorPassthrough[] = {'e'};
+
+static const uint8_t k_kittyOkResponses[] =
+    "\x1b[?62c"
+    "\x1b[6;16;8t"
+    "\x1b_Gi=31;OK\x1b\\";
+static const uint8_t k_kittyAnimOk[] = "\x1b_Gi=31;OK\x1b\\";
+static const uint8_t k_kittyAnimError[] = "\x1b_Gi=31;ENOENT\x1b\\";
+static const uint8_t k_kittyOkPassthrough[] = {'k'};
+static const uint8_t k_kittyBasicOnlyPassthrough[] = {'b'};
 
 static const FakeProfile k_profiles[] = {
     {
@@ -92,7 +111,10 @@ static const FakeProfile k_profiles[] = {
         sizeof k_nonScrollerPassthrough,
         1,
         24u,
-        7u},
+        7u,
+        NULL,
+        0u,
+        0},
     {
         "scroller",
         "screen",
@@ -110,7 +132,10 @@ static const FakeProfile k_profiles[] = {
         sizeof k_scrollerPassthrough,
         1,
         24u,
-        7u},
+        7u,
+        NULL,
+        0u,
+        0},
     {
         "kitty-error",
         "xterm-kitty",
@@ -129,7 +154,81 @@ static const FakeProfile k_profiles[] = {
         sizeof k_kittyErrorPassthrough,
         0,
         0u,
-        0u},
+        0u,
+        NULL,
+        0u,
+        0},
+    {
+        /* Still-image OK + animation OK → full Kitty with animation. */
+        "kitty-animation",
+        "xterm-kitty",
+        NULL,
+        {"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\", "\x1b[c",
+         "\x1b[16t"},
+        3u,
+        k_kittyOkResponses,
+        sizeof k_kittyOkResponses - 1u,
+        TERMAGE_PROTOCOL_KITTY_GRAPHICS,
+        8u,
+        16u,
+        80u,
+        24u,
+        k_kittyOkPassthrough,
+        sizeof k_kittyOkPassthrough,
+        0,
+        0u,
+        0u,
+        k_kittyAnimOk,
+        sizeof k_kittyAnimOk - 1u,
+        0},
+    {
+        /* Still-image OK + animation E → basic Kitty, animation cleared. */
+        "kitty-basic-only",
+        "xterm-kitty",
+        NULL,
+        {"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\", "\x1b[c",
+         "\x1b[16t"},
+        3u,
+        k_kittyOkResponses,
+        sizeof k_kittyOkResponses - 1u,
+        TERMAGE_PROTOCOL_KITTY_GRAPHICS,
+        8u,
+        16u,
+        80u,
+        24u,
+        k_kittyBasicOnlyPassthrough,
+        sizeof k_kittyBasicOnlyPassthrough,
+        0,
+        0u,
+        0u,
+        k_kittyAnimError,
+        sizeof k_kittyAnimError - 1u,
+        0},
+    {
+        /* Forced capability profile: protocol_override selects Kitty graphics
+         * without probing. No probe bits are present, so
+         * Context_ApplyBackendCapabilities keeps the vtable default record
+         * (basic + animation on) for the explicit override. */
+        "kitty-forced",
+        "xterm-kitty",
+        NULL,
+        {NULL},
+        0u,
+        NULL,
+        0u,
+        TERMAGE_PROTOCOL_KITTY_GRAPHICS,
+        8u,
+        16u,
+        80u,
+        24u,
+        NULL,
+        0u,
+        0,
+        0u,
+        0u,
+        NULL,
+        0u,
+        TERMAGE_PROTOCOL_KITTY_GRAPHICS},
 };
 
 static const FakeProfile *Fake_FindProfile(const char *name)
@@ -278,6 +377,88 @@ static int Fake_ReadQueries(int fd, const FakeProfile *profile)
     }
 
     return -1;
+}
+
+/* Read from fd until the observed buffer contains needle (or the wait budget
+ * is exhausted). Returns 0 on success, -1 on timeout/error. */
+static int Fake_ReadUntil(int fd, uint8_t *observed, size_t *observedSize,
+                          size_t capacity, const char *needle)
+{
+    struct pollfd pollFd;
+    int waitCount;
+
+    for (waitCount = 0; waitCount < 50; ++waitCount)
+    {
+        if (Fake_Contains(observed, *observedSize, needle))
+        {
+            return 0;
+        }
+
+        pollFd.fd = fd;
+        pollFd.events = POLLIN;
+        pollFd.revents = 0;
+        if (poll(&pollFd, 1u, 20) < 0)
+        {
+            if (errno == EINTR)
+            {
+                --waitCount;
+                continue;
+            }
+            return -1;
+        }
+
+        if ((pollFd.revents & (POLLIN | POLLHUP | POLLERR)) == 0)
+        {
+            continue;
+        }
+
+        {
+            ssize_t count = read(fd, observed + *observedSize,
+                                 capacity - *observedSize);
+            if (count <= 0)
+            {
+                return -1;
+            }
+            *observedSize += (size_t)count;
+        }
+    }
+
+    return -1;
+}
+
+/* After still-image OK, the probe emits a quiet a=T create, then an a=f frame
+ * that expects a Gi=31 reply, then a quiet cleanup delete once the reply is
+ * consumed. Consume the whole sequence in order so no animation bytes are left
+ * unread in the pty. */
+static int Fake_AnswerKittyAnimation(int fd, const FakeProfile *profile)
+{
+    static const char k_animCreate[] =
+        "\x1b_Gi=31,s=1,v=1,a=T,t=d,f=24,q=2;AAAA\x1b\\";
+    static const char k_animFrame[] =
+        "\x1b_Gi=31,s=1,v=1,a=f,t=d,f=24;AAAA\x1b\\";
+    static const char k_animCleanup[] = "\x1b_Ga=d,d=i,i=31,q=2\x1b\\";
+    uint8_t observed[2048];
+    size_t observedSize = 0u;
+
+    if (profile == NULL || profile->kittyAnimResponse == NULL ||
+        profile->kittyAnimResponseSize == 0u)
+    {
+        return 0;
+    }
+
+    if (Fake_ReadUntil(fd, observed, &observedSize, sizeof observed,
+                       k_animCreate) != 0 ||
+        Fake_ReadUntil(fd, observed, &observedSize, sizeof observed,
+                       k_animFrame) != 0 ||
+        Fake_WriteAll(fd, profile->kittyAnimResponse,
+                      profile->kittyAnimResponseSize) != 0 ||
+        Fake_ReadUntil(fd, observed, &observedSize, sizeof observed,
+                       k_animCleanup) != 0)
+    {
+        return -1;
+    }
+
+    return 0;
 }
 
 static int Fake_ReadSixel(int fd, const FakeProfile *profile)
@@ -435,8 +616,19 @@ static int Fake_Responder(int master, const FakeProfile *profile, int readyFd,
         (profile->passthroughSize > 0u &&
          Fake_WriteAll(master, profile->passthrough, profile->passthroughSize) !=
              0) ||
-        Fake_WriteAll(master, profile->responses, profile->responseSize) != 0 ||
-        Fake_WriteAll(readyFd, &kReady, sizeof kReady) != 0)
+        Fake_WriteAll(master, profile->responses, profile->responseSize) != 0)
+    {
+        return 2;
+    }
+
+    /* Animation follow-up must run before the ready signal so the parent
+     * detect() can finish the a=f step inside its probe deadline. */
+    if (Fake_AnswerKittyAnimation(master, profile) != 0)
+    {
+        return 2;
+    }
+
+    if (Fake_WriteAll(readyFd, &kReady, sizeof kReady) != 0)
     {
         return 2;
     }
@@ -600,6 +792,7 @@ static int Fake_Run(const FakeProfile *profile)
     memset(&config, 0, sizeof config);
     config.write_fd = slave;
     config.probe_timeout_ms = 500;
+    config.protocol_override = profile->protocolOverride;
     CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
     CHECK(termage_detect(context, slave) == TERMAGE_STATUS_OK);
     CHECK(Fake_ReadReady(readyPipe[0]) == 0);
@@ -629,6 +822,39 @@ static int Fake_Run(const FakeProfile *profile)
         printf("kitty_graphics_error: yes\n");
         printf("{\"kitty_graphics_ok\":false,\"kitty_graphics_error\":true,"
                "\"profile\":\"kitty-error\"}\n");
+    }
+
+    if (profile->name != NULL && strcmp(profile->name, "kitty-animation") == 0)
+    {
+        Context *raw = (Context *)context;
+
+        CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0);
+        CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) != 0);
+        CHECK(raw->capabilities.kittyGraphicsBasic);
+        CHECK(raw->capabilities.kittyGraphicsAnimation);
+    }
+
+    if (profile->name != NULL && strcmp(profile->name, "kitty-basic-only") == 0)
+    {
+        Context *raw = (Context *)context;
+
+        CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0);
+        CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) == 0);
+        CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION_ERROR) !=
+              0);
+        CHECK(raw->capabilities.kittyGraphicsBasic);
+        CHECK(!raw->capabilities.kittyGraphicsAnimation);
+    }
+
+    if (profile->name != NULL && strcmp(profile->name, "kitty-forced") == 0)
+    {
+        Context *raw = (Context *)context;
+
+        /* No probe ran (protocol_override): the vtable default record is kept,
+         * so the explicit override still exposes basic + animation. */
+        CHECK((raw->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0);
+        CHECK(raw->capabilities.kittyGraphicsBasic);
+        CHECK(raw->capabilities.kittyGraphicsAnimation);
     }
 
     if (profile->sixelDraw != 0)
@@ -673,7 +899,10 @@ int main(int argc, char **argv)
 
     if (argc != 3 || strcmp(argv[1], "--profile") != 0)
     {
-        fprintf(stderr, "usage: %s --profile non-scroller|scroller|kitty-error\n",
+        fprintf(stderr,
+                "usage: %s --profile "
+                "non-scroller|scroller|kitty-error|kitty-animation|"
+                "kitty-basic-only|kitty-forced\n",
                 argv[0]);
         return 2;
     }

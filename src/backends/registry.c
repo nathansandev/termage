@@ -45,7 +45,8 @@ static const BackendVTable s_noneBackend = {
     Backend_StubClearScreen,
     Backend_StubClearRegion,
     Backend_StubDeleteAll,
-    {false, false, false, false, false, false, false, false, false},
+    {false, false, false, false, false, false, false, false, false, false,
+     false, false, false},
     NULL,
     NULL
 };

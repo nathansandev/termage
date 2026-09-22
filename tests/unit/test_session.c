@@ -113,7 +113,8 @@ static const BackendVTable s_smallEncodedBackend = {
     NULL,
     NULL,
     NULL,
-    {false, false, false, false, false, false, false, false, false},
+    {false, false, false, false, false, false, false, false, false, false,
+     false, false, false},
     NULL,
     NULL};
 

@@ -204,8 +204,14 @@ static int TestProbeIsComplete(void)
     static const char cellOnly[] = "\x1b[6;28;14t";
     static const char kittyGraphicsReply[] = "\x1b_Gi=31;OK\x1b\\";
     static const char kittyGraphicsErrorReply[] = "\x1b_Gi=31;ENOENT\x1b\\";
+    static const char kittyAnimCreate[] =
+        "\x1b_Gi=31,s=1,v=1,a=T,t=d,f=24,q=2;AAAA\x1b\\";
+    static const char kittyAnimFrame[] =
+        "\x1b_Gi=31,s=1,v=1,a=f,t=d,f=24;AAAA\x1b\\";
     static const size_t kittyGraphicsQueryLen =
         sizeof("\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\") - 1u;
+    static const size_t kittyAnimCreateLen = sizeof(kittyAnimCreate) - 1u;
+    static const size_t kittyAnimFrameLen = sizeof(kittyAnimFrame) - 1u;
     static const size_t da1QueryLen = sizeof("\x1b[c") - 1u;
     static const size_t cellQueryLen = sizeof("\x1b[16t") - 1u;
     static const size_t tierBQueryLen =
@@ -220,23 +226,32 @@ static int TestProbeIsComplete(void)
     config.write_user_data = &emitted;
     CHECK(Context_Init(&context, &config) == TERMAGE_STATUS_OK);
 
-    /* Default full probe: DA1+cell alone is not complete. */
+    /* Default full probe: DA1+cell alone is not complete. Still-image OK
+     * starts the animation step; completion waits for the a=f reply. */
     emitted = 0;
     CHECK(Probe_Begin(&context) == TERMAGE_STATUS_OK);
     CHECK(emitted > kittyGraphicsQueryLen);
     CHECK(Probe_Feed(&context, da1AndCell, sizeof da1AndCell - 1u) ==
           TERMAGE_STATUS_OK);
     CHECK(!Probe_IsComplete(&context));
+    emitted = 0;
     CHECK(Probe_Feed(&context, kittyGraphicsReply, sizeof kittyGraphicsReply - 1u) ==
           TERMAGE_STATUS_OK);
-    CHECK(Probe_IsComplete(&context));
     CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0);
     CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) == 0);
+    CHECK(context.probeKittyAnimWaiting != 0);
+    CHECK(!Probe_IsComplete(&context));
+    CHECK(emitted == kittyAnimCreateLen + kittyAnimFrameLen);
+    CHECK(Probe_Feed(&context, kittyGraphicsReply, sizeof kittyGraphicsReply - 1u) ==
+          TERMAGE_STATUS_OK);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) != 0);
+    CHECK(context.probeKittyAnimWaiting == 0);
+    CHECK(Probe_IsComplete(&context));
     CHECK(Probe_End(&context) == TERMAGE_STATUS_OK);
     Probe_Discard(&context);
 
     /* A Kitty E reply also completes the default/full probe: success and
-     * error are alternative answers to the same query. */
+     * error are alternative answers to the same query. No animation step. */
     emitted = 0;
     CHECK(Probe_Begin(&context) == TERMAGE_STATUS_OK);
     CHECK(Probe_Feed(&context, da1AndCell, sizeof da1AndCell - 1u) ==
@@ -246,6 +261,8 @@ static int TestProbeIsComplete(void)
     CHECK(Probe_IsComplete(&context));
     CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0);
     CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) == 0);
+    CHECK(context.probeKittyAnimWaiting == 0);
     CHECK(Probe_End(&context) == TERMAGE_STATUS_OK);
     Probe_Discard(&context);
 
@@ -320,8 +337,8 @@ static int TestProbeIsComplete(void)
     Probe_Discard(&context);
     context.probeQueryMask = 0;
 
-    /* Tier B Kitty graphics|DA1|cell: emit all three; complete when all are
-     * answered. */
+    /* Tier B Kitty graphics|DA1|cell: emit all three; still-image OK then
+     * animation OK before complete. */
     context.probeQueryMask =
         PROBE_QUERY_KITTY_GRAPHICS | PROBE_QUERY_DA1 | PROBE_QUERY_CELL;
     context.probeSkipKittyGraphicsWait = 0;
@@ -336,7 +353,11 @@ static int TestProbeIsComplete(void)
     CHECK(context.metricsExact);
     CHECK(Probe_Feed(&context, kittyGraphicsReply, sizeof kittyGraphicsReply - 1u) ==
           TERMAGE_STATUS_OK);
+    CHECK(!Probe_IsComplete(&context));
+    CHECK(Probe_Feed(&context, kittyGraphicsReply, sizeof kittyGraphicsReply - 1u) ==
+          TERMAGE_STATUS_OK);
     CHECK(Probe_IsComplete(&context));
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) != 0);
     CHECK(Probe_End(&context) == TERMAGE_STATUS_OK);
     Probe_Discard(&context);
 
@@ -355,6 +376,115 @@ static int TestProbeIsComplete(void)
     CHECK(Probe_End(&context) == TERMAGE_STATUS_OK);
     Probe_Discard(&context);
     context.probeQueryMask = 0;
+
+    /* Animation probe error: basic stays resolved; animation marked error;
+     * probe may complete once a=f is answered (even negatively). */
+    context.probeQueryMask =
+        PROBE_QUERY_KITTY_GRAPHICS | PROBE_QUERY_DA1 | PROBE_QUERY_CELL;
+    context.probeSkipKittyGraphicsWait = 0;
+    emitted = 0;
+    CHECK(Probe_Begin(&context) == TERMAGE_STATUS_OK);
+    CHECK(Probe_Feed(&context, da1AndCell, sizeof da1AndCell - 1u) ==
+          TERMAGE_STATUS_OK);
+    CHECK(Probe_Feed(&context, kittyGraphicsReply, sizeof kittyGraphicsReply - 1u) ==
+          TERMAGE_STATUS_OK);
+    CHECK(context.probeKittyAnimWaiting != 0);
+    CHECK(Probe_Feed(&context, kittyGraphicsErrorReply,
+                     sizeof kittyGraphicsErrorReply - 1u) == TERMAGE_STATUS_OK);
+    CHECK(Probe_IsComplete(&context));
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) == 0);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION_ERROR) !=
+          0);
+    CHECK(Probe_End(&context) == TERMAGE_STATUS_OK);
+    Probe_Discard(&context);
+    context.probeQueryMask = 0;
+
+    Context_Deinit(&context);
+    return 0;
+}
+
+static int TestKittyAnimationCapabilities(void)
+{
+    Context context;
+    termage_config config;
+    size_t emitted = 0;
+    static const char da1AndCell[] = "\x1b[?62;4c"
+                                     "\x1b[6;28;14t";
+    static const char kittyOk[] = "\x1b_Gi=31;OK\x1b\\";
+    static const char kittyErr[] = "\x1b_Gi=31;ENOENT\x1b\\";
+    const BackendVTable *kittyVtable;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = DiscardWrite;
+    config.write_user_data = &emitted;
+    CHECK(Context_Init(&context, &config) == TERMAGE_STATUS_OK);
+
+    kittyVtable = Backend_Get(TERMAGE_PROTOCOL_KITTY_GRAPHICS);
+    CHECK(kittyVtable != NULL);
+    CHECK(kittyVtable->capabilities.kittyGraphicsBasic);
+    CHECK(kittyVtable->capabilities.kittyGraphicsAnimation);
+    CHECK(kittyVtable->capabilities.kittyComposition);
+    CHECK(kittyVtable->capabilities.kittyPlacementIds);
+    CHECK(!kittyVtable->capabilities.kittySharedMemory);
+    CHECK(kittyVtable->capabilities.kittyZlib);
+
+    /* Basic-only profile: still-image OK, animation E reply → animation off,
+     * basic on. */
+    context.probeQueryMask =
+        PROBE_QUERY_KITTY_GRAPHICS | PROBE_QUERY_DA1 | PROBE_QUERY_CELL;
+    CHECK(Probe_Begin(&context) == TERMAGE_STATUS_OK);
+    CHECK(Probe_Feed(&context, da1AndCell, sizeof da1AndCell - 1u) ==
+          TERMAGE_STATUS_OK);
+    CHECK(Probe_Feed(&context, kittyOk, sizeof kittyOk - 1u) ==
+          TERMAGE_STATUS_OK);
+    CHECK(Probe_Feed(&context, kittyErr, sizeof kittyErr - 1u) ==
+          TERMAGE_STATUS_OK);
+    CHECK(Probe_End(&context) == TERMAGE_STATUS_OK);
+    context.protocol = TERMAGE_PROTOCOL_KITTY_GRAPHICS;
+    context.protocolResolved = true;
+    context.backend = kittyVtable;
+    Context_ApplyBackendCapabilities(&context);
+    CHECK(context.capabilities.kittyGraphicsBasic);
+    CHECK(!context.capabilities.kittyGraphicsAnimation);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION_ERROR) !=
+          0);
+    Probe_Discard(&context);
+
+    /* Animation-capable profile: both OK → animation on. */
+    context.probeQueryMask =
+        PROBE_QUERY_KITTY_GRAPHICS | PROBE_QUERY_DA1 | PROBE_QUERY_CELL;
+    CHECK(Probe_Begin(&context) == TERMAGE_STATUS_OK);
+    CHECK(Probe_Feed(&context, da1AndCell, sizeof da1AndCell - 1u) ==
+          TERMAGE_STATUS_OK);
+    CHECK(Probe_Feed(&context, kittyOk, sizeof kittyOk - 1u) ==
+          TERMAGE_STATUS_OK);
+    CHECK(Probe_Feed(&context, kittyOk, sizeof kittyOk - 1u) ==
+          TERMAGE_STATUS_OK);
+    CHECK(Probe_End(&context) == TERMAGE_STATUS_OK);
+    context.protocol = TERMAGE_PROTOCOL_KITTY_GRAPHICS;
+    context.protocolResolved = true;
+    context.backend = kittyVtable;
+    Context_ApplyBackendCapabilities(&context);
+    CHECK(context.capabilities.kittyGraphicsBasic);
+    CHECK(context.capabilities.kittyGraphicsAnimation);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) != 0);
+    Probe_Discard(&context);
+
+    /* ResolveBackend applies the same gate. */
+    context.probeResolvedMask =
+        PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_ANIMATION_ERROR;
+    context.protocolOverride = (int)TERMAGE_PROTOCOL_KITTY_GRAPHICS;
+    CHECK(Context_ResolveBackend(&context) == TERMAGE_STATUS_OK);
+    CHECK(context.capabilities.kittyGraphicsBasic);
+    CHECK(!context.capabilities.kittyGraphicsAnimation);
+
+    context.probeResolvedMask =
+        PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_ANIMATION;
+    CHECK(Context_ResolveBackend(&context) == TERMAGE_STATUS_OK);
+    CHECK(context.capabilities.kittyGraphicsAnimation);
 
     Context_Deinit(&context);
     return 0;
@@ -443,6 +573,7 @@ int main(void)
     CHECK(TestEnv() == 0);
     CHECK(TestProbeMode() == 0);
     CHECK(TestProbeIsComplete() == 0);
+    CHECK(TestKittyAnimationCapabilities() == 0);
     CHECK(TestResolve() == 0);
     return 0;
 }

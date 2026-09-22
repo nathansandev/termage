@@ -1,4 +1,4 @@
-# tmux passthrough conformance
+# tmux passthrough support
 
 Graphics APCs/OSC bytes only reach the outer terminal when tmux allows
 passthrough. termage auto-detects nested multiplexers and enables Kitty
@@ -54,4 +54,4 @@ swallowed; halfblock still works as plain text.
    outer tty; library emitted per-id deletes only.
 5. Detach/kill session leaves the outer shell clean.
 
-Record results in [terminals.md](terminals.md).
+Record results in [terminals.md](../terminals.md).

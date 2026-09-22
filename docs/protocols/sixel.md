@@ -1,4 +1,4 @@
-# SIXEL conformance
+# SIXEL graphics support
 
 SIXEL is an escape-stream protocol, not a portable terminal drawing API. The
 repository therefore has two deliberately different checks:

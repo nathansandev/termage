@@ -69,9 +69,9 @@ ctest --test-dir build --output-on-failure
 The deterministic PTY probe matrix is opt-in:
 `cmake -B build-conformance -DTERMAGE_BUILD_CONFORMANCE=ON` followed by
 `ctest --test-dir build-conformance -R conformance_fake_terminal`.
-Optional protocol scripts (`scripts/{iterm,kitty,tmux,sixel}-conformance.sh`)
-use that harness when present and `SKIP:` (exit 77) when tools/ttys are missing.
-ABI baseline: `scripts/abi-check.sh` ([docs/abi-review.md](docs/abi-review.md)).
+Optional protocol scripts (`scripts/{iterm,tmux,sixel}-conformance.sh`) use
+that harness when present and `SKIP:` (exit 77) when tools/ttys are missing.
+ABI baseline: `scripts/abi-check.sh` (stability rules in [docs/api.md](docs/api.md)).
 Binding ABI coverage: `python3 scripts/check-bindings-abi.py`; cross-language
 golden contract: `bash tests/golden/crosslang/run.sh build`.
 
@@ -189,11 +189,10 @@ int main(void)
 | [docs/api.md](docs/api.md) | Every public symbol: ownership, nullability, status, stability |
 | [docs/embedding.md](docs/embedding.md) | Event loops, raw mode, restore-on-exit, animation host loop |
 | [docs/terminals.md](docs/terminals.md) | Per-terminal feature matrix and quirks |
-| [docs/sixel-conformance.md](docs/sixel-conformance.md) | SIXEL tests, scroll fallback, and live check |
-| [docs/iterm-conformance.md](docs/iterm-conformance.md) | iTerm2 OSC 1337 harness + live smoke |
-| [docs/kitty-conformance.md](docs/kitty-conformance.md) | Kitty id cleanup, isolation, verbose probe |
-| [docs/tmux-conformance.md](docs/tmux-conformance.md) | tmux passthrough + U=1 checks |
-| [docs/abi-review.md](docs/abi-review.md) | ABI soft-freeze review (040/050) |
+| [docs/protocols/sixel.md](docs/protocols/sixel.md) | SIXEL tests, scroll fallback, and live check |
+| [docs/protocols/iterm2.md](docs/protocols/iterm2.md) | iTerm2 OSC 1337 harness + live smoke |
+| [docs/protocols/kitty-graphics.md](docs/protocols/kitty-graphics.md) | Kitty id cleanup, isolation, verbose probe |
+| [docs/protocols/tmux.md](docs/protocols/tmux.md) | tmux passthrough + U=1 checks |
 | [docs/packaging.md](docs/packaging.md) | Install layout, pkg-config, soname, system codecs |
 | [docs/vendoring.md](docs/vendoring.md) | Drop-in amalgamation / bindings |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, decode limits, fuzz triage, reporting |

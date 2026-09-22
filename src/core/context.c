@@ -1,6 +1,7 @@
 #include "core.h"
 
 #include "codec/codec_svg.h"
+#include "detect/probe.h"
 #include "detect/resp_parser.h"
 #include "passthrough/tmux.h"
 
@@ -412,6 +413,29 @@ termage_status Context_Flush(Context *context)
     return Writer_Flush(context);
 }
 
+void Context_ApplyBackendCapabilities(Context *context)
+{
+    if (context == NULL || context->backend == NULL)
+    {
+        return;
+    }
+
+    context->capabilities = context->backend->capabilities;
+
+    /* Terminal pacing needs a verified animation probe. A Kitty env name or a
+     * successful still-image (a=q) reply is not enough. When no Kitty probe
+     * bits are present (protocol_override / skipped probe), keep the vtable
+     * default so explicit overrides still expose the backend's full record. */
+    if ((context->probeResolvedMask &
+         (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_GRAPHICS_ERROR |
+          PROBE_RESOLVED_KITTY_ANIMATION |
+          PROBE_RESOLVED_KITTY_ANIMATION_ERROR)) != 0 &&
+        (context->probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) == 0)
+    {
+        context->capabilities.kittyGraphicsAnimation = false;
+    }
+}
+
 termage_status Context_ResolveBackend(Context *context)
 {
     termage_protocol protocol = TERMAGE_PROTOCOL_NONE;
@@ -440,7 +464,7 @@ termage_status Context_ResolveBackend(Context *context)
 
     context->backend = backend;
     context->protocol = protocol;
-    context->capabilities = backend->capabilities;
+    Context_ApplyBackendCapabilities(context);
     /* Gate teardown cleanup on any successful resolution, including via
      * protocol_override (a context that never probes still emits DeleteAll
      * on destroy). */

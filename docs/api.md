@@ -28,8 +28,8 @@ function in `include/termage.h`, including animation additions). Enforce with
 **Soft-freeze checkpoint (Plans 040 / 050, 2026-09-11):** after iTerm2 and
 Kitty graphics transport completion the still-image + detect + draw surface is
 soft-frozen under the rules above. Review notes, ownership locks (including
-Kitty per-id cleanup and two-context isolation), and follow-ups:
-[abi-review.md](abi-review.md).
+Kitty per-id cleanup and two-context isolation), and follow-ups are recorded in
+the repository's internal ABI stability record.
 
 ### Canonical ownership model
 
@@ -784,5 +784,6 @@ silently substitute a system codec build.
 
 **Plans 040 / 050:** iTerm2 + Kitty graphics backends exercised the full
 placement and transport surface without further ABI breaks. Soft-freeze within
-`0.1.x` additive-only rules is recorded in [abi-review.md](abi-review.md);
-animation remains additive-only (Plan 070 symbols already in-tree).
+`0.1.x` additive-only rules is recorded in the repository's internal ABI
+stability record; animation remains additive-only (Plan 070 symbols already
+in-tree).

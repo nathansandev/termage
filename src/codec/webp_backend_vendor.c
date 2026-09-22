@@ -5,7 +5,9 @@
 #include "src/webp/decode.h"
 #include "src/webp/demux.h"
 
+#include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 
 struct WebpBackendDecoder
 {
@@ -115,6 +117,56 @@ int Webp_Backend_AnimGetNext(WebpBackendDecoder *decoder, uint8_t **pixels,
     }
 
     return WebPAnimDecoderGetNext(decoder->decoder, pixels, timestamp);
+}
+
+int Webp_Backend_AnimGetFrameMeta(WebpBackendDecoder *decoder,
+                                  uint32_t frameNumber,
+                                  WebpBackendFrameMeta *meta)
+{
+    const WebPDemuxer *demux;
+    WebPIterator iter;
+    int frame;
+
+    if (meta == NULL)
+    {
+        return 0;
+    }
+
+    memset(meta, 0, sizeof *meta);
+
+    if (decoder == NULL || decoder->decoder == NULL || frameNumber == 0U ||
+        frameNumber > (uint32_t)INT_MAX)
+    {
+        return 0;
+    }
+
+    demux = WebPAnimDecoderGetDemuxer(decoder->decoder);
+
+    if (demux == NULL)
+    {
+        return 0;
+    }
+
+    memset(&iter, 0, sizeof iter);
+    frame = (int)frameNumber;
+
+    if (!WebPDemuxGetFrame(demux, frame, &iter))
+    {
+        return 0;
+    }
+
+    meta->x = iter.x_offset < 0 ? 0U : (uint32_t)iter.x_offset;
+    meta->y = iter.y_offset < 0 ? 0U : (uint32_t)iter.y_offset;
+    meta->width = iter.width < 0 ? 0U : (uint32_t)iter.width;
+    meta->height = iter.height < 0 ? 0U : (uint32_t)iter.height;
+    meta->dispose = (uint8_t)(iter.dispose_method == WEBP_MUX_DISPOSE_BACKGROUND
+                                 ? 1
+                                 : 0);
+    meta->blend =
+        (uint8_t)(iter.blend_method == WEBP_MUX_NO_BLEND ? 1 : 0);
+    meta->valid = true;
+    WebPDemuxReleaseIterator(&iter);
+    return 1;
 }
 
 void Webp_Backend_AnimDelete(WebpBackendDecoder *decoder)

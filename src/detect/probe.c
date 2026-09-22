@@ -14,6 +14,13 @@
 
 static const char k_kittyGraphicsQuery[] =
     "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+/* After still-image a=q OK: quiet 1x1 base image, then a=f frame that expects
+ * a Gi=31 reply. Same image id as the still-image query (31). */
+static const char k_kittyAnimCreate[] =
+    "\x1b_Gi=31,s=1,v=1,a=T,t=d,f=24,q=2;AAAA\x1b\\";
+static const char k_kittyAnimFrame[] =
+    "\x1b_Gi=31,s=1,v=1,a=f,t=d,f=24;AAAA\x1b\\";
+static const char k_kittyAnimCleanup[] = "\x1b_Ga=d,d=i,i=31,q=2\x1b\\";
 static const char k_da1Query[] = "\x1b[c";
 static const char k_cellQuery[] = "\x1b[16t";
 static const char k_gridQuery[] = "\x1b[18t";
@@ -35,15 +42,78 @@ static void Probe_SetDefaultMetrics(Context *ctx)
     ctx->metricsExact = false;
 }
 
+static bool Probe_AppendQuery(Context *ctx, const char *query);
+
+static bool Probe_SendKittyAnimationProbe(Context *ctx)
+{
+    if (!Probe_AppendQuery(ctx, k_kittyAnimCreate) ||
+        !Probe_AppendQuery(ctx, k_kittyAnimFrame))
+    {
+        return false;
+    }
+
+    return Context_Flush(ctx) == TERMAGE_STATUS_OK;
+}
+
+static void Probe_SendKittyAnimationCleanup(Context *ctx)
+{
+    if (Probe_AppendQuery(ctx, k_kittyAnimCleanup))
+    {
+        (void)Context_Flush(ctx);
+    }
+}
+
+static void Probe_AbandonKittyAnimationWait(Context *ctx)
+{
+    if (ctx == NULL || ctx->probeKittyAnimWaiting == 0)
+    {
+        return;
+    }
+
+    /* Base image may already exist from a=T; delete quietly. Animation stays
+     * unvalidated (conservative timeout / end-without-reply). */
+    ctx->probeKittyAnimWaiting = 0;
+    Probe_SendKittyAnimationCleanup(ctx);
+}
+
 static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
 {
     if (event->kind == RespEvent_KittyGraphics)
     {
-        ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_GRAPHICS;
+        /* Same Gi=31; prefix for still-image and animation replies: the probe
+         * phase (probeKittyAnimWaiting) selects which mask bit to set. */
+        if (ctx->probeKittyAnimWaiting != 0)
+        {
+            ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_ANIMATION;
+            ctx->probeKittyAnimWaiting = 0;
+            Probe_SendKittyAnimationCleanup(ctx);
+        }
+        else if ((ctx->probeResolvedMask &
+                  (PROBE_RESOLVED_KITTY_GRAPHICS |
+                   PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
+        {
+            ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_GRAPHICS;
+
+            if (Probe_SendKittyAnimationProbe(ctx))
+            {
+                ctx->probeKittyAnimWaiting = 1;
+            }
+        }
     }
     else if (event->kind == RespEvent_KittyGraphicsError)
     {
-        ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_GRAPHICS_ERROR;
+        if (ctx->probeKittyAnimWaiting != 0)
+        {
+            ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_ANIMATION_ERROR;
+            ctx->probeKittyAnimWaiting = 0;
+            Probe_SendKittyAnimationCleanup(ctx);
+        }
+        else if ((ctx->probeResolvedMask &
+                  (PROBE_RESOLVED_KITTY_GRAPHICS |
+                   PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
+        {
+            ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_GRAPHICS_ERROR;
+        }
     }
     else if (event->kind == RespEvent_Da1)
     {
@@ -116,6 +186,13 @@ bool Probe_IsComplete(const Context *ctx)
     unsigned mask;
 
     if (ctx == NULL || ctx->probeParser == NULL)
+    {
+        return false;
+    }
+
+    /* Animation reply shares the still-image deadline; do not complete while
+     * the a=f step is outstanding (timeout leaves animation unvalidated). */
+    if (ctx->probeKittyAnimWaiting != 0)
     {
         return false;
     }
@@ -360,6 +437,7 @@ termage_status Probe_Begin(Context *ctx)
     Probe_Discard(ctx);
     Probe_SetDefaultMetrics(ctx);
     ctx->probeResolvedMask = 0;
+    ctx->probeKittyAnimWaiting = 0;
 
     parser = malloc(sizeof *parser);
 
@@ -453,6 +531,10 @@ termage_status Probe_End(Context *ctx)
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
+
+    /* Host-driven end or deadline: abandon a pending a=f wait without marking
+     * animation validated. */
+    Probe_AbandonKittyAnimationWait(ctx);
     ctx->probeActive = 0;
     return TERMAGE_STATUS_OK;
 }
@@ -473,6 +555,7 @@ void Probe_Discard(Context *ctx)
 
     ctx->probeActive = 0;
     ctx->probeResolvedMask = 0;
+    ctx->probeKittyAnimWaiting = 0;
 }
 
 termage_status Probe_ReadPassthrough(Context *ctx, void *data, size_t capacity,

@@ -19,6 +19,168 @@ static void AnimationRenderer_DestroySessionImage(AnimationRenderer *renderer)
     renderer->sessionImage = NULL;
 }
 
+static void AnimationRenderer_DestroyBuffers(AnimationRenderer *renderer)
+{
+    if (renderer == NULL)
+    {
+        return;
+    }
+
+    Buffer_Destroy(&renderer->scratch);
+    Buffer_Destroy(&renderer->payloadBuf);
+    Buffer_Destroy(&renderer->compressedBuf);
+    Buffer_Destroy(&renderer->b64Buf);
+    Buffer_Destroy(&renderer->previousFrame);
+    renderer->previousWidth = 0U;
+    renderer->previousHeight = 0U;
+}
+
+static bool AnimationRenderer_InitBuffers(AnimationRenderer *renderer)
+{
+    if (renderer == NULL)
+    {
+        return false;
+    }
+
+    if (!Buffer_Init(&renderer->scratch, 4096U))
+    {
+        return false;
+    }
+
+    if (!Buffer_Init(&renderer->payloadBuf, 4096U))
+    {
+        Buffer_Destroy(&renderer->scratch);
+        return false;
+    }
+
+    if (!Buffer_Init(&renderer->compressedBuf, 4096U))
+    {
+        Buffer_Destroy(&renderer->payloadBuf);
+        Buffer_Destroy(&renderer->scratch);
+        return false;
+    }
+
+    if (!Buffer_Init(&renderer->b64Buf, 4096U + 16U))
+    {
+        Buffer_Destroy(&renderer->compressedBuf);
+        Buffer_Destroy(&renderer->payloadBuf);
+        Buffer_Destroy(&renderer->scratch);
+        return false;
+    }
+
+    if (!Buffer_Init(&renderer->previousFrame, 0U))
+    {
+        Buffer_Destroy(&renderer->b64Buf);
+        Buffer_Destroy(&renderer->compressedBuf);
+        Buffer_Destroy(&renderer->payloadBuf);
+        Buffer_Destroy(&renderer->scratch);
+        return false;
+    }
+
+    renderer->previousWidth = 0U;
+    renderer->previousHeight = 0U;
+    return true;
+}
+
+static void AnimationRenderer_ClearKittyImageId(AnimationRenderer *renderer,
+                                                Animation *animation)
+{
+    uint32_t imageId;
+    uint8_t slot;
+
+    if (renderer == NULL)
+    {
+        return;
+    }
+
+    imageId = renderer->kittyImageId;
+    renderer->kittyImageId = 0U;
+
+    if (animation != NULL && animation->kittyGraphicsImageId == imageId)
+    {
+        animation->kittyGraphicsImageId = 0U;
+    }
+
+    if (imageId != 0U && renderer->context != NULL &&
+        Context_KittyGraphics_HasId(renderer->context, imageId))
+    {
+        Context_KittyGraphics_UnregisterId(renderer->context, imageId);
+    }
+
+    /* Drop any leftover strategy-D slot registrations without a second a=d
+     * (Stop/DoubleBufferStop already emitted deletes when the session was
+     * live). Safe when ids were already unregistered. */
+    for (slot = 0U; slot < 2U; ++slot)
+    {
+        uint32_t dbId = renderer->kittyDbImageIds[slot];
+
+        renderer->kittyDbImageIds[slot] = 0U;
+        renderer->kittyDbPlacementIds[slot] = 0U;
+        renderer->kittyDbSlotLive[slot] = false;
+
+        if (dbId == 0U || dbId == imageId || renderer->context == NULL)
+        {
+            continue;
+        }
+
+        if (Context_KittyGraphics_HasId(renderer->context, dbId))
+        {
+            Context_KittyGraphics_UnregisterId(renderer->context, dbId);
+        }
+
+        if (animation != NULL && animation->kittyGraphicsImageId == dbId)
+        {
+            animation->kittyGraphicsImageId = 0U;
+        }
+    }
+
+    renderer->kittyDbActive = 0xFFU;
+    renderer->kittyDbPrepared = false;
+}
+
+static termage_status AnimationRenderer_BindKittyImageId(
+    AnimationRenderer *renderer, Animation *animation)
+{
+    uint32_t imageId;
+    termage_status status;
+
+    if (renderer == NULL || animation == NULL || renderer->backend == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    if (renderer->backend->protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+    {
+        return TERMAGE_STATUS_OK;
+    }
+
+    if (animation->kittyGraphicsImageId != 0U &&
+        Context_KittyGraphics_HasId(renderer->context,
+                                    animation->kittyGraphicsImageId))
+    {
+        renderer->kittyImageId = animation->kittyGraphicsImageId;
+        return TERMAGE_STATUS_OK;
+    }
+
+    imageId = Context_KittyGraphics_AllocateId(renderer->context);
+
+    if (imageId == 0U)
+    {
+        return TERMAGE_STATUS_PROTOCOL;
+    }
+
+    status = Context_KittyGraphics_RegisterId(renderer->context, imageId, NULL);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
+
+    renderer->kittyImageId = imageId;
+    animation->kittyGraphicsImageId = imageId;
+    return TERMAGE_STATUS_OK;
+}
+
 static termage_status AnimationRenderer_ComputeTarget(
     AnimationRenderer *renderer, const Animation *animation)
 {
@@ -117,7 +279,7 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
         return status;
     }
 
-    if (!Buffer_Init(&renderer->scratch, 4096U))
+    if (!AnimationRenderer_InitBuffers(renderer))
     {
         renderer->context->rendererTargetValid = false;
         AnimationRenderer_DestroySessionImage(renderer);
@@ -133,7 +295,7 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     if (status != TERMAGE_STATUS_OK)
     {
         renderer->context->rendererTargetValid = false;
-        Buffer_Destroy(&renderer->scratch);
+        AnimationRenderer_DestroyBuffers(renderer);
         AnimationRenderer_DestroySessionImage(renderer);
         free(renderer);
         return status;
@@ -153,12 +315,26 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
             renderer->context->rendererSessionActive = false;
             renderer->context->rendererTargetValid = false;
             renderer->prepared = false;
-            Buffer_Destroy(&renderer->scratch);
+            AnimationRenderer_DestroyBuffers(renderer);
             AnimationRenderer_DestroySessionImage(renderer);
             free(renderer);
             animation->renderer = NULL;
             return status;
         }
+    }
+
+    status = AnimationRenderer_BindKittyImageId(renderer, animation);
+
+    if (status != TERMAGE_STATUS_OK)
+    {
+        renderer->context->rendererSessionActive = false;
+        renderer->context->rendererTargetValid = false;
+        renderer->prepared = false;
+        AnimationRenderer_DestroyBuffers(renderer);
+        AnimationRenderer_DestroySessionImage(renderer);
+        free(renderer);
+        animation->renderer = NULL;
+        return status;
     }
 
     /* DEC save/restore is the session's origin identity. It captures the
@@ -188,7 +364,8 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
 
         Buffer_Clear(&renderer->context->emitBuffer);
         renderer->prepared = false;
-        Buffer_Destroy(&renderer->scratch);
+        AnimationRenderer_ClearKittyImageId(renderer, animation);
+        AnimationRenderer_DestroyBuffers(renderer);
         AnimationRenderer_DestroySessionImage(renderer);
         free(renderer);
         animation->renderer = NULL;
@@ -310,6 +487,7 @@ termage_status AnimationRenderer_Stop(Animation *animation)
 
     if (!renderer->prepared)
     {
+        AnimationRenderer_ClearKittyImageId(renderer, animation);
         AnimationRenderer_DestroySessionImage(renderer);
         renderer->context->rendererTargetValid = false;
         animation->terminalDriven = false;
@@ -321,6 +499,28 @@ termage_status AnimationRenderer_Stop(Animation *animation)
         animation->kittyGraphicsImageId != 0U)
     {
         status = KittyGraphicsAnim_Stop(animation->context, animation);
+    }
+
+    if (renderer->kittyDbPrepared)
+    {
+        termage_status dbStatus = KittyGraphicsAnim_DoubleBufferStop(animation);
+
+        if (status == TERMAGE_STATUS_OK)
+        {
+            status = dbStatus;
+        }
+    }
+    else if (renderer->kittyImageId != 0U && renderer->context != NULL)
+    {
+        termage_status deleteStatus = KittyGraphicsAnim_DeleteImage(
+            renderer->context, renderer->kittyImageId);
+
+        if (status == TERMAGE_STATUS_OK)
+        {
+            status = deleteStatus;
+        }
+
+        AnimationRenderer_ClearKittyImageId(renderer, animation);
     }
 
     if (renderer->backend->StopSession != NULL)
@@ -378,8 +578,11 @@ void AnimationRenderer_Destroy(Animation *animation)
 
     renderer = animation->renderer;
     (void)AnimationRenderer_Stop(animation);
+    /* Stop deletes the terminal image. Any leftover registry entry is dropped
+     * here without a second a=d command. */
+    AnimationRenderer_ClearKittyImageId(renderer, animation);
     AnimationRenderer_DestroySessionImage(renderer);
-    Buffer_Destroy(&renderer->scratch);
+    AnimationRenderer_DestroyBuffers(renderer);
     free(renderer);
     animation->renderer = NULL;
 }

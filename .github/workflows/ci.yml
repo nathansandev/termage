@@ -144,7 +144,6 @@ jobs:
           set -euo pipefail
           # Non-tty CI: scripts must use harness/unit/probecap legs and not
           # hard-fail; exit 77 only when nothing at all is runnable.
-          sh scripts/kitty-conformance.sh
           sh scripts/iterm-conformance.sh
           sh scripts/tmux-conformance.sh
       - name: probecap --kitty-verbose flag
@@ -290,17 +289,15 @@ jobs:
             docs/vendoring.md \
             docs/SECURITY.md \
             docs/formats.md \
-            docs/sixel-conformance.md \
-            docs/iterm-conformance.md \
-            docs/kitty-conformance.md \
-            docs/tmux-conformance.md \
-            docs/abi-review.md \
+            docs/protocols/sixel.md \
+            docs/protocols/iterm2.md \
+            docs/protocols/kitty-graphics.md \
+            docs/protocols/tmux.md \
             vendor/jpeg/SELECTION.md \
             vendor/webp/SOURCELIST.md \
             LICENSE \
             README.md \
             scripts/iterm-conformance.sh \
-             scripts/kitty-conformance.sh \
              scripts/tmux-conformance.sh \
              scripts/sixel-conformance.sh \
              scripts/check-bindings-abi.py \
@@ -321,14 +318,10 @@ jobs:
           grep -q 'kitty_graphics_error: yes' tests/conformance/fake_terminal.c
           grep -q 'TestTwoContextTeardownIsolation' tests/unit/test_kitty_graphics.c
           grep -q 'a=d,d=i' tests/unit/test_kitty_graphics.c
-          grep -q 'protocol-wide `d=a`' docs/kitty-conformance.md
-          grep -q 'Two-context isolation' docs/kitty-conformance.md
-          grep -q 'Soft-freeze' docs/abi-review.md
-          grep -q 'abi-baseline.txt' docs/abi-review.md
+          grep -q 'protocol-wide `d=a`' docs/protocols/kitty-graphics.md
+          grep -q 'Two-context isolation' docs/protocols/kitty-graphics.md
           grep -q 'Feature verification log' docs/terminals.md
-          grep -q 'scripts/kitty-conformance.sh' docs/terminals.md
           test -x scripts/iterm-conformance.sh
-          test -x scripts/kitty-conformance.sh
           test -x scripts/tmux-conformance.sh
           echo "ok: Plan 040/050 conformance/ABI/perf strings present"
       - name: Plan 045 codec policy docs

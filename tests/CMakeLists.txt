@@ -20,6 +20,11 @@ if(TERMAGE_BUILD_TESTS)
         add_test(NAME ${test_name} COMMAND ${test_name})
     endforeach()
 
+    if(TARGET test_kitty_payload)
+        target_include_directories(test_kitty_payload PRIVATE
+            "${CMAKE_SOURCE_DIR}/vendor/miniz")
+    endif()
+
     if(TERMAGE_SVG AND TARGET test_svg)
         target_compile_definitions(test_svg PRIVATE TERMAGE_SVG_EXPECT_RUNTIME=1)
         set_tests_properties(test_svg PROPERTIES SKIP_RETURN_CODE 77
@@ -78,7 +83,8 @@ if(TERMAGE_BUILD_CONFORMANCE)
         C_STANDARD_REQUIRED ON
         C_EXTENSIONS OFF)
 
-    foreach(profile non-scroller scroller kitty-error)
+    foreach(profile non-scroller scroller kitty-error kitty-animation
+                    kitty-basic-only kitty-forced)
         add_test(NAME conformance_fake_terminal_${profile}
                  COMMAND termage_fake_terminal --profile ${profile})
         set_tests_properties(conformance_fake_terminal_${profile}

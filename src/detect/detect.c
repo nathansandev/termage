@@ -481,6 +481,9 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env,
     {
         ctx->protocol = protocol;
         ctx->backend = Backend_Get(protocol);
+        /* Keep basic Kitty when still-image probed OK even if animation was
+         * rejected or timed out; only the animation capability is cleared. */
+        Context_ApplyBackendCapabilities(ctx);
     }
 
     if (ctx != NULL && env != NULL && env->cellOverrideSet != 0)

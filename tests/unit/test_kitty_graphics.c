@@ -1658,6 +1658,16 @@ static int TestRegistryWiresKittyGraphics(void)
     CHECK(backend != NULL);
     CHECK(backend == KittyGraphics_GetVTable());
     CHECK(backend->protocol == TERMAGE_PROTOCOL_KITTY_GRAPHICS);
+    /* Plan 130 capability record (internal). */
+    CHECK(backend->capabilities.kittyGraphicsBasic);
+    CHECK(backend->capabilities.kittyGraphicsAnimation);
+    CHECK(backend->capabilities.kittyGraphicsPartialFrames);
+    CHECK(backend->capabilities.kittyGraphicsFileTransport);
+    CHECK(backend->capabilities.truecolor);
+    CHECK(backend->capabilities.kittyComposition);
+    CHECK(backend->capabilities.kittyPlacementIds);
+    CHECK(!backend->capabilities.kittySharedMemory);
+    CHECK(backend->capabilities.kittyZlib);
     return 0;
 }
 
@@ -1758,20 +1768,22 @@ static int TestStreamingSessionImageLifetime(void)
     CHECK(internal->renderer != NULL);
     sessionImage = internal->renderer->sessionImage;
     CHECK(sessionImage != NULL);
+    CHECK(internal->renderer->kittyImageId != 0U);
     CHECK(ctx->kittyGraphicsLiveCount == 1U);
-    CHECK(ctx->kittyGraphicsLiveIds->image == sessionImage);
-    imageId = sessionImage->kittyGraphicsId;
+    CHECK(Context_KittyGraphics_HasId(ctx, internal->renderer->kittyImageId));
+    imageId = internal->renderer->kittyImageId;
     CHECK(imageId != 0U);
 
     CHECK(termage_animation_tick(animation, nextDue, &nextDue) ==
           TERMAGE_STATUS_OK);
     CHECK(ctx->kittyGraphicsLiveCount == 1U);
-    CHECK(ctx->kittyGraphicsLiveIds->image == sessionImage);
-    CHECK(sessionImage->kittyGraphicsId == imageId);
+    CHECK(internal->renderer->kittyImageId == imageId);
+    CHECK(Context_KittyGraphics_HasId(ctx, imageId));
 
     CHECK(termage_animation_stop(animation) == TERMAGE_STATUS_OK);
     CHECK(ctx->kittyGraphicsLiveCount == 0U);
     CHECK(internal->renderer->sessionImage == NULL);
+    CHECK(internal->renderer->kittyImageId == 0U);
     CHECK(CaptureContainsCString(&capture, "a=d,d=i,i=1,q=2"));
 
     termage_animation_destroy(animation);

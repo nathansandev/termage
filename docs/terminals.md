@@ -41,7 +41,8 @@ or ignored depending on settings.
 | Konsole 22.12+ | yes | yes | no (termage) | — | partial | partial | Env-detected; termage forces `t=d` |
 
 `t=s` shared memory is intentionally **not implemented** (stretch). termage never
-emits it. Live sign-off: run `scripts/kitty-conformance.sh` and record the
+emits it. Live sign-off: follow the Live verification section in
+[protocols/kitty-graphics.md](protocols/kitty-graphics.md) and record the
 terminal version band here when a human verifies placement/z/U.
 
 ### Feature verification log
@@ -51,7 +52,7 @@ terminal version band here when a human verifies placement/z/U.
 | 2026-09-11 | fake PTY `non-scroller` / `scroller` / `kitty-error` | `termage_fake_terminal` + ctest labels `conformance` | Deterministic PASS (E reply surfaces `kitty_graphics_error`) |
 | 2026-09-11 | unit | `test_kitty_graphics` (per-id `d=i`, two-context isolation, U=1) | PASS in unit suite |
 | (live) | iTerm2 / wezTerm / mintty | `scripts/iterm-conformance.sh` | Record version + sizing notes when run |
-| (live) | kitty / ghostty / wezTerm | `scripts/kitty-conformance.sh` | Record version + leak check after teardown |
+| (live) | kitty / ghostty / wezTerm | Live verification in [protocols/kitty-graphics.md](protocols/kitty-graphics.md) | Record version + leak check after teardown |
 | (live) | tmux 3.3+ + outer kitty/ghostty | `scripts/tmux-conformance.sh` | Record `allow-passthrough` + U=1 alignment |
 
 ## Required settings
@@ -122,7 +123,7 @@ environment guess.
 The C viewer accepts the same rendering switch:
 `showpng --dither image.png`. It only affects SIXEL palette remapping; the
 default is off and other protocols ignore it. See
-[sixel-conformance.md](sixel-conformance.md) for the direct-tty scroll query
+[protocols/sixel.md](protocols/sixel.md) for the direct-tty scroll query
 fallback and optional live check.
 
 ## Conformance
@@ -149,14 +150,13 @@ exit 77 + `SKIP:` otherwise):
 
 | Script | Doc |
 | --- | --- |
-| `scripts/iterm-conformance.sh` | [iterm-conformance.md](iterm-conformance.md) |
-| `scripts/kitty-conformance.sh` | [kitty-conformance.md](kitty-conformance.md) |
-| `scripts/tmux-conformance.sh` | [tmux-conformance.md](tmux-conformance.md) |
-| `scripts/sixel-conformance.sh` | [sixel-conformance.md](sixel-conformance.md) |
+| `scripts/iterm-conformance.sh` | [protocols/iterm2.md](protocols/iterm2.md) |
+| `scripts/tmux-conformance.sh` | [protocols/tmux.md](protocols/tmux.md) |
+| `scripts/sixel-conformance.sh` | [protocols/sixel.md](protocols/sixel.md) |
 
 Kitty id lifecycle (per-id `d=i` cleanup, never `d=a`; two-context isolation)
-is enforced in `tests/unit/test_kitty_graphics.c` and re-run by the Kitty/tmux
-conformance scripts when that binary is present.
+is enforced in `tests/unit/test_kitty_graphics.c` and re-run by the tmux
+conformance script when that binary is present.
 
 Live terminal checks, when available, should be recorded in the verification
 log above. Halfblock is the universal baseline and is always available without

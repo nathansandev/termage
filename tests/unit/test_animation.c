@@ -1,4 +1,5 @@
 #include "codec/codec.h"
+#include "detect/probe.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -95,6 +96,54 @@ static void CaptureFree(Capture *capture)
 {
     free(capture->data);
     memset(capture, 0, sizeof *capture);
+}
+
+static size_t CaptureCountCString(const Capture *capture, const char *text)
+{
+    size_t needle = strlen(text);
+    size_t i;
+    size_t count = 0U;
+
+    if (needle == 0U || needle > capture->count)
+    {
+        return 0U;
+    }
+
+    for (i = 0U; i + needle <= capture->count; ++i)
+    {
+        if (memcmp(capture->data + i, text, needle) == 0)
+        {
+            count += 1U;
+        }
+    }
+
+    return count;
+}
+
+static void Test_FillRgba2x2(uint8_t *pixels, uint8_t r, uint8_t g, uint8_t b)
+{
+    int i;
+
+    for (i = 0; i < 4; ++i)
+    {
+        pixels[(size_t)i * 4U + 0U] = r;
+        pixels[(size_t)i * 4U + 1U] = g;
+        pixels[(size_t)i * 4U + 2U] = b;
+        pixels[(size_t)i * 4U + 3U] = 255U;
+    }
+}
+
+static termage_frame_view Test_ViewRgba2x2(uint8_t *pixels)
+{
+    termage_frame_view view = TERMAGE_FRAME_VIEW_INIT;
+
+    view.planes[0] = pixels;
+    view.strides[0] = 8;
+    view.width = 2;
+    view.height = 2;
+    view.plane_count = 1;
+    view.format = TERMAGE_PIXFMT_RGBA32;
+    return view;
 }
 
 static const char *const k_gifPrefixes[] = {
@@ -485,24 +534,244 @@ static int Test_KittyGraphicsProtocolAnimControl(void)
     CHECK(nextDue == 0); /* terminal-driven */
 
     /* Root transmit */
-    CHECK(CaptureContainsCString(&capture, "a=T,f=32"));
+    CHECK(CaptureContainsCString(&capture, "a=T,f=24"));
     /* Frame transmit */
-    CHECK(CaptureContainsCString(&capture, "a=f,f=32"));
+    CHECK(CaptureContainsCString(&capture, "a=f,f=24"));
     /* Root gap control */
     CHECK(CaptureContainsCString(&capture, "a=a,i="));
     CHECK(CaptureContainsCString(&capture, ",r=1,z=40"));
     /* Start animation s=3, infinite v=1 */
     CHECK(CaptureContainsCString(&capture, ",s=3,v=1"));
 
+    CHECK(((Animation *)anim)->renderer != NULL);
+    CHECK(((Animation *)anim)->renderer->kittyImageId != 0U);
+    CHECK(((Animation *)anim)->renderer->kittyImageId ==
+          ((Animation *)anim)->kittyGraphicsImageId);
+
     CaptureClear(&capture);
     CHECK(termage_animation_stop(anim) == TERMAGE_STATUS_OK);
     CHECK(CaptureContainsCString(&capture, ",s=1"));
+    CHECK(CaptureContainsCString(&capture, "a=d,d=i"));
 
     CaptureClear(&capture);
     termage_animation_destroy(anim);
-    /* destroy emits delete */
-    CHECK(CaptureContainsCString(&capture, "a=d,d=i"));
+    /* Session Stop already deleted the image; destroy must not emit a=d. */
+    CHECK(!CaptureContainsCString(&capture, "a=d,d=i"));
 
+    termage_context_destroy(ctx);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static int Test_KittyGraphicsBasicOnlyNoAnimControl(void)
+{
+    termage_context *ctx = NULL;
+    termage_animation *anim = NULL;
+    termage_config config;
+    Capture capture;
+    termage_status status;
+    uint64_t nextDue = 0;
+    uint8_t red[16];
+    uint8_t blue[16];
+    Animation *internal;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_KITTY_GRAPHICS;
+    config.write_fd = -1;
+
+    Test_FillRgba2x2(red, 255U, 0U, 0U);
+    Test_FillRgba2x2(blue, 0U, 0U, 255U);
+
+    status = termage_context_create(&ctx, &config);
+    CHECK(status == TERMAGE_STATUS_OK);
+    {
+        Context *raw = (Context *)ctx;
+
+        raw->metrics.cell_width_px = 8;
+        raw->metrics.cell_height_px = 16;
+        raw->metrics.grid_cols = 80;
+        raw->metrics.grid_rows = 24;
+        raw->metricsExact = true;
+        /* Verified still-image probe without animation: strategy D. */
+        raw->probeResolvedMask = PROBE_RESOLVED_KITTY_GRAPHICS;
+    }
+
+    status = termage_animation_create(ctx, &anim);
+    CHECK(status == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, red, 2, 2, 8, 40) ==
+          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(anim, blue, 2, 2, 8, 40) ==
+          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_set_loop(anim, 0) == TERMAGE_STATUS_OK);
+
+    CaptureClear(&capture);
+    status = termage_animation_play(anim, NULL, 0, &nextDue);
+    CHECK(status == TERMAGE_STATUS_OK);
+    internal = (Animation *)anim;
+    CHECK(nextDue != 0);
+    CHECK(!internal->terminalDriven);
+    CHECK(!CaptureContainsCString(&capture, "a=f,"));
+    CHECK(!CaptureContainsCString(&capture, "a=a,"));
+
+    CaptureClear(&capture);
+    CHECK(termage_animation_tick(anim, nextDue, &nextDue) == TERMAGE_STATUS_OK);
+    CHECK(internal->redrawCount >= 2U);
+    CHECK(!CaptureContainsCString(&capture, "a=f,"));
+    CHECK(!CaptureContainsCString(&capture, "a=a,"));
+
+    CHECK(termage_animation_stop(anim) == TERMAGE_STATUS_OK);
+    termage_animation_destroy(anim);
+    termage_context_destroy(ctx);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static int Test_KittyGraphicsLiveRootEdit(void)
+{
+    termage_context *ctx = NULL;
+    termage_animation *anim = NULL;
+    termage_config config;
+    Capture capture;
+    termage_status status;
+    uint64_t nextDue = 0;
+    uint8_t red[16];
+    uint8_t blue[16];
+    Animation *internal;
+    Context *raw;
+    uint32_t imageId;
+    uint32_t i;
+    termage_frame_view view;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_KITTY_GRAPHICS;
+    config.write_fd = -1;
+
+    Test_FillRgba2x2(red, 255U, 0U, 0U);
+    Test_FillRgba2x2(blue, 0U, 0U, 255U);
+
+    status = termage_context_create(&ctx, &config);
+    CHECK(status == TERMAGE_STATUS_OK);
+    raw = (Context *)ctx;
+    raw->metrics.cell_width_px = 8;
+    raw->metrics.cell_height_px = 16;
+    raw->metrics.grid_cols = 80;
+    raw->metrics.grid_rows = 24;
+    raw->metricsExact = true;
+
+    status = termage_animation_create(ctx, &anim);
+    CHECK(status == TERMAGE_STATUS_OK);
+
+    for (i = 0U; i < 3U; ++i)
+    {
+        view = Test_ViewRgba2x2((i % 2U) == 0U ? red : blue);
+        CHECK(termage_animation_push_frame_copy(anim, &view, (uint64_t)i * 10000000ULL,
+                                                10000000ULL) == TERMAGE_STATUS_OK);
+    }
+
+    CaptureClear(&capture);
+    status = termage_animation_play(anim, NULL, 0, &nextDue);
+    CHECK(status == TERMAGE_STATUS_OK);
+    CHECK(nextDue != 0);
+    internal = (Animation *)anim;
+    CHECK(!internal->terminalDriven);
+    CHECK(internal->renderer != NULL);
+    imageId = internal->renderer->kittyImageId;
+    CHECK(imageId != 0U);
+    CHECK(raw->kittyGraphicsLiveCount == 1U);
+    CHECK(CaptureCountCString(&capture, "a=T") == 1U);
+    CHECK(CaptureContainsCString(&capture, "a=T,i="));
+    CHECK(!CaptureContainsCString(&capture, "a=a,"));
+    CHECK(!CaptureContainsCString(&capture, "a=f,"));
+
+    for (i = 3U; i < 103U; ++i)
+    {
+        view = Test_ViewRgba2x2((i % 2U) == 0U ? red : blue);
+        CHECK(termage_animation_push_frame_copy(anim, &view, (uint64_t)i * 10000000ULL,
+                                                10000000ULL) == TERMAGE_STATUS_OK);
+        status = termage_animation_tick(anim, nextDue, &nextDue);
+        CHECK(status == TERMAGE_STATUS_OK);
+        CHECK(internal->renderer->kittyImageId == imageId);
+        CHECK(raw->kittyGraphicsLiveCount == 1U);
+        CHECK(!internal->terminalDriven);
+    }
+
+    CHECK(CaptureCountCString(&capture, "a=T") == 1U);
+    CHECK(CaptureCountCString(&capture, "a=f,i=") >= 100U);
+    CHECK(CaptureContainsCString(&capture, ",r=1,f=24"));
+    CHECK(!CaptureContainsCString(&capture, "a=a,"));
+    CHECK(raw->kittyGraphicsLiveCount == 1U);
+
+    CaptureClear(&capture);
+    CHECK(termage_animation_stop(anim) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "a=d,d=i"));
+    CHECK(!CaptureContainsCString(&capture, "a=a,"));
+    CHECK(raw->kittyGraphicsLiveCount == 0U);
+    CHECK(internal->renderer->kittyImageId == 0U);
+
+    termage_animation_destroy(anim);
+    termage_context_destroy(ctx);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static int Test_KittyGraphicsLiveStopDeletes(void)
+{
+    termage_context *ctx = NULL;
+    termage_animation *anim = NULL;
+    termage_config config;
+    Capture capture;
+    uint64_t nextDue = 0;
+    uint8_t red[16];
+    uint8_t blue[16];
+    termage_frame_view view;
+    Context *raw;
+    char deleteNeedle[32];
+    int length;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_KITTY_GRAPHICS;
+    config.write_fd = -1;
+
+    Test_FillRgba2x2(red, 255U, 0U, 0U);
+    Test_FillRgba2x2(blue, 0U, 0U, 255U);
+
+    CHECK(termage_context_create(&ctx, &config) == TERMAGE_STATUS_OK);
+    raw = (Context *)ctx;
+    raw->metrics.cell_width_px = 8;
+    raw->metrics.cell_height_px = 16;
+    raw->metrics.grid_cols = 80;
+    raw->metrics.grid_rows = 24;
+    raw->metricsExact = true;
+
+    CHECK(termage_animation_create(ctx, &anim) == TERMAGE_STATUS_OK);
+    view = Test_ViewRgba2x2(red);
+    CHECK(termage_animation_push_frame_copy(anim, &view, 0U, 10000000ULL) ==
+          TERMAGE_STATUS_OK);
+    view = Test_ViewRgba2x2(blue);
+    CHECK(termage_animation_push_frame_copy(anim, &view, 10000000ULL,
+                                             10000000ULL) == TERMAGE_STATUS_OK);
+
+    CHECK(termage_animation_play(anim, NULL, 0, &nextDue) == TERMAGE_STATUS_OK);
+    length = snprintf(deleteNeedle, sizeof deleteNeedle, "a=d,d=i,i=%u",
+                      ((Animation *)anim)->renderer->kittyImageId);
+    CHECK(length > 0 && (size_t)length < sizeof deleteNeedle);
+
+    CaptureClear(&capture);
+    CHECK(termage_animation_stop(anim) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, deleteNeedle));
+    CHECK(!CaptureContainsCString(&capture, "a=a,"));
+    CHECK(raw->kittyGraphicsLiveCount == 0U);
+
+    termage_animation_destroy(anim);
     termage_context_destroy(ctx);
     CaptureFree(&capture);
     return 0;
@@ -568,7 +837,11 @@ int main(void)
     if (Test_GifMultiFrame() != 0 || Test_GifDisposal3() != 0 ||
         Test_WebpAnim() != 0 || Test_HostLoopVirtualClock() != 0 ||
         Test_HostLoopNearUint64Max() != 0 ||
-        Test_KittyGraphicsProtocolAnimControl() != 0 || Test_FeedAndStaticGifStillWorks() != 0 ||
+        Test_KittyGraphicsProtocolAnimControl() != 0 ||
+        Test_KittyGraphicsBasicOnlyNoAnimControl() != 0 ||
+        Test_KittyGraphicsLiveRootEdit() != 0 ||
+        Test_KittyGraphicsLiveStopDeletes() != 0 ||
+        Test_FeedAndStaticGifStillWorks() != 0 ||
         Test_ByteBudgetRejects() != 0)
     {
         return 1;

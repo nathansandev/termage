@@ -383,7 +383,8 @@ static const BackendVTable s_iterm2VTable = {
     Iterm2_ClearScreen,
     Iterm2_ClearRegion,
     Iterm2_DeleteAll,
-    {false, false, false, false, false, true, false, false, false},
+    {false, false, false, false, false, true, false, false, false, false,
+     false, false, false},
     NULL,
     NULL
 };

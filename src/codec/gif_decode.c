@@ -1280,6 +1280,15 @@ static termage_status Gif_DecodeInternal(Context *context, const uint8_t *data,
                 {
                     goto fail;
                 }
+
+                status = Animation_SetLastFrameSource(
+                    animation, (uint32_t)left, (uint32_t)top,
+                    (uint32_t)frameWidth, (uint32_t)frameHeight, disposal, 0u);
+
+                if (status != TERMAGE_STATUS_OK)
+                {
+                    goto fail;
+                }
             }
 
             prevDisposal = disposal;

@@ -19,6 +19,9 @@ extern "C"
 #define PROBE_RESOLVED_XTGETTCAP 0x20
 #define PROBE_RESOLVED_CURSOR 0x40
 #define PROBE_RESOLVED_KITTY_GRAPHICS_ERROR 0x80
+/* Second-step Kitty animation probe (a=f after still-image a=q OK). */
+#define PROBE_RESOLVED_KITTY_ANIMATION 0x100
+#define PROBE_RESOLVED_KITTY_ANIMATION_ERROR 0x200
 
 /* Which queries Probe_Begin emits. 0 on Context.probeQueryMask means ALL. */
 #define PROBE_QUERY_KITTY_GRAPHICS 0x01

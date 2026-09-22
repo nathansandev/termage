@@ -433,7 +433,8 @@ static const BackendVTable s_halfblockVTable = {
     Halfblock_ClearScreen,
     Halfblock_ClearRegion,
     Halfblock_DeleteAll,
-    {false, false, false, false, false, false, false, true, false},
+    {false, false, false, false, false, false, false, true, false, false,
+     false, false, false},
     NULL,
     NULL
 };

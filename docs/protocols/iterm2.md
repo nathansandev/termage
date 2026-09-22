@@ -1,4 +1,4 @@
-# iTerm2 (OSC 1337) conformance
+# iTerm2 inline image support
 
 iTerm2 inline images are an escape-stream protocol. termage therefore splits
 checks into deterministic harness work and optional live smoke.
@@ -13,7 +13,7 @@ checks into deterministic harness work and optional live smoke.
 | Fake PTY non-scroller | `termage_fake_terminal --profile non-scroller` | Probe/passthrough hygiene shared by OSC draws |
 
 Build the harness with `-DTERMAGE_BUILD_CONFORMANCE=ON` (see
-[terminals.md](terminals.md)).
+[terminals.md](../terminals.md)).
 
 ## Optional live script
 
@@ -36,7 +36,7 @@ Environment overrides:
 
 ## Live feature verification
 
-Record results by terminal and version in [terminals.md](terminals.md). At
+Record results by terminal and version in [terminals.md](../terminals.md). At
 minimum verify:
 
 1. Cell sizing (`width=N` / `height=M`) matches placement cols/rows.

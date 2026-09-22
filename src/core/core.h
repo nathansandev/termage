@@ -116,6 +116,11 @@ typedef struct BackendCapabilities
     bool iterm2Multipart;
     bool truecolor;
     bool synchronizedOutput;
+    /* Plan 130 Kitty premium flags (internal; not public ABI). */
+    bool kittyComposition;   /* frame composition a=c (0.22.0+) */
+    bool kittyPlacementIds;  /* placement ids p= (0.19.3+) */
+    bool kittySharedMemory;  /* shared-memory transport t=s (kept off) */
+    bool kittyZlib;          /* zlib compression o=z */
 } BackendCapabilities;
 
 typedef struct BackendVTable
@@ -184,6 +189,10 @@ typedef struct Context
     struct RespParser *sixelParser;
     int probeActive;
     int probeResolvedMask;
+    /* 1 while waiting for the Kitty animation (a=f) probe reply after a
+     * successful still-image (a=q) answer. Distinguished by probe state, not
+     * by the shared Gi=31; response prefix. */
+    int probeKittyAnimWaiting;
     bool tmuxWrap;
 
     /* Optional SVG runtime. The slot is opaque here so the core/context ABI
@@ -242,6 +251,10 @@ void Context_Deinit(Context *context);
 termage_status Context_Emit(Context *context, const void *data, size_t size);
 termage_status Context_Flush(Context *context);
 termage_status Context_ResolveBackend(Context *context);
+/* Copy backend->capabilities onto the context, then gate Kitty animation on
+ * a positive PROBE_RESOLVED_KITTY_ANIMATION bit when any Kitty probe bit is
+ * present. */
+void Context_ApplyBackendCapabilities(Context *context);
 const BackendVTable *Backend_Get(termage_protocol protocol);
 uint32_t Context_KittyGraphics_AllocateId(Context *context);
 bool Context_KittyGraphics_HasId(const Context *context, uint32_t id);
@@ -275,13 +288,38 @@ termage_status Writer_EndSynchronized(Context *context);
  * this single bound covers them. Matches TERMAGE_MAX_FILE_BYTES (512 MiB). */
 #define TERMAGE_ANIMATION_MAX_TOTAL_BYTES (512u * 1024u * 1024u)
 
+/* Kitty partial-frame heuristic (strategy C). Choose a dirty/source rectangle
+ * when partialSize < fullSize * THRESHOLD - CPU_PENALTY. THRESHOLD is the
+ * packet-size ratio; CPU_PENALTY is a fixed byte stand-in for analyzer +
+ * composition cost. Both are compile-time constants so the choice is a pure
+ * function of the frame bytes (no timing or randomness). */
+#define TERMAGE_KITTY_PARTIAL_THRESHOLD 0.9
+#define TERMAGE_KITTY_PARTIAL_CPU_PENALTY 64U
+
 typedef struct AnimFrame
 {
     uint8_t *pixels; /* owned: tightly packed RGBA8, width * 4 stride */
     uint32_t delayMs;
     uint64_t ptsNs;
     uint64_t durationNs;
+    /* Optional source rectangle from the container (GIF image descriptor,
+     * WebP frame rect). (0,0,0,0) means unknown / full canvas. */
+    uint32_t sourceX;
+    uint32_t sourceY;
+    uint32_t sourceW;
+    uint32_t sourceH;
+    uint8_t disposal; /* 0 = unknown/default */
+    uint8_t blend; /* 0 = unknown/default */
 } AnimFrame;
+
+typedef struct KittyAnimDirtyRect
+{
+    uint32_t x;
+    uint32_t y;
+    uint32_t w;
+    uint32_t h;
+    uint32_t changedPixels;
+} KittyAnimDirtyRect;
 
 typedef struct AnimationFrameRef AnimationFrameRef;
 
@@ -365,11 +403,28 @@ typedef struct AnimationRenderer
     uint32_t targetCellRow;
     uint32_t targetCellCols;
     uint32_t targetCellRows;
-    Buffer scratch; /* reused for session control and backend preparation */
+    Buffer scratch; /* reused packet stream for Kitty anim transmit */
+    Buffer payloadBuf; /* packed RGB24/RGBA32 frame payload */
+    Buffer compressedBuf; /* optional zlib (o=z) working buffer */
+    Buffer b64Buf; /* per-chunk Base64 encode scratch */
+    Buffer previousFrame; /* last live-submitted RGBA8 canvas (dirty analyzer) */
+    uint32_t previousWidth;
+    uint32_t previousHeight;
     Image *sessionImage; /* heap-owned; stable while a backend session draws */
+    uint32_t kittyImageId; /* 0 = unallocated; session-owned Kitty identity */
     bool prepared;
     bool originCaptured;
     bool terminalDriven;
+
+    /* Strategy D: host-paced double-buffer fallback for basic Kitty without
+     * validated animation/edit, including streaming frames. Two image
+     * identities (and optional placement ids) alternate; never issues a=f /
+     * a=a. Internal only — no public ABI. */
+    bool kittyDbPrepared;
+    uint8_t kittyDbActive; /* 0 or 1 when a slot is visible; 0xFF = none */
+    uint32_t kittyDbImageIds[2];
+    uint32_t kittyDbPlacementIds[2]; /* 0 when kittyPlacementIds is false */
+    bool kittyDbSlotLive[2]; /* terminal still holds this slot's image */
 } AnimationRenderer;
 
 termage_status AnimationRenderer_Prepare(Animation *animation);
@@ -383,6 +438,13 @@ void Animation_Destroy(Animation *animation);
 termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
                                    uint32_t width, uint32_t height,
                                    uint32_t stride, uint32_t delayMs);
+/* Internal: attach container source-rect metadata to the last fed frame.
+ * (0,0,0,0) source dimensions mean unknown / full canvas. Does not change
+ * the public termage_animation_feed_frame ABI. */
+termage_status Animation_SetLastFrameSource(Animation *animation,
+                                            uint32_t sourceX, uint32_t sourceY,
+                                            uint32_t sourceW, uint32_t sourceH,
+                                            uint8_t disposal, uint8_t blend);
 termage_status Animation_PushFrameCopy(Animation *animation,
                                        const termage_frame_view *view,
                                        uint64_t ptsNs, uint64_t durationNs);
@@ -414,11 +476,40 @@ termage_status Animation_Tick(Animation *animation, uint64_t nowMs,
 termage_status Animation_Stop(Animation *animation);
 
 /* Kitty graphics protocol animation transmit + control
- * (src/backends/kitty_graphics_anim.c). */
-termage_status KittyGraphicsAnim_Play(Context *context, Animation *animation,
-                              const termage_placement *placement);
+ * (src/backends/kitty_graphics_anim.c). Finite preload uses the prepared
+ * renderer session identity (kittyImageId + placement). Live streaming
+ * edits the root frame in place without a=a control commands. */
+termage_status KittyGraphicsAnim_Play(Animation *animation);
 termage_status KittyGraphicsAnim_Stop(Context *context, Animation *animation);
+termage_status KittyGraphicsAnim_DeleteImage(Context *context, uint32_t imageId);
 termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation);
+termage_status KittyGraphicsAnim_LivePrepare(Animation *animation);
+termage_status KittyGraphicsAnim_LiveSubmit(Animation *animation);
+
+/* Strategy D: synchronized (or conservative) double-buffer host-paced
+ * fallback for finite and streaming basic-only Kitty sessions. Prepare may
+ * soft-fail (returns non-OK) so the caller keeps the single-image
+ * AnimationRenderer_Submit path. Never enables t=s or file transport. */
+termage_status KittyGraphicsAnim_DoubleBufferPrepare(Animation *animation);
+termage_status KittyGraphicsAnim_DoubleBufferSubmit(Animation *animation);
+termage_status KittyGraphicsAnim_DoubleBufferStop(Animation *animation);
+
+/* Test-only: next N double-buffer uploads fail before encoding so the old
+ * visible slot is retained. Production callers must leave this at zero. */
+void KittyGraphicsAnim_DoubleBufferDebugFailUploads(uint32_t count);
+
+/* Dirty-rectangle analyzer: bounding box of RGBA8 pixels that differ between
+ * two consecutive full canvases. O(width*height), no allocation. An empty
+ * rect (w==0 || h==0) means the frames are identical. */
+void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
+                                        const uint8_t *currRgba, uint32_t width,
+                                        uint32_t height,
+                                        KittyAnimDirtyRect *outRect);
+
+/* Pure cost comparison used by the partial-frame heuristic:
+ * partialSize < fullSize * TERMAGE_KITTY_PARTIAL_THRESHOLD
+ *                - TERMAGE_KITTY_PARTIAL_CPU_PENALTY. */
+bool KittyGraphicsAnim_PartialIsCheaper(size_t partialSize, size_t fullSize);
 
 /* ------------------------------ helpers -------------------------------- */
 
