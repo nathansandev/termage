@@ -1,17 +1,17 @@
-# Language bindings and release bundle
+# Language bindings and consumer integration
 
-Termage can be used from C, C++, Rust, and Go on Unix systems. The release
-bundle is a ready-to-copy release of the library for C, C++, and Rust: there
-is no system install, no pkg-config, and no publication step. Where an
-installed system library exists, an explicit opt-in is documented for Go
-below.
+termage provides a C ABI and language bindings for C++, Rust, and Go on Unix
+systems. For application developers building termage with their application,
+the recommended path is to vendor the release bundle and compile its C
+amalgamation. System installation is intended for distro packaging and system
+integration; see [System integration and release packaging](system-integration.md).
 
 ## Getting the bundle
 
 C, C++, and Rust all start from the same release bundle placed at
 `thirdparty/termage/` inside your project. There are two ways to get it:
 
-**Option 1: generate the bundle folder (fast, recommended)**
+**Generate the bundle folder (recommended)**
 
 ```sh
 make bundle
@@ -25,29 +25,8 @@ mkdir -p thirdparty
 cp -a dist/bundle thirdparty/termage
 ```
 
-**Option 2: use the release archive**
-
-Build the complete local release archive set with:
-
-```sh
-make release
-```
-
-This runs `scripts/make-release.sh` and writes the archives and their
-`.sha256` files under `dist/release/`, including the amalgamation, bundle, and
-source archives. The bundle archive is
-`dist/release/termage-<version>-bundle.tar.gz` (for example
-`termage-0.1.0-bundle.tar.gz`). It contains one top-level folder
-named `termage-<version>-bundle`, so extract it and then rename that folder:
-
-```sh
-mkdir -p thirdparty
-tar -xzf dist/release/termage-*-bundle.tar.gz -C thirdparty
-mv thirdparty/termage-*-bundle thirdparty/termage
-```
-
-Both paths give you the same layout, and neither requires a system install,
-pkg-config, or any publication step:
+The bundle can also be extracted from the release archive. It contains one
+top-level folder named `termage-<version>-bundle`:
 
 ```text
 thirdparty/termage/
@@ -56,126 +35,88 @@ thirdparty/termage/
   CMakeLists.txt         optional CMake entry point
   cpp/include/termage/   header-only C++ wrapper
   rust/                  the Rust crate and its low-level sys crate
+  vendor-licenses/       vendored dependency licenses
 ```
 
-Everything the library needs is already built into `termage.c`, including the
-image decoders. You never install termage system-wide.
+The bundle's CMake entry point defines a static target. It is not the source
+project's system install, which provides libraries, a header, and pkg-config
+metadata. The amalgamation includes vendored image decoders and does not use
+system JPEG, WebP, or SVG selections.
 
 ## C
 
-Compile your application together with the bundled C file in one command:
-
-```c
-/* snippet: bindings-c */
-#include "termage.h"
-
-const char *consumer_termage_version(void)
-{
-    return termage_version();
-}
-```
+For a C application, compile the bundled amalgamation with the application.
+This self-contained example builds and runs without producing output:
 
 ```sh
+cat > app.c <<'EOF'
+#include "termage.h"
+
+int main(void)
+{
+    return termage_version() == NULL;
+}
+EOF
 cc -std=c17 -Ithirdparty/termage app.c thirdparty/termage/termage.c -lm -o app
+./app
 ```
 
-The `-I` flag points the compiler at `thirdparty/termage` so
-`#include "termage.h"` finds the bundled header. The `-lm` flag links the
-standard C math functions that ship with your operating system's compiler; it
-is not a termage library, and on systems where math already lives in libc the
-flag is simply redundant.
+The `-lm` flag links the standard C math library. The bundle's CMake entry
+point can instead be added to a consumer project with
+`add_subdirectory(thirdparty/termage)`, then linked using
+`target_link_libraries(app PRIVATE termage::termage)`.
 
 ## C++
 
-C++ uses a header-only wrapper, so there is nothing extra to build beyond the
-same C file. Include the wrapper header and link your program against the
-compiled C file:
-
-```cpp
-#include <termage/termage.hpp>
-```
+The bundle includes a header-only C++20 wrapper at
+`<termage/termage.hpp>`. This self-contained example compiles the C source as
+C17, compiles the C++ application as C++20, and runs without output:
 
 ```sh
+cat > app.cpp <<'EOF'
+#include <termage/termage.hpp>
+int main() { return 0; }
+EOF
 cc -std=c17 -Ithirdparty/termage -c thirdparty/termage/termage.c -o termage.o
 c++ -std=c++20 -Ithirdparty/termage/cpp/include -Ithirdparty/termage \
     app.cpp termage.o -lm -o app
+./app
 ```
 
-The first command compiles the library once. The second compiles your
-application and links it. The `-lm` note from the C section applies here too.
-
-If your project uses CMake, the bundle ships an entry point you can add
-directly:
-
-```cmake
-add_subdirectory(thirdparty/termage)
-target_link_libraries(app PRIVATE termage::termage)
-```
+The `-lm` link requirement is the same as in the C example.
 
 ## Rust
 
-Add the bundled crate as a plain local dependency. The path never uses `..`:
-
-```toml
-[dependencies]
-termage = { path = "thirdparty/termage/rust" }
-```
-
-```rust
-// snippet: bindings-rust
-pub fn bundled_version_is_available() {
-    assert_eq!(termage::version(), termage::VERSION_STRING);
-}
-```
-
-The bundled crate compiles `thirdparty/termage/termage.c` automatically during
-`cargo build`, so a working C compiler is required. The crates are marked
-`publish = false` and stay local: no system install, no pkg-config, and no
-publication to crates.io or any other registry.
+The bundle provides local Rust crates under `thirdparty/termage/rust/`. Add
+`termage = { path = "thirdparty/termage/rust" }` as a local dependency. The
+bundled crate compiles `thirdparty/termage/termage.c` during `cargo build`, so a
+working C compiler is required. The crates are marked `publish = false` and
+are not published to a registry. See the [Rust binding guide](../bindings/rust/README.md)
+for API details.
 
 ## Go
 
-Import the module by its path:
-
-```go
-import "github.com/nathansandev/termage/bindings/go"
-```
-
-The package name is `termage`. By default the package compiles its own copy of
-the library (`contrib/termage.c` inside the module) through cgo, so Go needs
-CGO enabled and a working C compiler, and it works on Unix only. Windows and
-a pure-Go build are not supported.
-
-From a project next to the termage checkout, point Go at your local copy:
-
-```sh
-go mod edit -replace github.com/nathansandev/termage/bindings/go=../termage/bindings/go
-go get github.com/nathansandev/termage/bindings/go
-```
-
-If you already have an installed termage library and pkg-config, you can opt
-into linking it instead:
-
-```sh
-go test -tags termage_system ./...
-```
-
-The default mode has no system install, no pkg-config, and no
-`LD_LIBRARY_PATH`, and nothing is published: the module is consumed from your
-local checkout or a local replacement.
+The Go package is a Unix-only cgo module imported as
+`github.com/nathansandev/termage/bindings/go`. Its default mode compiles the
+module's committed amalgamation and requires CGO and a C compiler. A local
+replacement can point to the module in a termage checkout. The optional
+`termage_system` build tag links an installed library through pkg-config. The
+release bundle covers C, C++, and Rust, not Go. See the
+[Go binding guide](../bindings/go/README.md) for module setup.
 
 ## Release bundle
 
-`make bundle` runs `python3 tools/make_release_bundle.py` and produces the
-default `dist/bundle/` folder. To create the release archives under
-`dist/release/`, run `make release`.
-Copy the folder, or extract and rename the archive folder, as described in
-Getting the bundle. To verify the generated bundle matches the current
-sources, run:
+`make release` creates local amalgamation, bundle, and source archives with
+SHA-256 sidecars under `dist/release/`; it does not publish them. The bundle
+archive is `termage-<version>-bundle.tar.gz` and contains a top-level
+`termage-<version>-bundle` folder. The amalgamation archive includes
+`termage.c`, `termage.h`, license files, and `README.txt`.
+
+To verify the generated bundle matches the current sources, run:
 
 ```sh
 bash scripts/check-release-bundle.sh
 ```
 
-The bundle is a local release artifact: no system package, no pkg-config
-file, and no publication step are part of the workflow.
+Vendor source provenance and codec update guidance are documented with the
+distribution workflow in [System integration and release packaging](system-integration.md).

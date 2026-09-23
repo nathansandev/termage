@@ -19,7 +19,7 @@ Within a minor version (`0.1.x`):
 Additive changes inside `0.1.x` do not bump SOVERSION. This matches Plan 000
 (“SOVERSION = minor until the freeze”); a later release may switch to a
 major-based scheme only by updating CMake, this section, and
-`docs/packaging.md` together.
+`docs/system-integration.md` together.
 
 Baseline symbol list: `scripts/abi-baseline.txt` (a frozen ABI baseline for
 public `termage_*` functions; newer additive functions are not necessarily in

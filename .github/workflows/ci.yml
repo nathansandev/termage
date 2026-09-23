@@ -285,8 +285,7 @@ jobs:
             docs/api.md \
             docs/embedding.md \
             docs/terminals.md \
-            docs/packaging.md \
-            docs/vendoring.md \
+            docs/system-integration.md \
             docs/bindings.md \
             docs/SECURITY.md \
             docs/formats.md \
@@ -336,18 +335,18 @@ jobs:
           grep -q 'CMYK' docs/formats.md
           grep -q 'FF D8 FF' docs/formats.md
           grep -q 'qoif' docs/formats.md
-          # packaging.md: CMake knobs + probecap codec fields.
-          grep -q 'TERMAGE_JPEG' docs/packaging.md
-          grep -q 'TERMAGE_WEBP' docs/packaging.md
-          grep -q 'jpeg_backend' docs/packaging.md
-          grep -q 'webp_backend' docs/packaging.md
-          grep -q 'Requires.private' docs/packaging.md
-          # vendoring.md: pins, bump policy, amalgamation always-vendor.
-          grep -q 'bump policy' docs/vendoring.md
-          grep -q 'libwebp' docs/vendoring.md
-          grep -q 'SELECTION.md' docs/vendoring.md
-          grep -q 'SOURCELIST.md' docs/vendoring.md
-          grep -q 'amalgamation' docs/vendoring.md
+          # system-integration.md: CMake knobs and pkg-config requirements.
+          grep -q 'TERMAGE_JPEG' docs/system-integration.md
+          grep -q 'TERMAGE_WEBP' docs/system-integration.md
+          grep -q 'jpeg_backend' docs/system-integration.md
+          grep -q 'webp_backend' docs/system-integration.md
+          grep -q 'Requires.private' docs/system-integration.md
+          # Codec provenance and amalgamation guidance.
+          grep -q 'patch releases' docs/system-integration.md
+          grep -q 'libwebp' docs/system-integration.md
+          grep -q 'SELECTION.md' docs/system-integration.md
+          grep -q 'SOURCELIST.md' docs/system-integration.md
+          grep -q 'amalgamation' docs/bindings.md
           # Sample keeps the showpng name and documents --format=.
           grep -q -- '--format=auto|png|jpeg|webp' samples/c/showpng.c
           grep -q 'SHOW_FORMAT_QOI' samples/c/showpng.c
@@ -360,7 +359,7 @@ jobs:
           set -euo pipefail
           grep -q 'TERMAGE_SVG=ON' README.md
           grep -q 'TERMAGE_SVG=OFF' docs/formats.md
-          grep -q 'dlopen' docs/packaging.md
+          grep -q 'dlopen' docs/system-integration.md
           grep -q 'premultiplied' docs/formats.md
           grep -q 'iTerm2' docs/formats.md
           test -f src/codec/svg.c

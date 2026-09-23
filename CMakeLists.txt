@@ -12,8 +12,8 @@ set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-# SOVERSION tracks the minor component until a post-freeze policy change
-# (Plan 000 / docs/api.md / docs/packaging.md). For 0.1.x → SONAME .so.1.
+# SOVERSION tracks the minor component.
+# See docs/api.md and docs/system-integration.md. For 0.1.x, SONAME is .so.1.
 # Additive ABI changes within the minor series do not bump SOVERSION.
 set(TERMAGE_SOVERSION ${PROJECT_VERSION_MINOR})
 
