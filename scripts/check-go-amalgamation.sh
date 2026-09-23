@@ -17,8 +17,8 @@ fi
 python3 tools/amalgamate.py --out-dir "$tmp" --version "$version" >/dev/null
 
 for file in termage.c termage.h; do
-    if ! cmp -s "$tmp/$file" "bindings/go/contrib/$file"; then
-        printf 'error: bindings/go/contrib/%s is stale\n' "$file" >&2
+    if ! cmp -s "$tmp/$file" "bindings/go/internal/native/$file"; then
+        printf 'error: bindings/go/internal/native/%s is stale\n' "$file" >&2
         exit 1
     fi
 done
@@ -57,12 +57,12 @@ go_value() {
 
 for name in MAJOR MINOR PATCH STRING; do
     include_value=$(header_value "$name" include/termage.h)
-    contrib_value=$(header_value "$name" bindings/go/contrib/termage.h)
+    native_value=$(header_value "$name" bindings/go/internal/native/termage.h)
     go_version=$(go_value "$name")
-    if [[ -z "$include_value" || "$include_value" != "$contrib_value" ||
+    if [[ -z "$include_value" || "$include_value" != "$native_value" ||
         "$include_value" != "$go_version" ]]; then
-        printf 'error: version coupling mismatch for %s: include=%s contrib=%s go=%s\n' \
-            "$name" "$include_value" "$contrib_value" "$go_version" >&2
+        printf 'error: version coupling mismatch for %s: include=%s native=%s go=%s\n' \
+            "$name" "$include_value" "$native_value" "$go_version" >&2
         exit 1
     fi
 done

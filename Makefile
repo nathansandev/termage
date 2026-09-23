@@ -13,7 +13,7 @@
 IMG  ?= samples/data/chicky_512.png
 COLS ?= 40
 
-.PHONY: lib c-sample-build c-sample-run cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-contrib-sync go-sample-build go-sample-run bundle release help
+.PHONY: lib c-sample-build c-sample-run cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync go-sample-build go-sample-run bundle release help
 
 # Configure (if needed) and build libtermage.a via CMake. No-op when up to date.
 lib:
@@ -53,8 +53,8 @@ rust-sample-build:
 rust-sample-run: rust-sample-build
 	cd bindings/rust && cargo run -q -p termage --example showpng -- ../../$(IMG) $(COLS)
 
-# Refresh the committed Go binding amalgamation.
-go-contrib-sync:
+# Refresh the generated Go binding amalgamation.
+go-amalgamation-sync:
 	bash scripts/sync-go-amalgamation.sh
 
 # Build the Go showpng sample -> build/showpng_go (workdir samples/go/showpng)
@@ -88,7 +88,7 @@ help:
 	@echo "  cpp-test-run   - run the C++ binding tests (repo-root fixtures)"
 	@echo "  rust-sample-build - build the Rust showpng example (cargo, workdir bindings/rust)"
 	@echo "  rust-sample-run   - run the Rust sample: cargo run --example showpng -- ../../\$$(IMG) \$$(COLS)"
-	@echo "  go-contrib-sync   - refresh the committed Go binding amalgamation"
+	@echo "  go-amalgamation-sync - refresh the generated Go binding amalgamation"
 	@echo "  go-sample-build - build the Go showpng sample -> build/showpng_go"
 	@echo "  go-sample-run   - run the Go sample: build/showpng_go \$$(IMG) \$$(COLS)"
 	@echo "  bundle          - generate the C, C++, and Rust bundle folder dist/bundle"

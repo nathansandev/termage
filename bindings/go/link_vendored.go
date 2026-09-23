@@ -6,8 +6,8 @@
 package termage
 
 /*
-#cgo CFLAGS: -std=c17 -I${SRCDIR}/contrib -Wno-pragmas
+#cgo CFLAGS: -std=c17 -I${SRCDIR}/internal/native -Wno-pragmas
 #cgo LDFLAGS: -lm
-#include "contrib/termage.c"
+#include "internal/native/termage.c"
 */
 import "C"

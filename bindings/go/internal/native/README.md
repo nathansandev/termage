@@ -1,4 +1,4 @@
-# Vendored C implementation
+# Generated native implementation
 
 `termage.c` and `termage.h` are the deterministic amalgamation generated from
 the repository sources and vendored codecs by `tools/amalgamate.py`. The Go

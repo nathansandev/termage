@@ -7,9 +7,10 @@ import is:
 import "github.com/nathansandev/termage/bindings/go"
 ```
 
-The default link mode is vendored. The module contains `contrib/termage.c` and
-`contrib/termage.h`, so cgo compiles the C implementation as part of a normal
-Go build. No system `libtermage`, pkg-config, or `LD_LIBRARY_PATH` is needed.
+The default link mode is vendored. The module contains the generated native
+implementation in `internal/native/termage.c` and `internal/native/termage.h`,
+so cgo compiles it as part of a normal Go build. No system `libtermage`,
+pkg-config, or `LD_LIBRARY_PATH` is needed.
 
 CGO and a working C compiler are required. The package uses Unix build
 constraints and does not support Windows or a pure-Go build.
@@ -36,7 +37,7 @@ ownership or invoke the callback.
 Refresh the committed amalgamation from the repository root with:
 
 ```sh
-make go-contrib-sync
+make go-amalgamation-sync
 ```
 
 The Go module is an in-tree and local-replacement dependency. It is not

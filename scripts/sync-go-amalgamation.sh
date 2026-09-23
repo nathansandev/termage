@@ -12,5 +12,5 @@ if [[ -z "$VERSION" ]]; then
 fi
 
 exec python3 tools/amalgamate.py \
-    --out-dir bindings/go/contrib \
+    --out-dir bindings/go/internal/native \
     --version "$VERSION"
