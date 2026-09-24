@@ -56,10 +56,7 @@ require_equal() {
     fi
 }
 
-version="$(macro_value TERMAGE_VERSION_STRING include/termage.h)"
-if [[ -z "$version" ]]; then
-    fail "error: TERMAGE_VERSION_STRING is missing from include/termage.h"
-fi
+version="$(sh scripts/version.sh full)"
 
 bundle_a="$tmp/bundle-a"
 bundle_b="$tmp/bundle-b"
@@ -90,20 +87,29 @@ for macro in \
     TERMAGE_VERSION_MINOR \
     TERMAGE_VERSION_PATCH \
     TERMAGE_VERSION_STRING; do
-    expected="$(macro_value "$macro" include/termage.h)"
+    case "$macro" in
+        TERMAGE_VERSION_STRING) expected="$version" ;;
+        TERMAGE_VERSION_MAJOR) expected="$(sh scripts/version.sh major)" ;;
+        TERMAGE_VERSION_MINOR) expected="$(sh scripts/version.sh minor)" ;;
+        TERMAGE_VERSION_PATCH) expected="$(sh scripts/version.sh patch)" ;;
+    esac
     actual="$(macro_value "$macro" "$bundle_a/termage.h")"
     require_equal "$macro" "$expected" "$actual"
 done
 
-sys_source="$bundle_a/rust/sys/src/lib.rs"
 for constant in \
     TERMAGE_VERSION_MAJOR \
     TERMAGE_VERSION_MINOR \
     TERMAGE_VERSION_PATCH \
     TERMAGE_VERSION_STRING; do
-    expected="$(macro_value "$constant" include/termage.h)"
-    actual="$(rust_constant_value "$constant" "$sys_source")"
-    require_equal "$constant in vendored Rust FFI" "$expected" "$actual"
+    case "$constant" in
+        TERMAGE_VERSION_STRING) expected="$version" ;;
+        TERMAGE_VERSION_MAJOR) expected="$(sh scripts/version.sh major)" ;;
+        TERMAGE_VERSION_MINOR) expected="$(sh scripts/version.sh minor)" ;;
+        TERMAGE_VERSION_PATCH) expected="$(sh scripts/version.sh patch)" ;;
+    esac
+    actual="$(rust_constant_value "$constant" "$bundle_a/rust/sys/src/version_generated.rs")"
+    require_equal "Rust binding $constant" "$expected" "$actual"
 done
 
 for manifest in "$bundle_a/rust/Cargo.toml" "$bundle_a/rust/sys/Cargo.toml"; do
@@ -119,6 +125,9 @@ if ! diff -r bindings/rust/termage/src "$bundle_a/rust/src" >/dev/null; then
 fi
 if ! cmp bindings/rust/termage-sys/src/lib.rs "$bundle_a/rust/sys/src/lib.rs" >/dev/null; then
     fail "error: bundled raw Rust FFI differs from bindings/rust/termage-sys/src/lib.rs"
+fi
+if ! cmp bindings/rust/termage-sys/src/version.rs "$bundle_a/rust/sys/src/version.rs" >/dev/null; then
+    fail "error: bundled Rust fallback version differs from bindings/rust/termage-sys/src/version.rs"
 fi
 
 if ! grep -qx 'publish = false' "$bundle_a/rust/Cargo.toml"; then

@@ -287,7 +287,6 @@ jobs:
             docs/terminals.md \
             docs/system-integration.md \
             docs/bindings.md \
-            docs/SECURITY.md \
             docs/formats.md \
             docs/protocols/sixel.md \
             docs/protocols/iterm2.md \
@@ -619,7 +618,6 @@ jobs:
           if ! grep -q '^TERMAGE_HAVE_LIBFUZZER:INTERNAL=1$' build/fuzz/CMakeCache.txt 2>/dev/null; then
             echo "error: libFuzzer runtime unavailable on ubuntu-latest CI" >&2
             echo "Plan 000 requires 60 s runnable fuzz per target; compile-only is not a CI pass." >&2
-            echo "See docs/SECURITY.md (local de-scope only)." >&2
             exit 1
           fi
           ran=0
@@ -678,10 +676,14 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22.x"
+      - name: Generate version adapter
+        run: sh ../../scripts/version.sh generate go-module version_generated.go
+      - name: Generate native version header
+        run: sh ../../scripts/version.sh generate c-header internal/native/termage_version_generated.h
       - name: go vet without system library discovery
-        run: env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH go vet ./...
+        run: env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false go vet -tags termage_version_generated ./...
       - name: go test without system library discovery
-        run: env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH go test ./...
+        run: env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false go test -tags termage_version_generated ./...
 
   bindings-go-system:
     name: bindings-go-system
@@ -732,12 +734,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22.x"
+      - name: Generate version adapter
+        run: sh ../../../scripts/version.sh generate go-module ../../../bindings/go/version_generated.go
+      - name: Generate native version header
+        run: sh ../../../scripts/version.sh generate c-header ../../../bindings/go/internal/native/termage_version_generated.h
       - name: go vet without system library discovery
-        run: env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH go vet ./...
+        run: env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false go vet -tags termage_version_generated ./...
       - name: go test without system library discovery
-        run: env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH go test ./...
+        run: env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false go test -tags termage_version_generated ./...
       - name: go build without system library discovery
-        run: env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH go build -o "$RUNNER_TEMP/termage-go-consumer" .
+        run: env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false go build -tags termage_version_generated -o "$RUNNER_TEMP/termage-go-consumer" .
 
   bindings-cpp:
     name: bindings-cpp

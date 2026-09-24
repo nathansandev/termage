@@ -18,8 +18,15 @@ constraints and does not support Windows or a pure-Go build.
 ## Build
 
 ```sh
-env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH go test ./...
+sh ../../scripts/version.sh generate go-module version_generated.go
+sh ../../scripts/version.sh generate c-header internal/native/termage_version_generated.h
+env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false \
+  go test -tags termage_version_generated ./...
 ```
+
+The generated Go adapter is ignored by Git. A clean checkout can build with
+the committed `0.0.0-dev` fallback; the command above generates the checkout's
+resolved version and passes it to the bundled C compilation.
 
 The system-library mode is an explicit opt-in. It uses the installed C library
 through pkg-config:

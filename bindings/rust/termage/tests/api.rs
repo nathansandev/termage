@@ -34,7 +34,7 @@ fn capture_config(protocol: Protocol) -> (Config, Arc<Mutex<Vec<u8>>>) {
 #[test]
 fn version_nonempty() {
     let v = termage::version();
-    assert_eq!(v, "0.1.0");
+    assert_eq!(v, termage::VERSION_STRING);
 }
 
 #[test]

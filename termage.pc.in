@@ -7,7 +7,7 @@ includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
 
 Name: termage
 Description: Terminal image rendering library (detect, decode, draw)
-Version: @PROJECT_VERSION@
+Version: @TERMAGE_VERSION@
 Libs: -L${libdir} -ltermage
 Libs.private: @TERMAGE_PKGCONFIG_LIBS_PRIVATE_TEXT@
 Requires.private: @TERMAGE_PKGCONFIG_REQUIRES_PRIVATE_TEXT@

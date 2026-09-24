@@ -110,7 +110,9 @@ release bundle covers C, C++, and Rust, not Go. See the
 SHA-256 sidecars under `dist/release/`; it does not publish them. The bundle
 archive is `termage-<version>-bundle.tar.gz` and contains a top-level
 `termage-<version>-bundle` folder. The amalgamation archive includes
-`termage.c`, `termage.h`, license files, and `README.txt`.
+`termage.c`, `termage.h`, license files, and `README.txt`. The archive version
+comes from the same Git-derived release version used by the CMake build; the
+release-version rules are documented in the [API reference](api.md).
 
 To verify the generated bundle matches the current sources, run:
 

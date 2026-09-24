@@ -30,16 +30,12 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <termage_version.h>
 
 #ifdef __cplusplus
 extern "C"
 {
 #endif
-
-#define TERMAGE_VERSION_MAJOR 0
-#define TERMAGE_VERSION_MINOR 1
-#define TERMAGE_VERSION_PATCH 0
-#define TERMAGE_VERSION_STRING "0.1.0"
 
 #define TERMAGE_DEFAULT_PROBE_TIMEOUT_MS 200
 #define TERMAGE_MAX_IMAGE_DIMENSION 16384

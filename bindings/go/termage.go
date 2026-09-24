@@ -27,12 +27,14 @@ import (
 	"unsafe"
 )
 
-// Version and resource-limit constants mirror the public C header macros.
+var (
+	VersionString = Version()
+	VersionMajor  = int(C.TERMAGE_VERSION_MAJOR)
+	VersionMinor  = int(C.TERMAGE_VERSION_MINOR)
+	VersionPatch  = int(C.TERMAGE_VERSION_PATCH)
+)
+
 const (
-	VersionMajor             = 0
-	VersionMinor             = 1
-	VersionPatch             = 0
-	VersionString            = "0.1.0"
 	DefaultProbeTimeoutMs    = 200
 	MaxImageDimension        = uint32(16384)
 	MaxImagePixels           = uint32(67108864)
@@ -41,7 +43,7 @@ const (
 	KittyGraphicsMaxChunkRaw = uint32(3072)
 )
 
-// Version returns the library version string (static storage in C).
+// Version returns the version reported by the linked C library.
 func Version() string {
 	return C.GoString(C.termage_version())
 }

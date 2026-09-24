@@ -8,8 +8,8 @@ import (
 )
 
 func TestVersionStampAndRender(t *testing.T) {
-	if termage.VersionString != versionStamp {
-		t.Fatalf("VersionString = %q, want %q", termage.VersionString, versionStamp)
+	if termage.Version() == "" {
+		t.Fatal("Version() returned an empty version")
 	}
 
 	var output bytes.Buffer

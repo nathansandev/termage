@@ -13,11 +13,11 @@
 IMG  ?= samples/data/chicky_512.png
 COLS ?= 40
 
-.PHONY: lib c-sample-build c-sample-run cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync go-sample-build go-sample-run bundle release help
+.PHONY: lib c-sample-build c-sample-run cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync go-version go-sample-build go-sample-run bundle release help
 
-# Configure (if needed) and build libtermage.a via CMake. No-op when up to date.
+# Refresh version metadata and build libtermage.a via CMake.
 lib:
-	test -f build/CMakeCache.txt || cmake -B build
+	cmake -B build
 	cmake --build build -j
 
 # Build the C showpng sample -> build/showpng_c
@@ -47,6 +47,8 @@ cpp-test-run: cpp-test-build
 
 # Build the Rust showpng example (workdir bindings/rust)
 rust-sample-build:
+	sh scripts/version.sh generate rust-module bindings/rust/termage-sys/src/version_generated.rs
+	sh scripts/version.sh generate c-header include/termage_version_generated.h
 	cd bindings/rust && cargo build -q -p termage --example showpng
 
 # Run the Rust sample (workdir bindings/rust; IMG is repo-root relative -> ../../$(IMG))
@@ -57,12 +59,17 @@ rust-sample-run: rust-sample-build
 go-amalgamation-sync:
 	bash scripts/sync-go-amalgamation.sh
 
+go-version:
+	sh scripts/version.sh generate go-module bindings/go/version_generated.go
+	sh scripts/version.sh generate c-header bindings/go/internal/native/termage_version_generated.h
+
 # Build the Go showpng sample -> build/showpng_go (workdir samples/go/showpng)
 # The Go binding compiles its committed amalgamation, so no CMake install or
 # system library discovery is needed.
 go-sample-build:
+	$(MAKE) go-version
 	mkdir -p build
-	cd samples/go/showpng && env PKG_CONFIG=/bin/false -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH $(HOME)/.local/bin/go build -o ../../../build/showpng_go .
+	cd samples/go/showpng && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false $(HOME)/.local/bin/go build -tags termage_version_generated -o ../../../build/showpng_go .
 
 # Run the Go sample: build/showpng_go $(IMG) $(COLS)
 go-sample-run: go-sample-build
@@ -79,7 +86,7 @@ release:
 # List all targets
 help:
 	@echo "Targets:"
-	@echo "  lib          - configure (if needed) and build libtermage.a via CMake"
+	@echo "  lib          - refresh version metadata and build libtermage.a via CMake"
 	@echo "  c-sample-build - build the C showpng sample -> build/showpng_c"
 	@echo "  c-sample-run   - run the C sample: build/showpng_c \$$(IMG) \$$(COLS)"
 	@echo "  cpp-sample-build - build the C++ showpng sample -> build/showpng_cpp"

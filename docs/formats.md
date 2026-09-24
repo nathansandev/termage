@@ -19,8 +19,7 @@ transfer ownership of either caller input.
 | Maximum PNG inflate + RGBA working set | 256 MiB | PNG decoder |
 
 Over-limit values are rejected before the corresponding large output buffer is
-allocated. The detailed security rationale and constants are in
-[`docs/SECURITY.md`](SECURITY.md).
+allocated.
 
 ## Supported formats
 

@@ -16,18 +16,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-version="$(
-  sed -n 's/^#define TERMAGE_VERSION_STRING "\([^"]*\)".*/\1/p' include/termage.h | head -1
-)"
-if [[ -z "$version" ]]; then
-  version="0.1.0"
-fi
-
-echo "==> check-go-amalgamation: checking Go amalgamation freshness"
-bash "$ROOT/scripts/check-go-amalgamation.sh"
+version="$(sh "$ROOT/scripts/version.sh" full)"
+sh "$ROOT/scripts/version.sh" generate c-header "$ROOT/include/termage_version_generated.h"
+sh "$ROOT/scripts/version.sh" generate go-module "$ROOT/bindings/go/version_generated.go"
+sh "$ROOT/scripts/version.sh" generate c-header "$ROOT/bindings/go/internal/native/termage_version_generated.h"
+sh "$ROOT/scripts/version.sh" generate rust-module "$ROOT/bindings/rust/termage-sys/src/version_generated.rs"
 
 echo "==> check-release-bundle: checking release bundle freshness"
 bash "$ROOT/scripts/check-release-bundle.sh"
+
+echo "==> check-go-amalgamation: checking committed Go snapshot freshness"
+bash "$ROOT/scripts/check-go-amalgamation.sh"
 
 out="$ROOT/dist/release"
 stage="$out/stage-amalg-$version"
@@ -113,6 +112,7 @@ if [[ "${TERMAGE_SOURCE_TAR:-0}" == "1" ]]; then
       cp -a "$ROOT/$path" "$src_stage/$path"
     fi
   done
+  printf '%s\n' "$version" > "$src_stage/.termage-version"
   tar -C "$out" -czf "$out/$src_tar" "termage-${version}-source"
   rm -rf "$src_stage"
   ( cd "$out" && sha256sum "$src_tar" >"${src_tar}.sha256" )

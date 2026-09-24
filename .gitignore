@@ -5,6 +5,12 @@ tmp/
 # Rust binding build artifacts
 bindings/rust/target/
 
+# Generated version adapters
+bindings/rust/termage-sys/src/version_generated.rs
+bindings/go/version_generated.go
+bindings/go/internal/native/termage_version_generated.h
+include/termage_version_generated.h
+
 # Build output — all build systems (cmake, make, cargo, go) output here.
 # Standard layout: build/ (default), build/gcc, build/san, build/fuzz, build/rust.
 build*/

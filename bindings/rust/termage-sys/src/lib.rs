@@ -10,10 +10,10 @@
 
 use std::os::raw::{c_char, c_int, c_void};
 
-pub const TERMAGE_VERSION_MAJOR: u32 = 0;
-pub const TERMAGE_VERSION_MINOR: u32 = 1;
-pub const TERMAGE_VERSION_PATCH: u32 = 0;
-pub const TERMAGE_VERSION_STRING: &str = "0.1.0";
+#[cfg(termage_version_generated)]
+include!("version_generated.rs");
+#[cfg(not(termage_version_generated))]
+include!("version.rs");
 
 pub const TERMAGE_DEFAULT_PROBE_TIMEOUT_MS: c_int = 200;
 pub const TERMAGE_MAX_IMAGE_DIMENSION: u32 = 16384;

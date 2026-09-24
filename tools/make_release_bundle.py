@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import re
 import shutil
 import subprocess
 import sys
@@ -52,16 +51,18 @@ def repository_root() -> Path:
 
 
 def extract_version(include_dir: Path) -> str:
-    header = include_dir / "termage.h"
-    text = header.read_text(encoding="utf-8")
-    match = re.search(
-        r'^#define\s+TERMAGE_VERSION_STRING\s+"([^"]*)"',
-        text,
-        re.MULTILINE,
+    root = include_dir.parent
+    result = subprocess.run(
+        ["sh", str(root / "scripts/version.sh"), "full"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
     )
-    if match is None or not match.group(1):
-        raise ValueError(f"TERMAGE_VERSION_STRING not found in {header}")
-    return match.group(1)
+    version = result.stdout.strip()
+    if not version:
+        raise ValueError("Git version derivation returned an empty version")
+    return version
 
 
 def reset_output(out_dir: Path, repo_root: Path) -> None:
@@ -174,13 +175,13 @@ def write_rust_build_script(out_dir: Path) -> None:
 use std::path::PathBuf;
 
 fn main() {
+    println!("cargo:rustc-cfg=termage_version_generated");
+    println!("cargo:rustc-check-cfg=cfg(termage_version_generated)");
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let c_file = manifest_dir.join("../../termage.c");
-    let h_file = manifest_dir.join("../../termage.h");
     let bundle_dir = manifest_dir.join("../..");
 
     println!("cargo:rerun-if-changed={}", c_file.display());
-    println!("cargo:rerun-if-changed={}", h_file.display());
 
     cc::Build::new()
         .file(&c_file)
@@ -268,7 +269,7 @@ def write_licenses(repo_root: Path, out_dir: Path) -> None:
         copy_file(repo_root / source, out_dir / destination)
 
 
-def write_wrappers(repo_root: Path, out_dir: Path) -> None:
+def write_wrappers(repo_root: Path, out_dir: Path, version: str) -> None:
     for source_rel in CPP_HEADERS:
         copy_file(
             repo_root / source_rel,
@@ -277,13 +278,29 @@ def write_wrappers(repo_root: Path, out_dir: Path) -> None:
     for source_rel in RUST_SAFE_SOURCES:
         copy_file(repo_root / source_rel, out_dir / "rust/src" / source_rel.name)
     copy_file(repo_root / RUST_SYS_SOURCE, out_dir / "rust/sys/src/lib.rs")
+    copy_file(
+        repo_root / "bindings/rust/termage-sys/src/version.rs",
+        out_dir / "rust/sys/src/version.rs",
+    )
+    subprocess.run(
+        [
+            "sh",
+            str(repo_root / "scripts/version.sh"),
+            "generate",
+            "rust-module",
+            str(out_dir / "rust/sys/src/version_generated.rs"),
+            version,
+        ],
+        cwd=repo_root,
+        check=True,
+    )
 
 
 def generate_bundle(repo_root: Path, out_dir: Path) -> str:
     version = extract_version(repo_root / "include")
     reset_output(out_dir, repo_root)
     run_amalgamation(repo_root, out_dir, version)
-    write_wrappers(repo_root, out_dir)
+    write_wrappers(repo_root, out_dir, version)
     write_licenses(repo_root, out_dir)
     write_cmake(out_dir)
     write_bundle_readme(out_dir, version)

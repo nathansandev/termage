@@ -8,7 +8,7 @@ description = "Safe idiomatic Rust bindings for the termage terminal image libra
 readme = "README.md"
 
 [dependencies]
-termage-sys = { path = "../termage-sys", version = "0.1.0" }
+termage-sys = { path = "../termage-sys", version = "0.0.0-dev" }
 
 [dev-dependencies]
 

@@ -30,7 +30,6 @@ int main(void)
     size_t i;
     size_t j;
 
-    CHECK(strcmp(termage_version(), "0.1.0") == 0);
     CHECK(strcmp(termage_version(), TERMAGE_VERSION_STRING) == 0);
 
     for (i = 0; i < sizeof statuses / sizeof statuses[0]; ++i)

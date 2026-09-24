@@ -7,9 +7,12 @@ their application should use the vendored bundle instead; see
 
 ## Build and install
 
-The source CMake build requires a C23-capable compiler. Its install provides
-static and shared libraries, `termage.h`, and pkg-config metadata. It does not
-install a CMake package config or exported `termage::termage` target.
+The source CMake build requires a POSIX shell and a C23-capable compiler. The
+shared resolver uses Git metadata when available, and generates the version
+header beside its committed fallback during configuration. Its install
+provides static and shared libraries, public headers, and pkg-config metadata.
+It does not install a CMake package config or exported `termage::termage`
+target.
 
 For a staged install, configure and build with:
 
@@ -24,8 +27,10 @@ Installing directly under `/usr` instead of staging requires appropriate
 permissions. CMake installs `termage.h` under the include directory, static and
 shared libraries under the library directory, and `termage.pc` under
 `pkgconfig/` in the library directory. The shared library `VERSION` is the
-project version; `SOVERSION` is the project minor version, so the current
-`0.1.x` series uses SONAME `libtermage.so.1`.
+Git-derived release version. `SOVERSION` is currently the independent constant
+`1`, yielding Linux SONAME `libtermage.so.1` regardless of the release version.
+A release tag changes the library version and package metadata, but does not by
+itself change the ABI series.
 
 ## Codec selection
 
@@ -97,7 +102,7 @@ directory carries its license. Security and correctness updates to vendored
 codecs ship as termage patch releases. Preserve the recorded source selection,
 license, and source-list details when updating those copies. Distributors using
 system JPEG or WebP libraries receive codec updates through their system
-packages. See the [security policy](SECURITY.md) for related security context.
+packages.
 
 ## Release archives
 

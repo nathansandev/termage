@@ -6,16 +6,104 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
     message(FATAL_ERROR "In-source builds are not allowed. Use: cmake -B build")
 endif()
 
-project(termage VERSION 0.1.0 LANGUAGES C)
+project(termage LANGUAGES C)
+
+find_program(TERMAGE_GIT_EXECUTABLE git)
+if(TERMAGE_GIT_EXECUTABLE)
+    foreach(git_path IN ITEMS HEAD packed-refs refs refs/tags)
+        execute_process(
+            COMMAND "${TERMAGE_GIT_EXECUTABLE}" rev-parse --git-path "${git_path}"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            OUTPUT_VARIABLE git_path_output
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE git_path_result
+            ERROR_QUIET)
+        if(git_path_result EQUAL 0)
+            get_filename_component(git_path_absolute "${git_path_output}" ABSOLUTE
+                                   BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+            if(EXISTS "${git_path_absolute}")
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                             "${git_path_absolute}")
+            endif()
+        endif()
+    endforeach()
+    execute_process(
+        COMMAND "${TERMAGE_GIT_EXECUTABLE}" symbolic-ref --quiet HEAD
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE TERMAGE_GIT_BRANCH_REF
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE TERMAGE_GIT_BRANCH_RESULT
+        ERROR_QUIET)
+    if(TERMAGE_GIT_BRANCH_RESULT EQUAL 0)
+        execute_process(
+            COMMAND "${TERMAGE_GIT_EXECUTABLE}" rev-parse --git-path
+                    "${TERMAGE_GIT_BRANCH_REF}"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            OUTPUT_VARIABLE TERMAGE_GIT_BRANCH_PATH
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE TERMAGE_GIT_BRANCH_PATH_RESULT
+            ERROR_QUIET)
+        if(TERMAGE_GIT_BRANCH_PATH_RESULT EQUAL 0)
+            get_filename_component(TERMAGE_GIT_BRANCH_PATH_ABSOLUTE
+                                   "${TERMAGE_GIT_BRANCH_PATH}" ABSOLUTE
+                                   BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+            if(EXISTS "${TERMAGE_GIT_BRANCH_PATH_ABSOLUTE}")
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                             "${TERMAGE_GIT_BRANCH_PATH_ABSOLUTE}")
+            endif()
+        endif()
+    endif()
+endif()
+
+execute_process(
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/version.sh" full
+    OUTPUT_VARIABLE TERMAGE_VERSION
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE TERMAGE_VERSION_RESULT)
+if(NOT TERMAGE_VERSION_RESULT EQUAL 0)
+    message(FATAL_ERROR "Unable to derive the Termage version from Git")
+endif()
+execute_process(
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/version.sh" numeric
+    OUTPUT_VARIABLE TERMAGE_VERSION_NUMERIC
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE TERMAGE_VERSION_NUMERIC_RESULT)
+if(NOT TERMAGE_VERSION_NUMERIC_RESULT EQUAL 0)
+    message(FATAL_ERROR "Unable to derive the numeric Termage package version")
+endif()
+foreach(component IN ITEMS major minor patch)
+    string(TOUPPER "${component}" component_upper)
+    execute_process(
+        COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/version.sh" "${component}"
+        OUTPUT_VARIABLE component_value
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE TERMAGE_VERSION_COMPONENT_RESULT)
+    if(NOT TERMAGE_VERSION_COMPONENT_RESULT EQUAL 0)
+        message(FATAL_ERROR "Unable to derive Termage version component ${component}")
+    endif()
+    set(TERMAGE_VERSION_${component_upper} "${component_value}")
+endforeach()
+set(PROJECT_VERSION "${TERMAGE_VERSION_NUMERIC}")
+set(CMAKE_PROJECT_VERSION "${TERMAGE_VERSION_NUMERIC}")
+set(termage_VERSION "${TERMAGE_VERSION_NUMERIC}")
+set(termage_VERSION_MAJOR "${TERMAGE_VERSION_MAJOR}")
+set(termage_VERSION_MINOR "${TERMAGE_VERSION_MINOR}")
+set(termage_VERSION_PATCH "${TERMAGE_VERSION_PATCH}")
+execute_process(
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/version.sh" generate
+            c-header "${CMAKE_CURRENT_SOURCE_DIR}/include/termage_version_generated.h"
+            "${TERMAGE_VERSION}"
+    RESULT_VARIABLE TERMAGE_VERSION_HEADER_RESULT)
+if(NOT TERMAGE_VERSION_HEADER_RESULT EQUAL 0)
+    message(FATAL_ERROR "Unable to generate the Termage public version header")
+endif()
 
 set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-# SOVERSION tracks the minor component.
-# See docs/api.md and docs/system-integration.md. For 0.1.x, SONAME is .so.1.
-# Additive ABI changes within the minor series do not bump SOVERSION.
-set(TERMAGE_SOVERSION ${PROJECT_VERSION_MINOR})
+# The shared-library ABI series is independent from the Git-derived release version.
+set(TERMAGE_SOVERSION 1)
 
 option(TERMAGE_BUILD_TESTS "Build unit tests" ON)
 option(TERMAGE_FUZZING "Build fuzz targets" OFF)
@@ -282,7 +370,7 @@ termage_configure_lib(termage_static)
 add_library(termage_shared SHARED ${TERMAGE_SOURCES} ${TERMAGE_VENDOR_SOURCES})
 termage_configure_lib(termage_shared)
 set_target_properties(termage_shared PROPERTIES
-    VERSION ${PROJECT_VERSION}
+    VERSION ${TERMAGE_VERSION_MAJOR}.${TERMAGE_VERSION_MINOR}.${TERMAGE_VERSION_PATCH}
     SOVERSION ${TERMAGE_SOVERSION})
 
 # Keep implementation and vendored codec symbols private in the shared ABI.
@@ -317,6 +405,9 @@ install(TARGETS termage_static termage_shared
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage.h"
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage_version.h"
+              "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage_version_generated.h"
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
 # pkg-config derives prefix from the .pc file location (${pcfiledir}), so the
 # file is fully relocatable: `cmake --install --prefix` staging and DESTDIR
@@ -331,6 +422,8 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/termage.pc"
 if(TERMAGE_BUILD_TESTS OR TERMAGE_FUZZING OR TERMAGE_BUILD_CONFORMANCE)
     if(TERMAGE_BUILD_TESTS)
         enable_testing()
+        add_test(NAME termage-version-resolver
+                 COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-version.sh")
     endif()
     add_subdirectory(tests)
 endif()

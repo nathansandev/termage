@@ -84,6 +84,7 @@ impl<'ctx> Animation<'ctx> {
     }
 
     /// Copy a validated packed frame into the bounded streaming queue.
+    #[allow(clippy::too_many_arguments)]
     pub fn push_frame_copy(
         &mut self,
         pixels: &[u8],

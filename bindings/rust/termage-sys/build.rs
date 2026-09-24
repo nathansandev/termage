@@ -8,6 +8,7 @@
 
 use std::env;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -16,12 +17,93 @@ fn main() {
         .canonicalize()
         .expect("termage-sys: cannot resolve repository root from bindings/rust/termage-sys");
 
+    let static_build = env::var_os("CARGO_FEATURE_STATIC").is_some();
+    let version_script = root.join("scripts/version.sh");
+    let version_module = manifest_dir.join("src/version_generated.rs");
+    if static_build {
+        let version_output = Command::new("sh")
+            .arg(&version_script)
+            .arg("full")
+            .current_dir(&root)
+            .output()
+            .expect("termage-sys: unable to derive source version");
+        assert!(
+            version_output.status.success(),
+            "termage-sys: source version derivation failed"
+        );
+        let version = String::from_utf8(version_output.stdout)
+            .expect("termage-sys: version output is not UTF-8")
+            .trim()
+            .to_owned();
+        for (kind, path) in [
+            ("c-header", root.join("include/termage_version_generated.h")),
+            ("rust-module", version_module.clone()),
+        ] {
+            let status = Command::new("sh")
+                .arg(&version_script)
+                .args(["generate", kind])
+                .arg(path)
+                .arg(&version)
+                .current_dir(&root)
+                .status()
+                .expect("termage-sys: unable to generate version adapter");
+            assert!(
+                status.success(),
+                "termage-sys: version adapter generation failed"
+            );
+        }
+    } else {
+        let version_output = Command::new("pkg-config")
+            .args(["--modversion", "termage"])
+            .output()
+            .expect("termage-sys: pkg-config is required for external linking");
+        assert!(
+            version_output.status.success(),
+            "termage-sys: unable to query linked Termage version"
+        );
+        let version = String::from_utf8(version_output.stdout)
+            .expect("termage-sys: version output is not UTF-8")
+            .trim()
+            .to_owned();
+        let status = Command::new("sh")
+            .arg(&version_script)
+            .args(["generate", "rust-module"])
+            .arg(&version_module)
+            .arg(&version)
+            .current_dir(&root)
+            .status()
+            .expect("termage-sys: unable to generate external-link version adapter");
+        assert!(
+            status.success(),
+            "termage-sys: version adapter generation failed"
+        );
+    }
+    println!("cargo:rustc-cfg=termage_version_generated");
+    println!("cargo:rustc-check-cfg=cfg(termage_version_generated)");
+    println!("cargo:rerun-if-changed={}", version_script.display());
+    println!("cargo:rerun-if-changed={}", version_module.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        root.join(".termage-version").display()
+    );
+    println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
+    println!("cargo:rerun-if-env-changed=TERMAGE_LIB_DIR");
+    for git_path in [".git/HEAD", ".git/packed-refs", ".git/refs/tags"] {
+        let path = root.join(git_path);
+        if path.exists() {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
+
     println!("cargo:rerun-if-changed={}", root.join("include").display());
     println!("cargo:rerun-if-changed={}", root.join("src").display());
     println!("cargo:rerun-if-changed={}", root.join("vendor").display());
-    println!("cargo:rerun-if-changed={}", root.join("CMakeLists.txt").display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        root.join("CMakeLists.txt").display()
+    );
 
-    if env::var_os("CARGO_FEATURE_STATIC").is_none() {
+    if !static_build {
         println!("cargo:rustc-link-lib=termage");
         if let Ok(dir) = env::var("TERMAGE_LIB_DIR") {
             println!("cargo:rustc-link-search=native={dir}");
@@ -34,7 +116,6 @@ fn main() {
     let vendor_miniz = root.join("vendor/miniz");
     let vendor_jpeg = root.join("vendor/jpeg");
     let vendor_webp = root.join("vendor/webp");
-
     let mut core = cc::Build::new();
     core.std("c17")
         .include(&include)

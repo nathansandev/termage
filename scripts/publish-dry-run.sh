@@ -11,11 +11,7 @@ cd "$ROOT"
 
 TERMAGE_SOURCE_TAR=1 TERMAGE_SIGN=0 bash "$ROOT/scripts/make-release.sh"
 
-version="$(sed -n 's/^#define TERMAGE_VERSION_STRING "\([^"]*\)".*/\1/p' \
-    "$ROOT/include/termage.h" | head -1)"
-if [[ -z "$version" ]]; then
-    version="0.1.0"
-fi
+version="$(sh "$ROOT/scripts/version.sh" full)"
 out="$ROOT/dist/release"
 
 for artifact in \

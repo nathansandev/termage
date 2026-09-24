@@ -18,6 +18,8 @@ if(TERMAGE_BUILD_TESTS)
             "${CMAKE_SOURCE_DIR}/src/core")
         termage_apply_warnings(${test_name})
         add_test(NAME ${test_name} COMMAND ${test_name})
+        set_tests_properties(${test_name} PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endforeach()
 
     if(TARGET test_kitty_payload)
@@ -57,6 +59,7 @@ if(TERMAGE_BUILD_TESTS)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests/parity")
     add_test(NAME parity_corpus COMMAND test_parity)
     set_tests_properties(parity_corpus PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         LABELS parity
         SKIP_RETURN_CODE 77)
 endif()
