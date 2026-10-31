@@ -78,6 +78,19 @@ profile the harness prints the same error flag probecap would report after an
 | `p=` placement ids | yes | yes | varies | stable per-slot ids for the double-buffer fallback |
 | `a=c` composition | yes | yes | varies | capability declared; partial frames use `X=1` overwrite instead |
 
+## Text overlays
+
+Kitty's `z` placement index controls image stacking relative to terminal text.
+Use a negative `z_index` to place the image behind text. Termage draws the
+image only; after `termage_draw` and `termage_flush`, write text through the
+application's normal terminal output at the desired cursor position. In the Go
+binding, set `Placement.ZIndex` to a negative value.
+
+TUI frameworks such as Bubble Tea manage their own screen updates. Coordinate
+image output with that render cycle instead of writing to the terminal
+independently, or a redraw may cover the image. This layering behavior is
+Kitty-specific; other protocols do not provide the same z-index guarantee.
+
 ## Capability matrix (Plan 130)
 
 What the fake parser and unit suite validate, and what stays conservative:

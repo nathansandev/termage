@@ -162,7 +162,10 @@ typedef struct termage_cell_metrics {
 } termage_cell_metrics;
 ```
 
-Filled by detection / probe. All zero if unknown.
+Filled by detection and terminal queries. If no cell size is reported by the
+terminal, `TIOCGWINSZ` pixel and character dimensions are used to derive one
+when available; otherwise rendering uses the 8×16 pixel fallback. `TERMAGE_CELL`
+can supply an explicit size when needed.
 
 ---
 
@@ -186,7 +189,7 @@ typedef struct termage_placement {
 | `cols` / `rows` | natural size | 0 = natural |
 | `preserve_aspect` | nonzero | 0 = stretch |
 | `halign` / `valign` | center / middle | -1 / 0 / 1 |
-| `z_index` | 0 | Kitty graphics protocol only |
+| `z_index` | 0 | Kitty graphics protocol only; see [text overlays](protocols/kitty-graphics.md#text-overlays) |
 | `offset_*_px` | 0 | Kitty graphics protocol precise placement |
 
 ---

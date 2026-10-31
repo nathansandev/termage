@@ -7,14 +7,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 typedef struct Capture
@@ -66,8 +66,7 @@ static int CaptureWrite(void *userData, const void *data, size_t size)
     return 0;
 }
 
-static int CaptureContains(const Capture *capture, const void *needle,
-                           size_t needleSize)
+static int CaptureContains(const Capture *capture, const void *needle, size_t needleSize)
 {
     size_t i;
 
@@ -130,25 +129,21 @@ static void CaptureFree(Capture *capture)
 }
 
 /* Tiny RFC 4648 decoder for extracting the OSC payload. */
-static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData,
-                     size_t *outSize)
+static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData, size_t *outSize)
 {
     static const int8_t s_dec[256] = {
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, 62, -1, -1, -1, 63, 52, 53, 54, 55, 56, 57,
-        58, 59, 60, 61, -1, -1, -1, -1, -1, -1, -1, 0,  1,  2,  3,  4,  5,  6,
-        7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-        25, -1, -1, -1, -1, -1, -1, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
-        37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1};
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 62,
+        -1, -1, -1, 63, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, -1, -1, -1, -1, -1, -1, -1, 0,
+        1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+        23, 24, 25, -1, -1, -1, -1, -1, -1, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
+        39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
     size_t i;
     size_t o = 0;
     uint8_t *buf;
@@ -203,8 +198,7 @@ static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData,
             return -1;
         }
 
-        triple = ((uint32_t)a << 18U) | ((uint32_t)b << 12U) |
-                 ((uint32_t)c << 6U) | (uint32_t)d;
+        triple = ((uint32_t)a << 18U) | ((uint32_t)b << 12U) | ((uint32_t)c << 6U) | (uint32_t)d;
         buf[o++] = (uint8_t)((triple >> 16U) & 0xFFU);
 
         if (pad < 2)
@@ -225,15 +219,14 @@ static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData,
 
 static int ReadGolden(const char *name, uint8_t **data, size_t *size)
 {
-    static const char *const k_prefixes[] = {
-        "tests/golden/", "../tests/golden/", "../../tests/golden/"};
+    static const char *const k_prefixes[] = {"tests/golden/", "../tests/golden/",
+                                             "../../tests/golden/"};
     char path[256];
     size_t index;
 
     for (index = 0U; index < sizeof k_prefixes / sizeof k_prefixes[0]; ++index)
     {
-        int length = snprintf(path, sizeof path, "%s%s", k_prefixes[index],
-                              name);
+        int length = snprintf(path, sizeof path, "%s%s", k_prefixes[index], name);
 
         if (length < 0 || (size_t)length >= sizeof path)
         {
@@ -249,8 +242,7 @@ static int ReadGolden(const char *name, uint8_t **data, size_t *size)
     return -1;
 }
 
-static int FindPayload(const Capture *capture, const uint8_t **b64Start,
-                       size_t *b64Len)
+static int FindPayload(const Capture *capture, const uint8_t **b64Start, size_t *b64Len)
 {
     /* Locate ":BASE64\x1b\\" inside the OSC. */
     size_t i;
@@ -302,8 +294,7 @@ static int ParseDeclaredSize(const Capture *capture, uint32_t *sizeOut)
             while (cursor < capture->count && capture->data[cursor] >= '0' &&
                    capture->data[cursor] <= '9')
             {
-                uint32_t digit =
-                    (uint32_t)(capture->data[cursor] - (uint8_t)'0');
+                uint32_t digit = (uint32_t)(capture->data[cursor] - (uint8_t)'0');
 
                 if (value > (UINT32_MAX - digit) / 10U)
                 {
@@ -339,8 +330,7 @@ static int TestDrawEmitsAndRoundTrips(void)
     termage_status status;
     /* 2x2 solid colors. */
     uint8_t pixels[2 * 2 * 4] = {
-        255, 0,   0,   255, 0,   255, 0,   255,
-        0,   0,   255, 255, 255, 255, 0,   255,
+        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255,
     };
     const uint8_t *b64 = NULL;
     size_t b64Len = 0;
@@ -387,9 +377,9 @@ static int TestDrawEmitsAndRoundTrips(void)
 
     CHECK(CaptureContainsCString(&capture, "\x1b]1337;File="));
     CHECK(CaptureContainsCString(&capture, "inline=1"));
-    CHECK(CaptureContainsCString(&capture, "width=4;height=2"));
+    CHECK(CaptureContainsCString(&capture, "width=4;height=2;"));
     CHECK(CaptureContainsCString(&capture, "name=termage"));
-    CHECK(CaptureContainsCString(&capture, "preserveAspectRatio=1"));
+    CHECK(CaptureContainsCString(&capture, "preserveAspectRatio=0"));
 
     /* Must end the OSC with ST (ESC \), not BEL. No trailing CUP. */
     CHECK(capture.count >= 2);
@@ -423,13 +413,23 @@ static int TestDrawEmitsAndRoundTrips(void)
 
     for (y = 0; y < expected->height; ++y)
     {
-        const uint8_t *a =
-            expected->pixels + (size_t)y * (size_t)expected->stride;
-        const uint8_t *b =
-            decoded->pixels + (size_t)y * (size_t)decoded->stride;
+        const uint8_t *a = expected->pixels + (size_t)y * (size_t)expected->stride;
+        const uint8_t *b = decoded->pixels + (size_t)y * (size_t)decoded->stride;
 
         CHECK(memcmp(a, b, (size_t)expected->width * 4U) == 0);
     }
+
+    CaptureClear(&capture);
+    Buffer_Clear(&ctx->emitBuffer);
+    placement.cols = 10U;
+    placement.rows = 10U;
+    ctx->windowPixelWidth = 101U;
+    ctx->windowPixelHeight = 101U;
+    ctx->windowGridCols = 10U;
+    ctx->windowGridRows = 10U;
+    CHECK(vtable->Draw(ctx, img, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "width=10;height=10;"));
 
     Image_Destroy(expected);
     Image_Destroy(decoded);
@@ -489,11 +489,10 @@ static int TestOriginalBytePassthrough(void)
         const char *path;
         ImageFormat format;
         int passthrough;
-    } k_cases[] = {
-        {"png/rgb_gradient.png", ImageFormat_Png, 1},
-        {"jpeg/one_by_one.jpg", ImageFormat_Jpeg, 1},
-        {"gif/basic.gif", ImageFormat_Gif, 0},
-        {"webp/one_pixel_lossless.webp", ImageFormat_Webp, 0}};
+    } k_cases[] = {{"png/rgb_gradient.png", ImageFormat_Png, 1},
+                   {"jpeg/one_by_one.jpg", ImageFormat_Jpeg, 1},
+                   {"gif/basic.gif", ImageFormat_Gif, 0},
+                   {"webp/one_pixel_lossless.webp", ImageFormat_Webp, 0}};
     termage_config config;
     termage_context *context = NULL;
     termage_placement placement;
@@ -528,8 +527,7 @@ static int TestOriginalBytePassthrough(void)
         Image *internal;
 
         CHECK(ReadGolden(k_cases[index].path, &source, &sourceSize) == 0);
-        CHECK(termage_image_load(context, source, sourceSize, &image) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_image_load(context, source, sourceSize, &image) == TERMAGE_STATUS_OK);
         internal = (Image *)image;
         CHECK(internal->sourceFormat == k_cases[index].format);
         CHECK(internal->sourceBytes != source);
@@ -549,8 +547,8 @@ static int TestOriginalBytePassthrough(void)
         else
         {
             CHECK(encodedSize >= 8U);
-            CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U &&
-                  encoded[2] == 0x4EU && encoded[3] == 0x47U);
+            CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU &&
+                  encoded[3] == 0x47U);
         }
 
         free(encoded);
@@ -616,8 +614,7 @@ static int TestSvgIsNotPassthrough(void)
     CHECK(FindPayload(&capture, &b64, &b64Size) == 0);
     CHECK(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
     CHECK(encodedSize >= 8U);
-    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU &&
-          encoded[3] == 0x47U);
+    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU && encoded[3] == 0x47U);
     CHECK(memcmp(encoded, k_svg, sizeof k_svg - 1U) != 0);
 
     free(encoded);
@@ -651,8 +648,7 @@ static int TestTransformedAndUnsupportedFallback(void)
     config.protocol_override = (int)TERMAGE_PROTOCOL_ITERM2;
     CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
     CHECK(ReadGolden("png/rgb_gradient.png", &source, &sourceSize) == 0);
-    CHECK(termage_image_load(context, source, sourceSize, &image) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_load(context, source, sourceSize, &image) == TERMAGE_STATUS_OK);
 
     memset(&placement, 0, sizeof placement);
     placement.cols = 7U;
@@ -665,8 +661,7 @@ static int TestTransformedAndUnsupportedFallback(void)
     CHECK(FindPayload(&capture, &b64, &b64Size) == 0);
     CHECK(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
     CHECK(encodedSize >= 8U);
-    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU &&
-          encoded[3] == 0x47U);
+    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU && encoded[3] == 0x47U);
     free(encoded);
     encoded = NULL;
     CaptureClear(&capture);
@@ -678,14 +673,12 @@ static int TestTransformedAndUnsupportedFallback(void)
     placement.preserve_aspect = 1;
     placement.halign = -1;
     placement.valign = -1;
-    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) ==
-          TERMAGE_STATUS_OK);
+    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
     CHECK(FindPayload(&capture, &b64, &b64Size) == 0);
     CHECK(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
     CHECK(encodedSize >= 8U);
-    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU &&
-          encoded[3] == 0x47U);
+    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU && encoded[3] == 0x47U);
 
     free(encoded);
     free(source);
@@ -721,8 +714,7 @@ static int TestOversizedRetainedSourceFallback(void)
     config.background_rgba = 0xFF000000u;
     CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
     CHECK(ReadGolden("png/rgb_gradient.png", &source, &sourceSize) == 0);
-    CHECK(termage_image_load(context, source, sourceSize, &image) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_load(context, source, sourceSize, &image) == TERMAGE_STATUS_OK);
     internal = (Image *)image;
     oversized = malloc(oversizedSize);
     CHECK(oversized != NULL);
@@ -743,8 +735,7 @@ static int TestOversizedRetainedSourceFallback(void)
     CHECK(FindPayload(&capture, &b64, &b64Size) == 0);
     CHECK(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
     CHECK(encodedSize >= 8U);
-    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU &&
-          encoded[3] == 0x47U);
+    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU && encoded[3] == 0x47U);
     CHECK(capture.count >= 2U);
     CHECK(capture.data[capture.count - 2U] == 0x1BU);
     CHECK(capture.data[capture.count - 1U] == (uint8_t)'\\');
@@ -761,9 +752,8 @@ static int TestOversizedRetainedSourceFallback(void)
 
 static int TestPreparedSessionReuse(void)
 {
-    static const uint8_t pixels[2U * 2U * 4U] = {
-        255U, 0U, 0U, 255U, 0U, 255U, 0U, 255U,
-        0U, 0U, 255U, 255U, 255U, 255U, 0U, 255U};
+    static const uint8_t pixels[2U * 2U * 4U] = {255U, 0U, 0U,   255U, 0U,   255U, 0U, 255U,
+                                                 0U,   0U, 255U, 255U, 255U, 255U, 0U, 255U};
     termage_config config;
     termage_context *publicContext = NULL;
     termage_animation *publicAnimation = NULL;
@@ -788,31 +778,33 @@ static int TestPreparedSessionReuse(void)
     context->metrics.cell_height_px = 16U;
     context->metrics.grid_cols = 80U;
     context->metrics.grid_rows = 24U;
+    context->windowPixelWidth = 101U;
+    context->windowPixelHeight = 101U;
+    context->windowGridCols = 10U;
+    context->windowGridRows = 10U;
     context->iterm2PngCompressionLevel = 1;
-    CHECK(termage_animation_create(publicContext, &publicAnimation) ==
+    CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 2U, 2U, 8U, 10U) ==
           TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 2U, 2U, 8U,
-                                       10U) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 2U, 2U, 8U,
-                                       10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 2U, 2U, 8U, 10U) ==
+          TERMAGE_STATUS_OK);
     memset(&placement, 0, sizeof placement);
-    placement.cols = 2U;
-    placement.rows = 2U;
+    placement.cols = 10U;
+    placement.rows = 10U;
     placement.preserve_aspect = 0;
     placement.halign = -1;
     placement.valign = -1;
-    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     pngAddress = context->iterm2Png.data;
     base64Address = context->iterm2Base64.data;
     CHECK(context->iterm2PngCompressionLevel == 1);
     CHECK(context->iterm2FrameCount == 1U);
-    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(context->iterm2FrameCount == 2U);
     CHECK(context->iterm2Png.data == pngAddress);
     CHECK(context->iterm2Base64.data == base64Address);
-    CHECK(CaptureContainsCString(&capture, "preserveAspectRatio=1"));
+    CHECK(CaptureContainsCString(&capture, "width=10;height=10;"));
+    CHECK(CaptureContainsCString(&capture, "preserveAspectRatio=0"));
     CHECK(CaptureCountCString(&capture, "\x1b]1337;File=") == 2U);
 
     CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
@@ -830,16 +822,13 @@ static uint32_t Iterm2_TestDelayForFps(uint32_t fps)
 static int TestPreparedSessionSchedulingRates(void)
 {
     static const uint32_t kRates[] = {15U, 24U, 30U, 60U};
-    static const uint8_t kFrame0[2U * 2U * 4U] = {
-        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U,
-        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U};
-    static const uint8_t kFrame1[2U * 2U * 4U] = {
-        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U,
-        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U};
+    static const uint8_t kFrame0[2U * 2U * 4U] = {255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U,
+                                                  255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U};
+    static const uint8_t kFrame1[2U * 2U * 4U] = {0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U,
+                                                  0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U};
     size_t rateIndex;
 
-    for (rateIndex = 0U; rateIndex < sizeof kRates / sizeof kRates[0];
-         ++rateIndex)
+    for (rateIndex = 0U; rateIndex < sizeof kRates / sizeof kRates[0]; ++rateIndex)
     {
         termage_config config;
         termage_context *publicContext = NULL;
@@ -859,8 +848,7 @@ static int TestPreparedSessionSchedulingRates(void)
         config.write_user_data = &capture;
         config.protocol_override = (int)TERMAGE_PROTOCOL_ITERM2;
         config.background_rgba = 0xFF000000u;
-        CHECK(termage_context_create(&publicContext, &config) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
         context = (Context *)publicContext;
         context->metricsExact = true;
         context->metrics.cell_width_px = 8U;
@@ -868,21 +856,20 @@ static int TestPreparedSessionSchedulingRates(void)
         context->metrics.grid_cols = 80U;
         context->metrics.grid_rows = 24U;
         context->iterm2PngCompressionLevel = 1;
-        CHECK(termage_animation_create(publicContext, &publicAnimation) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
         animation = (Animation *)publicAnimation;
-        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U,
-                                           8U, delay) == TERMAGE_STATUS_OK);
-        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U,
-                                           8U, delay) == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U, 8U, delay) ==
+              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U, 8U, delay) ==
+              TERMAGE_STATUS_OK);
         memset(&placement, 0, sizeof placement);
         placement.cols = 2U;
         placement.rows = 2U;
         placement.preserve_aspect = 0;
         placement.halign = -1;
         placement.valign = -1;
-        CHECK(termage_animation_play(publicAnimation, &placement, 0U,
-                                      &nextDue) == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) ==
+              TERMAGE_STATUS_OK);
         CHECK(nextDue == (uint64_t)delay);
         CHECK(animation->redrawCount == 1U);
         CHECK(context->emitBuffer.count == 0U);
@@ -893,8 +880,7 @@ static int TestPreparedSessionSchedulingRates(void)
         {
             uint64_t due = nextDue;
 
-            CHECK(termage_animation_tick(publicAnimation, due, &nextDue) ==
-                  TERMAGE_STATUS_OK);
+            CHECK(termage_animation_tick(publicAnimation, due, &nextDue) == TERMAGE_STATUS_OK);
             CHECK(animation->redrawCount == tickIndex + 2U);
             CHECK(nextDue == due + (uint64_t)delay);
             CHECK(context->emitBuffer.count == 0U);
@@ -938,12 +924,11 @@ static int TestAnimatedGifPassthroughGate(void)
     context = (Context *)publicContext;
     context->iterm2GifPassthrough = true;
     CHECK(ReadGolden("gif/animated.gif", &source, &sourceSize) == 0);
-    CHECK(termage_animation_load_gif(publicContext, source, sourceSize,
-                                     &publicAnimation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_load_gif(publicContext, source, sourceSize, &publicAnimation) ==
+          TERMAGE_STATUS_OK);
     CHECK(((Animation *)publicAnimation)->sourceBytes != source);
     CHECK(((Animation *)publicAnimation)->sourceSize == sourceSize);
-    CHECK(termage_animation_play(publicAnimation, NULL, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(publicAnimation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(FindPayload(&capture, &b64, &b64Size) == 0);
     CHECK(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
     CHECK(encodedSize == sourceSize);
@@ -952,33 +937,28 @@ static int TestAnimatedGifPassthroughGate(void)
     encoded = NULL;
     CHECK(CaptureCountCString(&capture, "\x1b]1337;File=") == 1U);
 
-    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(CaptureCountCString(&capture, "\x1b]1337;File=") == 1U);
 
     CHECK(termage_animation_stop(publicAnimation) == TERMAGE_STATUS_OK);
     termage_animation_destroy(publicAnimation);
 
     CaptureClear(&capture);
-    CHECK(termage_animation_load_gif(publicContext, source, sourceSize,
-                                     &oversizedAnimation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_load_gif(publicContext, source, sourceSize, &oversizedAnimation) ==
+          TERMAGE_STATUS_OK);
     oversizedSource = malloc((size_t)TERMAGE_WRITER_MAX_PACKET_BYTES);
     CHECK(oversizedSource != NULL);
-    memset(oversizedSource, 0xA5,
-           (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES);
+    memset(oversizedSource, 0xA5, (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES);
     free(((Animation *)oversizedAnimation)->sourceBytes);
     ((Animation *)oversizedAnimation)->sourceBytes = oversizedSource;
-    ((Animation *)oversizedAnimation)->sourceSize =
-        (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES;
+    ((Animation *)oversizedAnimation)->sourceSize = (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES;
     oversizedSource = NULL;
-    CHECK(termage_animation_play(oversizedAnimation, NULL, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(oversizedAnimation, NULL, 0U, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(CaptureCountCString(&capture, "\x1b]1337;File=") == 1U);
     CHECK(FindPayload(&capture, &b64, &b64Size) == 0);
     CHECK(B64Decode(b64, b64Size, &encoded, &encodedSize) == 0);
     CHECK(encodedSize >= 8U);
-    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU &&
-          encoded[3] == 0x47U);
+    CHECK(encoded[0] == 0x89U && encoded[1] == 0x50U && encoded[2] == 0x4EU && encoded[3] == 0x47U);
     free(encoded);
     encoded = NULL;
     CHECK(termage_animation_stop(oversizedAnimation) == TERMAGE_STATUS_OK);

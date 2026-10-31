@@ -111,6 +111,8 @@ static int TestProbeMode(void)
     char *tmuxKittyEnv[] = {(char *)"TMUX=/tmp/tmux-1000/default",
                             (char *)"KITTY_WINDOW_ID=1", NULL};
     char *overrideEnv[] = {(char *)"TERMAGE_PROTOCOL=kitty", NULL};
+    char *overrideWithCellEnv[] = {(char *)"TERMAGE_PROTOCOL=kitty",
+                                   (char *)"TERMAGE_CELL=9x18", NULL};
     char *autoEnv[] = {(char *)"TERMAGE_PROTOCOL=auto",
                        (char *)"TERM_PROGRAM=vscode", NULL};
     EnvResult env;
@@ -170,6 +172,8 @@ static int TestProbeMode(void)
     CHECK(Detect_ProbeMode(&context, &env) == DETECT_PROBE_FULL);
 
     CHECK(Detect_EnvScan(overrideEnv, &env) == TERMAGE_STATUS_OK);
+    CHECK(Detect_ProbeMode(&context, &env) == DETECT_PROBE_CELL);
+    CHECK(Detect_EnvScan(overrideWithCellEnv, &env) == TERMAGE_STATUS_OK);
     CHECK(Detect_ProbeMode(&context, &env) == DETECT_PROBE_SKIP);
 
     /* auto override must not skip detection; vscode has no Tier A candidate. */

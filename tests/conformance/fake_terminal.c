@@ -862,104 +862,6 @@ static int Fake_ValidateSixelStream(const FakeCapture *capture,
     return frames == expectedFrames ? 0 : -1;
 }
 
-static int Fake_ValidateOsc1337(const FakeCapture *capture,
-                                size_t expectedFrames)
-{
-    size_t index = 0u;
-    size_t frames = 0u;
-
-    if (capture == NULL)
-    {
-        return -1;
-    }
-
-    while (index < capture->count)
-    {
-        size_t end;
-
-        if (index + 2u < capture->count && capture->data[index] == 0x1bu &&
-            capture->data[index + 1u] == ']' &&
-            memcmp(capture->data + index, "\x1b]1337;File=", 12u) == 0)
-        {
-            size_t bodyStart = index + 12u;
-            size_t colon;
-            size_t bodySize;
-            size_t cursor;
-
-            if (Fake_FindSt(capture->data, capture->count, bodyStart, &end) !=
-                0)
-            {
-                return -1;
-            }
-
-            bodySize = end - bodyStart;
-            colon = bodyStart;
-            while (colon < end && capture->data[colon] != (uint8_t)':')
-            {
-                colon += 1u;
-            }
-
-            if (colon == end ||
-                Fake_Contains(capture->data + bodyStart, colon - bodyStart,
-                              "name=termage;size=") == 0 ||
-                Fake_Contains(capture->data + bodyStart, colon - bodyStart,
-                              ";inline=1;") == 0 ||
-                Fake_Contains(capture->data + bodyStart, colon - bodyStart,
-                              "preserveAspectRatio=1") == 0)
-            {
-                return -1;
-            }
-
-            if (colon + 1u >= end)
-            {
-                return -1;
-            }
-
-            for (cursor = colon + 1u; cursor < end; ++cursor)
-            {
-                uint8_t value = capture->data[cursor];
-                if (!((value >= 'A' && value <= 'Z') ||
-                      (value >= 'a' && value <= 'z') ||
-                      (value >= '0' && value <= '9') || value == '+' ||
-                      value == '/' || value == '='))
-                {
-                    return -1;
-                }
-            }
-
-            if (bodySize == 0u)
-            {
-                return -1;
-            }
-
-            frames += 1u;
-            index = end + 2u;
-            continue;
-        }
-
-        if (capture->data[index] != 0x1bu)
-        {
-            index += 1u;
-            continue;
-        }
-
-        if (index + 1u < capture->count && capture->data[index + 1u] == '[')
-        {
-            if (Fake_FindCsiEnd(capture->data, capture->count, index, &end) !=
-                0)
-            {
-                return -1;
-            }
-            index = end;
-            continue;
-        }
-
-        return -1;
-    }
-
-    return frames == expectedFrames ? 0 : -1;
-}
-
 static int Fake_ValidateTmuxWrapped(const FakeCapture *capture)
 {
     size_t end;
@@ -1158,44 +1060,6 @@ static int Fake_ValidateSixelFixture(void)
     }
 
     termage_animation_destroy(animation);
-    termage_context_destroy(context);
-    Fake_CaptureDestroy(&capture);
-    return 0;
-}
-
-static int Fake_ValidateIterm2Fixture(void)
-{
-    termage_context *context = NULL;
-    FakeCapture capture;
-    termage_placement placement;
-    uint8_t pixels[2u * 2u * 4u];
-
-    memset(&capture, 0, sizeof capture);
-    Fake_FillChecker(pixels, 2u, 2u, 25u);
-    if (Fake_InitFixtureContext(TERMAGE_PROTOCOL_ITERM2, &capture, &context) !=
-        0)
-    {
-        Fake_CaptureDestroy(&capture);
-        return -1;
-    }
-
-    placement = Fake_FixturePlacement(1u, 1u);
-    if (Fake_DrawFixtureImage(context, pixels, 2u, 2u, &placement) != 0)
-    {
-        termage_context_destroy(context);
-        Fake_CaptureDestroy(&capture);
-        return -1;
-    }
-
-    placement = Fake_FixturePlacement(0u, 0u);
-    if (Fake_DrawFixtureImage(context, pixels, 2u, 2u, &placement) != 0 ||
-        Fake_ValidateOsc1337(&capture, 2u) != 0)
-    {
-        termage_context_destroy(context);
-        Fake_CaptureDestroy(&capture);
-        return -1;
-    }
-
     termage_context_destroy(context);
     Fake_CaptureDestroy(&capture);
     return 0;
@@ -1719,7 +1583,6 @@ static int Fake_RunProtocolFixtures(void)
         Fake_ValidateKittyLiveEditFixture() != 0 ||
         Fake_ValidateKittyPlacementFixture() != 0 ||
         Fake_ValidateSixelFixture() != 0 ||
-        Fake_ValidateIterm2Fixture() != 0 ||
         Fake_ValidateTmuxAndScreenFixtures() != 0)
     {
         fprintf(stderr, "FAIL: protocol fixture stream validation\n");

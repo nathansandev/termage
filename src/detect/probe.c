@@ -12,14 +12,11 @@
 #include <time.h>
 #include <unistd.h>
 
-static const char k_kittyGraphicsQuery[] =
-    "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+static const char k_kittyGraphicsQuery[] = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
 /* After still-image a=q OK: quiet 1x1 base image, then a=f frame that expects
  * a Gi=31 reply. Same image id as the still-image query (31). */
-static const char k_kittyAnimCreate[] =
-    "\x1b_Gi=31,s=1,v=1,a=T,t=d,f=24,q=2;AAAA\x1b\\";
-static const char k_kittyAnimFrame[] =
-    "\x1b_Gi=31,s=1,v=1,a=f,t=d,f=24;AAAA\x1b\\";
+static const char k_kittyAnimCreate[] = "\x1b_Gi=31,s=1,v=1,a=T,t=d,f=24,q=2;AAAA\x1b\\";
+static const char k_kittyAnimFrame[] = "\x1b_Gi=31,s=1,v=1,a=f,t=d,f=24;AAAA\x1b\\";
 static const char k_kittyAnimCleanup[] = "\x1b_Ga=d,d=i,i=31,q=2\x1b\\";
 static const char k_da1Query[] = "\x1b[c";
 static const char k_cellQuery[] = "\x1b[16t";
@@ -46,8 +43,7 @@ static bool Probe_AppendQuery(Context *ctx, const char *query);
 
 static bool Probe_SendKittyAnimationProbe(Context *ctx)
 {
-    if (!Probe_AppendQuery(ctx, k_kittyAnimCreate) ||
-        !Probe_AppendQuery(ctx, k_kittyAnimFrame))
+    if (!Probe_AppendQuery(ctx, k_kittyAnimCreate) || !Probe_AppendQuery(ctx, k_kittyAnimFrame))
     {
         return false;
     }
@@ -89,8 +85,7 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
             Probe_SendKittyAnimationCleanup(ctx);
         }
         else if ((ctx->probeResolvedMask &
-                  (PROBE_RESOLVED_KITTY_GRAPHICS |
-                   PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
+                  (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
         {
             ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_GRAPHICS;
 
@@ -109,8 +104,7 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
             Probe_SendKittyAnimationCleanup(ctx);
         }
         else if ((ctx->probeResolvedMask &
-                  (PROBE_RESOLVED_KITTY_GRAPHICS |
-                   PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
+                  (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
         {
             ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_GRAPHICS_ERROR;
         }
@@ -135,10 +129,14 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
     {
         ctx->metrics.grid_rows = event->a;
         ctx->metrics.grid_cols = event->b;
+        ctx->windowGridRows = event->a;
+        ctx->windowGridCols = event->b;
         ctx->probeResolvedMask |= PROBE_RESOLVED_GRID;
     }
     else if (event->kind == RespEvent_WindowPx)
     {
+        ctx->windowPixelHeight = event->a;
+        ctx->windowPixelWidth = event->b;
         ctx->probeResolvedMask |= PROBE_RESOLVED_WINDOW;
     }
     else if (event->kind == RespEvent_Xtgettcap)
@@ -149,6 +147,7 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
     {
         ctx->probeResolvedMask |= PROBE_RESOLVED_CURSOR;
     }
+
 }
 
 static termage_status Probe_DrainParser(Context *ctx)
@@ -217,14 +216,12 @@ bool Probe_IsComplete(const Context *ctx)
 
         if ((mask & (unsigned)PROBE_QUERY_KITTY_GRAPHICS) != 0u &&
             (ctx->probeResolvedMask &
-             (PROBE_RESOLVED_KITTY_GRAPHICS |
-              PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
+             (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
         {
             return false;
         }
 
-        if ((mask & (unsigned)PROBE_QUERY_DA1) != 0u &&
-            !RespParser_Da1Seen(ctx->probeParser))
+        if ((mask & (unsigned)PROBE_QUERY_DA1) != 0u && !RespParser_Da1Seen(ctx->probeParser))
         {
             return false;
         }
@@ -264,24 +261,19 @@ bool Probe_IsComplete(const Context *ctx)
     if (ctx->probeSkipKittyGraphicsWait != 0)
     {
         haveCell = (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
-        bool haveSixel =
-            (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
+        bool haveSixel = (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
 
-        return RespParser_Da1Seen(ctx->probeParser) &&
-               (haveCell || haveSixel);
+        return RespParser_Da1Seen(ctx->probeParser) && (haveCell || haveSixel);
     }
 
     /* Kitty graphics expected (full probe or Tier B Kitty graphics|DA1|cell):
      * need Kitty graphics +
      * cell + DA1. Do not early-exit on DA1+cell alone. */
-    haveKittyGraphics =
-        (ctx->probeResolvedMask &
-         (PROBE_RESOLVED_KITTY_GRAPHICS |
-          PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) != 0;
+    haveKittyGraphics = (ctx->probeResolvedMask & (PROBE_RESOLVED_KITTY_GRAPHICS |
+                                                   PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) != 0;
     haveCell = (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
 
-    return haveKittyGraphics && haveCell &&
-           RespParser_Da1Seen(ctx->probeParser);
+    return haveKittyGraphics && haveCell && RespParser_Da1Seen(ctx->probeParser);
 }
 
 static bool Probe_AppendQuery(Context *ctx, const char *query)
@@ -299,8 +291,7 @@ static bool Probe_Clock(struct timespec *out)
     return clock_gettime(CLOCK_MONOTONIC, out) == 0;
 }
 
-static struct timespec Probe_Deadline(const struct timespec *start,
-                                      int timeoutMs)
+static struct timespec Probe_Deadline(const struct timespec *start, int timeoutMs)
 {
     struct timespec deadline = *start;
     time_t seconds = (time_t)(timeoutMs / 1000);
@@ -318,16 +309,14 @@ static struct timespec Probe_Deadline(const struct timespec *start,
     return deadline;
 }
 
-static int Probe_RemainingMs(const struct timespec *now,
-                             const struct timespec *deadline)
+static int Probe_RemainingMs(const struct timespec *now, const struct timespec *deadline)
 {
     int64_t seconds;
     int64_t nanoseconds;
     int64_t milliseconds;
 
     if (now->tv_sec > deadline->tv_sec ||
-        (now->tv_sec == deadline->tv_sec &&
-         now->tv_nsec >= deadline->tv_nsec))
+        (now->tv_sec == deadline->tv_sec && now->tv_nsec >= deadline->tv_nsec))
     {
         return 0;
     }
@@ -351,16 +340,13 @@ static int Probe_RemainingMs(const struct timespec *now,
     return (int)milliseconds;
 }
 
-static bool Probe_BeforeDeadline(const struct timespec *now,
-                                 const struct timespec *deadline)
+static bool Probe_BeforeDeadline(const struct timespec *now, const struct timespec *deadline)
 {
     return now->tv_sec < deadline->tv_sec ||
-           (now->tv_sec == deadline->tv_sec &&
-            now->tv_nsec < deadline->tv_nsec);
+           (now->tv_sec == deadline->tv_sec && now->tv_nsec < deadline->tv_nsec);
 }
 
-static termage_status Probe_ReadAvailable(Context *ctx, int fd,
-                                          const struct timespec *deadline,
+static termage_status Probe_ReadAvailable(Context *ctx, int fd, const struct timespec *deadline,
                                           bool *sawEnd)
 {
     uint8_t data[4096];
@@ -459,18 +445,14 @@ termage_status Probe_Begin(Context *ctx)
 
         if (((mask & (unsigned)PROBE_QUERY_KITTY_GRAPHICS) != 0u &&
              !Probe_AppendQuery(ctx, k_kittyGraphicsQuery)) ||
-            ((mask & (unsigned)PROBE_QUERY_DA1) != 0u &&
-             !Probe_AppendQuery(ctx, k_da1Query)) ||
-            ((mask & (unsigned)PROBE_QUERY_CELL) != 0u &&
-             !Probe_AppendQuery(ctx, k_cellQuery)) ||
-            ((mask & (unsigned)PROBE_QUERY_GRID) != 0u &&
-             !Probe_AppendQuery(ctx, k_gridQuery)) ||
+            ((mask & (unsigned)PROBE_QUERY_DA1) != 0u && !Probe_AppendQuery(ctx, k_da1Query)) ||
+            ((mask & (unsigned)PROBE_QUERY_CELL) != 0u && !Probe_AppendQuery(ctx, k_cellQuery)) ||
+            ((mask & (unsigned)PROBE_QUERY_GRID) != 0u && !Probe_AppendQuery(ctx, k_gridQuery)) ||
             ((mask & (unsigned)PROBE_QUERY_WINDOW) != 0u &&
              !Probe_AppendQuery(ctx, k_windowQuery)) ||
             ((mask & (unsigned)PROBE_QUERY_XTGETTCAP) != 0u &&
              !Probe_AppendQuery(ctx, k_xtgettcapQuery)) ||
-            ((mask & (unsigned)PROBE_QUERY_CURSOR) != 0u &&
-             !Probe_AppendQuery(ctx, k_cursorQuery)))
+            ((mask & (unsigned)PROBE_QUERY_CURSOR) != 0u && !Probe_AppendQuery(ctx, k_cursorQuery)))
         {
             Probe_Discard(ctx);
             return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -556,10 +538,13 @@ void Probe_Discard(Context *ctx)
     ctx->probeActive = 0;
     ctx->probeResolvedMask = 0;
     ctx->probeKittyAnimWaiting = 0;
+    ctx->windowPixelWidth = 0U;
+    ctx->windowPixelHeight = 0U;
+    ctx->windowGridCols = 0U;
+    ctx->windowGridRows = 0U;
 }
 
-termage_status Probe_ReadPassthrough(Context *ctx, void *data, size_t capacity,
-                                     size_t *size)
+termage_status Probe_ReadPassthrough(Context *ctx, void *data, size_t capacity, size_t *size)
 {
     size_t count;
 
@@ -568,14 +553,12 @@ termage_status Probe_ReadPassthrough(Context *ctx, void *data, size_t capacity,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    count = ctx->probePassthrough.count < capacity ? ctx->probePassthrough.count
-                                                    : capacity;
+    count = ctx->probePassthrough.count < capacity ? ctx->probePassthrough.count : capacity;
 
     if (count > 0u)
     {
         memcpy(data, ctx->probePassthrough.data, count);
-        memmove(ctx->probePassthrough.data,
-                ctx->probePassthrough.data + count,
+        memmove(ctx->probePassthrough.data, ctx->probePassthrough.data + count,
                 ctx->probePassthrough.count - count);
         ctx->probePassthrough.count -= count;
     }
@@ -630,8 +613,7 @@ termage_status Probe_Run(Context *ctx, int fd)
 
     flagsChanged = false;
 
-    if ((originalFlags & O_NONBLOCK) == 0 &&
-        fcntl(fd, F_SETFL, originalFlags | O_NONBLOCK) != 0)
+    if ((originalFlags & O_NONBLOCK) == 0 && fcntl(fd, F_SETFL, originalFlags | O_NONBLOCK) != 0)
     {
         (void)Probe_End(ctx);
         return TERMAGE_STATUS_IO;
@@ -675,10 +657,8 @@ termage_status Probe_Run(Context *ctx, int fd)
 
             timeout = Probe_RemainingMs(&now, &deadline);
 
-            if (timeout == 0 &&
-                (now.tv_sec > deadline.tv_sec ||
-                 (now.tv_sec == deadline.tv_sec &&
-                  now.tv_nsec >= deadline.tv_nsec)))
+            if (timeout == 0 && (now.tv_sec > deadline.tv_sec || (now.tv_sec == deadline.tv_sec &&
+                                                                  now.tv_nsec >= deadline.tv_nsec)))
             {
                 status = TERMAGE_STATUS_OK;
                 break;
@@ -710,11 +690,9 @@ termage_status Probe_Run(Context *ctx, int fd)
             {
                 status = Probe_ReadAvailable(ctx, fd, &deadline, &sawEnd);
 
-                if (status != TERMAGE_STATUS_OK || sawEnd ||
-                    Probe_IsComplete(ctx))
+                if (status != TERMAGE_STATUS_OK || sawEnd || Probe_IsComplete(ctx))
                 {
-                    if (status == TERMAGE_STATUS_OK && !sawEnd &&
-                        Probe_IsComplete(ctx))
+                    if (status == TERMAGE_STATUS_OK && !sawEnd && Probe_IsComplete(ctx))
                     {
                         earlyComplete = true;
                     }
@@ -729,10 +707,8 @@ termage_status Probe_Run(Context *ctx, int fd)
          * arrives. Drain briefly
          * so late replies upgrade detection and leave the pty empty. One grace
          * window from drain start (also capped by the original deadline). */
-        if (status == TERMAGE_STATUS_OK && earlyComplete &&
-            ctx->probeActive != 0 &&
-            (Probe_EffectiveQueryMask(ctx) & (unsigned)PROBE_QUERY_KITTY_GRAPHICS) !=
-                0u)
+        if (status == TERMAGE_STATUS_OK && earlyComplete && ctx->probeActive != 0 &&
+            (Probe_EffectiveQueryMask(ctx) & (unsigned)PROBE_QUERY_KITTY_GRAPHICS) != 0u)
         {
             struct timespec drainStart;
             struct timespec drainDeadline;
@@ -743,8 +719,7 @@ termage_status Probe_Run(Context *ctx, int fd)
             }
             else
             {
-                drainDeadline =
-                    Probe_Deadline(&drainStart, k_probeDrainGraceMs);
+                drainDeadline = Probe_Deadline(&drainStart, k_probeDrainGraceMs);
 
                 /* Never extend past the original probe deadline. */
                 if (drainDeadline.tv_sec > deadline.tv_sec ||
@@ -796,14 +771,12 @@ termage_status Probe_Run(Context *ctx, int fd)
                         break;
                     }
 
-                    if ((pollFd.revents &
-                         (POLLIN | POLLHUP | POLLERR | POLLNVAL)) == 0)
+                    if ((pollFd.revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) == 0)
                     {
                         break;
                     }
 
-                    status =
-                        Probe_ReadAvailable(ctx, fd, &deadline, &sawEnd);
+                    status = Probe_ReadAvailable(ctx, fd, &deadline, &sawEnd);
 
                     if (status != TERMAGE_STATUS_OK || sawEnd)
                     {

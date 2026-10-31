@@ -20,8 +20,7 @@ static uint32_t Place_ClampDim(uint32_t value)
     return value;
 }
 
-static uint32_t Place_MulDivRound(uint32_t numerA, uint32_t numerB,
-                                  uint32_t denom)
+static uint32_t Place_MulDivRound(uint32_t numerA, uint32_t numerB, uint32_t denom)
 {
     uint64_t product;
     uint64_t quotient;
@@ -83,8 +82,28 @@ static uint32_t Place_BoxAxis(uint32_t cells, uint32_t cellPx)
     return (uint32_t)box;
 }
 
-static void Place_FitAspect(uint32_t imageW, uint32_t imageH, uint32_t boxW,
-                            uint32_t boxH, uint32_t *outW, uint32_t *outH)
+static uint32_t Place_GridSpan(uint32_t start, uint32_t cells, uint32_t pixels, uint32_t grid)
+{
+    uint64_t first;
+    uint64_t last;
+
+    if (cells == 0U || pixels == 0U || grid == 0U || start > grid || cells > grid - start)
+    {
+        return 0U;
+    }
+
+    first = (uint64_t)start * pixels / grid;
+    last = ((uint64_t)(start + cells) * pixels) / grid;
+    if (last <= first || last - first > TERMAGE_MAX_IMAGE_DIMENSION)
+    {
+        return last <= first ? 0U : TERMAGE_MAX_IMAGE_DIMENSION;
+    }
+
+    return (uint32_t)(last - first);
+}
+
+static void Place_FitAspect(uint32_t imageW, uint32_t imageH, uint32_t boxW, uint32_t boxH,
+                            uint32_t *outW, uint32_t *outH)
 {
     /* Compare imageW/boxW vs imageH/boxH via cross-multiply to pick the
      * limiting axis, then round-nearest the free axis. */
@@ -128,8 +147,7 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (input->imageW > TERMAGE_MAX_IMAGE_DIMENSION ||
-        input->imageH > TERMAGE_MAX_IMAGE_DIMENSION)
+    if (input->imageW > TERMAGE_MAX_IMAGE_DIMENSION || input->imageH > TERMAGE_MAX_IMAGE_DIMENSION)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -149,6 +167,24 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
 
     boxW = Place_BoxAxis(input->targetCols, cellW);
     boxH = Place_BoxAxis(input->targetRows, cellH);
+    if (input->windowPixelWidth > 0U && input->windowGridCols > 0U)
+    {
+        uint32_t exact =
+            Place_GridSpan(0U, input->targetCols, input->windowPixelWidth, input->windowGridCols);
+        if (exact > 0U)
+        {
+            boxW = exact;
+        }
+    }
+    if (input->windowPixelHeight > 0U && input->windowGridRows > 0U)
+    {
+        uint32_t exact =
+            Place_GridSpan(0U, input->targetRows, input->windowPixelHeight, input->windowGridRows);
+        if (exact > 0U)
+        {
+            boxH = exact;
+        }
+    }
 
     if (input->targetCols == 0U && input->targetRows == 0U)
     {
@@ -184,8 +220,7 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
     }
     else if (input->preserveAspect)
     {
-        Place_FitAspect(input->imageW, input->imageH, boxW, boxH, &outWpx,
-                        &outHpx);
+        Place_FitAspect(input->imageW, input->imageH, boxW, boxH, &outWpx, &outHpx);
     }
     else
     {
@@ -196,14 +231,29 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
     outWpx = Place_ClampDim(outWpx);
     outHpx = Place_ClampDim(outHpx);
 
-    if ((uint64_t)outWpx * (uint64_t)outHpx >
-        (uint64_t)TERMAGE_MAX_IMAGE_PIXELS)
+    if ((uint64_t)outWpx * (uint64_t)outHpx > (uint64_t)TERMAGE_MAX_IMAGE_PIXELS)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
     cellCols = Place_CeilDiv(outWpx, cellW);
     cellRows = Place_CeilDiv(outHpx, cellH);
+
+    if (input->targetCols > 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U &&
+        (outWpx == boxW ||
+         (!input->preserveAspect && Place_GridSpan(0U, input->targetCols, input->windowPixelWidth,
+                                                   input->windowGridCols) > 0U)))
+    {
+        cellCols = input->targetCols;
+    }
+
+    if (input->targetRows > 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U &&
+        (outHpx == boxH ||
+         (!input->preserveAspect && Place_GridSpan(0U, input->targetRows, input->windowPixelHeight,
+                                                   input->windowGridRows) > 0U)))
+    {
+        cellRows = input->targetRows;
+    }
 
     if (cellCols < 1U)
     {
@@ -273,6 +323,33 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
         {
             cellRow = (slack / 2U) + 1U;
         }
+    }
+
+    if (input->targetCols != 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U &&
+        (!input->preserveAspect || outWpx == boxW))
+    {
+        uint32_t exact =
+            Place_GridSpan(cellCol - 1U, cellCols, input->windowPixelWidth, input->windowGridCols);
+        if (exact > 0U)
+        {
+            outWpx = exact;
+        }
+    }
+
+    if (input->targetRows != 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U &&
+        (!input->preserveAspect || outHpx == boxH))
+    {
+        uint32_t exact =
+            Place_GridSpan(cellRow - 1U, cellRows, input->windowPixelHeight, input->windowGridRows);
+        if (exact > 0U)
+        {
+            outHpx = exact;
+        }
+    }
+
+    if ((uint64_t)outWpx * (uint64_t)outHpx > (uint64_t)TERMAGE_MAX_IMAGE_PIXELS)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
     out->outWpx = outWpx;

@@ -30,7 +30,7 @@ typedef struct EnvResult
 /* How aggressively termage_detect should probe after an env scan. */
 typedef enum DetectProbeMode
 {
-    DETECT_PROBE_SKIP = 0,  /* Override / no probe at all */
+    DETECT_PROBE_SKIP = 0,  /* Explicit cell size / no probe needed */
     DETECT_PROBE_CELL = 1,  /* Tier A: cell metrics only (protocol from env) */
     DETECT_PROBE_KITTY_GRAPHICS = 2, /* Tier B: Kitty graphics+DA1+cell */
     DETECT_PROBE_FULL = 3   /* Full multi-query probe */

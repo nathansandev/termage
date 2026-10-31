@@ -6,8 +6,7 @@
 
 enum
 {
-    ANIMATION_RENDERER_MAX_CHUNK_B64 =
-        ((TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW + 2U) / 3U) * 4U
+    ANIMATION_RENDERER_MAX_CHUNK_B64 = ((TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW + 2U) / 3U) * 4U
 };
 
 static void AnimationRenderer_DestroySessionImage(AnimationRenderer *renderer)
@@ -63,29 +62,25 @@ static bool AnimationRenderer_InitBuffers(AnimationRenderer *renderer)
         return false;
     }
 
-    if (!Buffer_InitLimited(&renderer->scratch, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&renderer->scratch, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         return false;
     }
 
-    if (!Buffer_InitLimited(&renderer->payloadBuf, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&renderer->payloadBuf, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Buffer_Destroy(&renderer->scratch);
         return false;
     }
 
-    if (!Buffer_InitLimited(&renderer->compressedBuf, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&renderer->compressedBuf, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Buffer_Destroy(&renderer->payloadBuf);
         Buffer_Destroy(&renderer->scratch);
         return false;
     }
 
-    if (!Buffer_InitLimited(&renderer->b64Buf,
-                            ANIMATION_RENDERER_MAX_CHUNK_B64 + 16U,
+    if (!Buffer_InitLimited(&renderer->b64Buf, ANIMATION_RENDERER_MAX_CHUNK_B64 + 16U,
                             ANIMATION_RENDERER_MAX_CHUNK_B64 + 16U))
     {
         Buffer_Destroy(&renderer->compressedBuf);
@@ -94,8 +89,7 @@ static bool AnimationRenderer_InitBuffers(AnimationRenderer *renderer)
         return false;
     }
 
-    if (!Buffer_InitLimited(&renderer->previousFrame, 0U,
-                            TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES))
+    if (!Buffer_InitLimited(&renderer->previousFrame, 0U, TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES))
     {
         Buffer_Destroy(&renderer->b64Buf);
         Buffer_Destroy(&renderer->compressedBuf);
@@ -109,8 +103,7 @@ static bool AnimationRenderer_InitBuffers(AnimationRenderer *renderer)
     return true;
 }
 
-static void AnimationRenderer_ClearKittyImageId(AnimationRenderer *renderer,
-                                                Animation *animation)
+static void AnimationRenderer_ClearKittyImageId(AnimationRenderer *renderer, Animation *animation)
 {
     uint32_t imageId;
     uint8_t slot;
@@ -165,8 +158,8 @@ static void AnimationRenderer_ClearKittyImageId(AnimationRenderer *renderer,
     renderer->kittyDbPrepared = false;
 }
 
-static termage_status AnimationRenderer_BindKittyImageId(
-    AnimationRenderer *renderer, Animation *animation)
+static termage_status AnimationRenderer_BindKittyImageId(AnimationRenderer *renderer,
+                                                         Animation *animation)
 {
     uint32_t imageId;
     termage_status status;
@@ -182,8 +175,7 @@ static termage_status AnimationRenderer_BindKittyImageId(
     }
 
     if (animation->kittyGraphicsImageId != 0U &&
-        Context_KittyGraphics_HasId(renderer->context,
-                                    animation->kittyGraphicsImageId))
+        Context_KittyGraphics_HasId(renderer->context, animation->kittyGraphicsImageId))
     {
         renderer->kittyImageId = animation->kittyGraphicsImageId;
         return TERMAGE_STATUS_OK;
@@ -208,8 +200,8 @@ static termage_status AnimationRenderer_BindKittyImageId(
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status AnimationRenderer_ComputeTarget(
-    AnimationRenderer *renderer, const Animation *animation)
+static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *renderer,
+                                                      const Animation *animation)
 {
     Place_Input input;
     Place_Result result;
@@ -238,6 +230,10 @@ static termage_status AnimationRenderer_ComputeTarget(
     input.metrics.cell_height_px = cellH;
     input.metrics.grid_cols = renderer->context->metrics.grid_cols;
     input.metrics.grid_rows = renderer->context->metrics.grid_rows;
+    input.windowPixelWidth = renderer->context->windowPixelWidth;
+    input.windowPixelHeight = renderer->context->windowPixelHeight;
+    input.windowGridCols = renderer->context->windowGridCols;
+    input.windowGridRows = renderer->context->windowGridRows;
 
     status = Place_Compute(&input, &result);
 
@@ -259,6 +255,9 @@ static termage_status AnimationRenderer_ComputeTarget(
     renderer->context->rendererTargetCellCols = result.cellCols;
     renderer->context->rendererTargetCellRows = result.cellRows;
     renderer->context->rendererTargetValid = true;
+    renderer->context->rendererTargetExactStretch = renderer->placement.cols != 0U &&
+                                                    renderer->placement.rows != 0U &&
+                                                    renderer->placement.preserve_aspect == 0;
     return TERMAGE_STATUS_OK;
 }
 
@@ -267,8 +266,7 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     AnimationRenderer *renderer;
     termage_status status;
 
-    if (animation == NULL || animation->context == NULL ||
-        animation->context->backend == NULL ||
+    if (animation == NULL || animation->context == NULL || animation->context->backend == NULL ||
         (animation->frameCount == 0U && !animation->streaming))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
@@ -333,10 +331,8 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     renderer->originCaptured = true;
     renderer->context->rendererSessionActive = true;
 
-    renderer->context->rendererSourceBytes =
-        animation->streaming ? NULL : animation->sourceBytes;
-    renderer->context->rendererSourceSize =
-        animation->streaming ? 0U : animation->sourceSize;
+    renderer->context->rendererSourceBytes = animation->streaming ? NULL : animation->sourceBytes;
+    renderer->context->rendererSourceSize = animation->streaming ? 0U : animation->sourceSize;
     renderer->context->rendererSourceFormat =
         animation->streaming ? ImageFormat_Unknown : animation->sourceFormat;
     renderer->context->rendererSourceWidth = animation->width;
@@ -424,8 +420,7 @@ termage_status AnimationRenderer_Submit(Animation *animation)
     size_t start;
     termage_status status;
 
-    if (animation == NULL || animation->renderer == NULL ||
-        animation->context == NULL ||
+    if (animation == NULL || animation->renderer == NULL || animation->context == NULL ||
         (animation->frameCount == 0U && !animation->streaming))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
@@ -485,8 +480,7 @@ termage_status AnimationRenderer_Submit(Animation *animation)
         if (status == TERMAGE_STATUS_OK)
         {
             renderer->context->rendererSubmitting = true;
-            status = renderer->backend->Draw(renderer->context, image,
-                                              &renderer->placement);
+            status = renderer->backend->Draw(renderer->context, image, &renderer->placement);
             renderer->context->rendererSubmitting = false;
         }
     }
@@ -553,8 +547,8 @@ termage_status AnimationRenderer_Stop(Animation *animation)
     }
     else if (renderer->kittyImageId != 0U && renderer->context != NULL)
     {
-        termage_status deleteStatus = KittyGraphicsAnim_DeleteImage(
-            renderer->context, renderer->kittyImageId);
+        termage_status deleteStatus =
+            KittyGraphicsAnim_DeleteImage(renderer->context, renderer->kittyImageId);
 
         if (status == TERMAGE_STATUS_OK)
         {
@@ -573,8 +567,8 @@ termage_status AnimationRenderer_Stop(Animation *animation)
 
     if (renderer->sessionImage != NULL)
     {
-        termage_status imageStatus = KittyGraphics_DestroyImage(
-            renderer->context, renderer->sessionImage);
+        termage_status imageStatus =
+            KittyGraphics_DestroyImage(renderer->context, renderer->sessionImage);
 
         if (status == TERMAGE_STATUS_OK)
         {

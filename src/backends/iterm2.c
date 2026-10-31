@@ -16,8 +16,7 @@ static termage_status Iterm2_EmitCString(Context *context, const char *text)
     return Context_Emit(context, text, strlen(text));
 }
 
-static termage_status Iterm2_EmitCUP(Context *context, uint32_t row,
-                                     uint32_t col)
+static termage_status Iterm2_EmitCUP(Context *context, uint32_t row, uint32_t col)
 {
     char seq[64];
     int length;
@@ -76,10 +75,23 @@ static bool Iterm2_Base64Size(size_t payloadSize, size_t *encodedSize)
     return true;
 }
 
-static bool Iterm2_OscFits(const Context *context,
-                           const Place_Result *placeOut,
-                           const termage_placement *placement,
-                           size_t payloadSize)
+static bool Iterm2_AppendDimensions(Buffer *buffer, const Place_Result *placeOut,
+                                    const termage_placement *placement)
+{
+    if (placement->cols == 0U && placement->rows == 0U)
+    {
+        return Buffer_AppendCString(buffer, "width=auto;height=auto;");
+    }
+
+    /* Cell units let the terminal anchor conversion at the image's screen
+     * cell, rather than assuming a pixel origin at zero. */
+    return Buffer_AppendCString(buffer, "width=") && Buffer_AppendU32(buffer, placeOut->cellCols) &&
+           Buffer_AppendCString(buffer, ";height=") &&
+           Buffer_AppendU32(buffer, placeOut->cellRows) && Buffer_AppendByte(buffer, (uint8_t)';');
+}
+
+static bool Iterm2_OscFits(const Context *context, const Place_Result *placeOut,
+                           const termage_placement *placement, size_t payloadSize)
 {
     static const char kPrefix[] = "\x1b]1337;File=name=termage;size=";
     static const char kInline[] = ";inline=1;";
@@ -89,12 +101,17 @@ static bool Iterm2_OscFits(const Context *context,
     static const char kPreserve[] = "preserveAspectRatio=1:";
     size_t encodedSize;
     size_t total = 0U;
+    uint32_t displayWidth;
+    uint32_t displayHeight;
 
     if (placeOut == NULL || placement == NULL || payloadSize > UINT32_MAX ||
         !Iterm2_Base64Size(payloadSize, &encodedSize))
     {
         return false;
     }
+
+    displayWidth = placeOut->cellCols;
+    displayHeight = placeOut->cellRows;
 
     if (!Iterm2_AddSize(&total, sizeof kPrefix - 1U) ||
         !Iterm2_AddSize(&total, Iterm2_U32Digits((uint32_t)payloadSize)) ||
@@ -111,16 +128,16 @@ static bool Iterm2_OscFits(const Context *context,
         }
     }
     else if (!Iterm2_AddSize(&total, sizeof kWidth - 1U) ||
-             !Iterm2_AddSize(&total, Iterm2_U32Digits(placeOut->cellCols)) ||
+             !Iterm2_AddSize(&total, Iterm2_U32Digits(displayWidth)) ||
              !Iterm2_AddSize(&total, sizeof kHeight - 1U) ||
-             !Iterm2_AddSize(&total, Iterm2_U32Digits(placeOut->cellRows)) ||
-             !Iterm2_AddSize(&total, 1U))
+             !Iterm2_AddSize(&total, Iterm2_U32Digits(displayHeight)) ||
+              !Iterm2_AddSize(&total, 1U))
     {
         return false;
     }
 
-    if (!Iterm2_AddSize(&total, sizeof kPreserve - 1U) ||
-        !Iterm2_AddSize(&total, encodedSize) || !Iterm2_AddSize(&total, 2U))
+    if (!Iterm2_AddSize(&total, sizeof kPreserve - 1U) || !Iterm2_AddSize(&total, encodedSize) ||
+        !Iterm2_AddSize(&total, 2U))
     {
         return false;
     }
@@ -142,19 +159,16 @@ static bool Iterm2_OscFits(const Context *context,
 
 static bool Iterm2_TargetGateProven(const Context *context)
 {
-    return context != NULL && context->protocolResolved &&
-           context->backend != NULL &&
+    return context != NULL && context->protocolResolved && context->backend != NULL &&
            context->backend->protocol == TERMAGE_PROTOCOL_ITERM2 &&
            context->capabilities.iterm2Inline;
 }
 
 static bool Iterm2_CanPassthrough(const Context *context, const Image *image,
-                                  const Place_Result *placeOut,
-                                  const termage_placement *placement)
+                                  const Place_Result *placeOut, const termage_placement *placement)
 {
-    if (context == NULL || image == NULL || placeOut == NULL ||
-        placement == NULL || image->sourceBytes == NULL ||
-        image->sourceSize == 0U || !Iterm2_TargetGateProven(context))
+    if (context == NULL || image == NULL || placeOut == NULL || placement == NULL ||
+        image->sourceBytes == NULL || image->sourceSize == 0U || !Iterm2_TargetGateProven(context))
     {
         return false;
     }
@@ -165,8 +179,7 @@ static bool Iterm2_CanPassthrough(const Context *context, const Image *image,
         return false;
     }
 
-    if (image->sourceFormat == ImageFormat_Png ||
-        image->sourceFormat == ImageFormat_Jpeg)
+    if (image->sourceFormat == ImageFormat_Png || image->sourceFormat == ImageFormat_Jpeg)
     {
         return Iterm2_OscFits(context, placeOut, placement, image->sourceSize);
     }
@@ -199,14 +212,13 @@ static termage_status Iterm2_PrepareSession(Context *context)
     int compressionLevel;
 
     if (context == NULL || !context->rendererTargetValid ||
-        context->rendererTargetPixelWidth == 0U ||
-        context->rendererTargetPixelHeight == 0U)
+        context->rendererTargetPixelWidth == 0U || context->rendererTargetPixelHeight == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    pixelCount = (uint64_t)context->rendererTargetPixelWidth *
-                 (uint64_t)context->rendererTargetPixelHeight;
+    pixelCount =
+        (uint64_t)context->rendererTargetPixelWidth * (uint64_t)context->rendererTargetPixelHeight;
 
     if (pixelCount > UINT64_MAX / 4ULL)
     {
@@ -215,8 +227,8 @@ static termage_status Iterm2_PrepareSession(Context *context)
 
     scaledBytes = pixelCount * 4ULL;
 
-    if (pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS ||
-        pixelCount > SIZE_MAX || scaledBytes > SIZE_MAX)
+    if (pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS || pixelCount > SIZE_MAX ||
+        scaledBytes > SIZE_MAX)
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
@@ -225,12 +237,9 @@ static termage_status Iterm2_PrepareSession(Context *context)
 
     if (!Buffer_InitLimited(&context->iterm2Scaled, (size_t)scaledBytes,
                             TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES) ||
-        !Buffer_InitLimited(&context->iterm2Png, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES) ||
-        !Buffer_InitLimited(&context->iterm2Base64, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES) ||
-        !Buffer_InitLimited(&context->iterm2Osc, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+        !Buffer_InitLimited(&context->iterm2Png, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES) ||
+        !Buffer_InitLimited(&context->iterm2Base64, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES) ||
+        !Buffer_InitLimited(&context->iterm2Osc, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Iterm2_StopSession(context);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -264,13 +273,12 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
     const uint8_t *payload;
     size_t payloadSize;
     bool useGif;
-    bool useAutoSize;
     size_t pixelCount;
     Image scaled;
     termage_status status;
 
-    if (context == NULL || image == NULL || placement == NULL ||
-        placeOut == NULL || !context->iterm2SessionPrepared)
+    if (context == NULL || image == NULL || placement == NULL || placeOut == NULL ||
+        !context->iterm2SessionPrepared)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -283,19 +291,14 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         return TERMAGE_STATUS_OK;
     }
 
-    useGif = Iterm2_TargetGateProven(context) &&
-             context->iterm2GifPassthrough &&
-             context->rendererSourceFinite &&
-             context->rendererSourceFormat == ImageFormat_Gif &&
-             context->rendererSourceBytes != NULL &&
-             context->rendererSourceSize > 0U &&
+    useGif = Iterm2_TargetGateProven(context) && context->iterm2GifPassthrough &&
+             context->rendererSourceFinite && context->rendererSourceFormat == ImageFormat_Gif &&
+             context->rendererSourceBytes != NULL && context->rendererSourceSize > 0U &&
              context->rendererSourceWidth == image->width &&
-             context->rendererSourceHeight == image->height &&
-             placeOut->outWpx == image->width &&
-             placeOut->outHpx == image->height &&
-             placement->offset_x_px == 0U && placement->offset_y_px == 0U &&
-             Iterm2_OscFits(context, placeOut, placement,
-                            context->rendererSourceSize);
+             context->rendererSourceHeight == image->height && placeOut->outWpx == image->width &&
+             placeOut->outHpx == image->height && placement->offset_x_px == 0U &&
+             placement->offset_y_px == 0U &&
+             Iterm2_OscFits(context, placeOut, placement, context->rendererSourceSize);
 
     if (useGif)
     {
@@ -306,22 +309,19 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
     }
     else
     {
-        if (!Termage_SizeMul((size_t)placeOut->outWpx,
-                             (size_t)placeOut->outHpx, &pixelCount))
+        if (!Termage_SizeMul((size_t)placeOut->outWpx, (size_t)placeOut->outHpx, &pixelCount))
         {
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
 
-        if (pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS ||
-            pixelCount > SIZE_MAX / 4U)
+        if (pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS || pixelCount > SIZE_MAX / 4U)
         {
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
 
         context->iterm2Scaled.count = pixelCount * 4U;
         status = Scale_BoxToBuffer(image, placeOut->outWpx, placeOut->outHpx,
-                                   context->iterm2Scaled.data,
-                                   context->iterm2Scaled.capacity);
+                                   context->iterm2Scaled.data, context->iterm2Scaled.capacity);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -343,9 +343,8 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         Composite_OverBg(&scaled, context->backgroundRgba);
 
         Buffer_Clear(&context->iterm2Png);
-        status = PngEncode_RgbaToPngLevel(
-            scaled.pixels, scaled.width, scaled.height, scaled.stride,
-            context->iterm2PngCompressionLevel, &context->iterm2Png);
+        status = PngEncode_RgbaToPngLevel(scaled.pixels, scaled.width, scaled.height, scaled.stride,
+                                          context->iterm2PngCompressionLevel, &context->iterm2Png);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -366,36 +365,21 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
 
     Buffer_Clear(&context->iterm2Osc);
 
-    if (!Buffer_AppendCString(&context->iterm2Osc,
-                              "\x1b]1337;File=name=termage;size=") ||
-        payloadSize > UINT32_MAX ||
-        !Buffer_AppendU32(&context->iterm2Osc, (uint32_t)payloadSize) ||
+    if (!Buffer_AppendCString(&context->iterm2Osc, "\x1b]1337;File=name=termage;size=") ||
+        payloadSize > UINT32_MAX || !Buffer_AppendU32(&context->iterm2Osc, (uint32_t)payloadSize) ||
         !Buffer_AppendCString(&context->iterm2Osc, ";inline=1;"))
     {
         return TERMAGE_STATUS_ENCODE;
     }
 
-    useAutoSize = placement->cols == 0U && placement->rows == 0U;
-
-    if (useAutoSize)
-    {
-        if (!Buffer_AppendCString(&context->iterm2Osc,
-                                  "width=auto;height=auto;"))
-        {
-            return TERMAGE_STATUS_ENCODE;
-        }
-    }
-    else if (!Buffer_AppendCString(&context->iterm2Osc, "width=") ||
-            !Buffer_AppendU32(&context->iterm2Osc, placeOut->cellCols) ||
-            !Buffer_AppendCString(&context->iterm2Osc, ";height=") ||
-            !Buffer_AppendU32(&context->iterm2Osc, placeOut->cellRows) ||
-            !Buffer_AppendByte(&context->iterm2Osc, (uint8_t)';'))
+    if (!Iterm2_AppendDimensions(&context->iterm2Osc, placeOut, placement))
     {
         return TERMAGE_STATUS_ENCODE;
     }
 
-    if (!Buffer_AppendCString(&context->iterm2Osc,
-                              "preserveAspectRatio=1:") ||
+    if (!Buffer_AppendCString(&context->iterm2Osc, placement->preserve_aspect != 0
+                                                       ? "preserveAspectRatio=1:"
+                                                       : "preserveAspectRatio=0:") ||
         !Buffer_Append(&context->iterm2Osc, context->iterm2Base64.data,
                        context->iterm2Base64.count) ||
         !Buffer_AppendCString(&context->iterm2Osc, "\x1b\\"))
@@ -403,8 +387,7 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         return TERMAGE_STATUS_ENCODE;
     }
 
-    status = Context_Emit(context, context->iterm2Osc.data,
-                          context->iterm2Osc.count);
+    status = Context_Emit(context, context->iterm2Osc.data, context->iterm2Osc.count);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -431,7 +414,6 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
     bool pngReady = false;
     bool b64Ready = false;
     bool oscReady = false;
-    bool useAutoSize;
     bool useOriginal;
     const uint8_t *payload = NULL;
     size_t payloadSize = 0U;
@@ -466,6 +448,10 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
     placeIn.metrics.cell_height_px = cellH;
     placeIn.metrics.grid_cols = context->metrics.grid_cols;
     placeIn.metrics.grid_rows = context->metrics.grid_rows;
+    placeIn.windowPixelWidth = context->windowPixelWidth;
+    placeIn.windowPixelHeight = context->windowPixelHeight;
+    placeIn.windowGridCols = context->windowGridCols;
+    placeIn.windowGridRows = context->windowGridRows;
 
     if (context->rendererSubmitting && context->rendererTargetValid)
     {
@@ -515,16 +501,14 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
 
         Composite_OverBg(scaled, context->backgroundRgba);
 
-        if (!Buffer_InitLimited(&pngBuffer, 0U,
-                                TERMAGE_WRITER_MAX_PACKET_BYTES))
+        if (!Buffer_InitLimited(&pngBuffer, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
         {
             Image_Destroy(scaled);
             return TERMAGE_STATUS_ENCODE;
         }
 
         pngReady = true;
-        status = PngEncode_RgbaToPng(scaled->pixels, scaled->width,
-                                     scaled->height, scaled->stride,
+        status = PngEncode_RgbaToPng(scaled->pixels, scaled->width, scaled->height, scaled->stride,
                                      &pngBuffer);
         Image_Destroy(scaled);
         scaled = NULL;
@@ -538,8 +522,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         payloadSize = pngBuffer.count;
     }
 
-    if (!Buffer_InitLimited(&b64Buffer, 0U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&b64Buffer, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         status = TERMAGE_STATUS_ENCODE;
         goto cleanup;
@@ -553,8 +536,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         goto cleanup;
     }
 
-    if (!Buffer_InitLimited(&oscBuffer, 0U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&oscBuffer, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         status = TERMAGE_STATUS_ENCODE;
         goto cleanup;
@@ -591,54 +573,15 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         goto cleanup;
     }
 
-    /* Natural placement (cols==0 and rows==0) → auto cell sizing. */
-    useAutoSize = (placement->cols == 0U && placement->rows == 0U);
-
-    if (useAutoSize)
+    if (!Iterm2_AppendDimensions(&oscBuffer, &placeOut, placement))
     {
-        if (!Buffer_AppendCString(&oscBuffer, "width=auto;height=auto;"))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
-    }
-    else
-    {
-        if (!Buffer_AppendCString(&oscBuffer, "width="))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
-
-        if (!Buffer_AppendU32(&oscBuffer, placeOut.cellCols))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
-
-        if (!Buffer_AppendCString(&oscBuffer, ";height="))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
-
-        if (!Buffer_AppendU32(&oscBuffer, placeOut.cellRows))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
-
-        if (!Buffer_AppendByte(&oscBuffer, (uint8_t)';'))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
+        status = TERMAGE_STATUS_ENCODE;
+        goto cleanup;
     }
 
-    /* Keep the generated-PNG serializer stable.  Pixel sizing already
-     * reflects placement->preserve_aspect; this field remains the historical
-     * iTerm2 transport contract for generated output. */
-    if (!Buffer_AppendCString(&oscBuffer, "preserveAspectRatio=1:"))
+    if (!Buffer_AppendCString(&oscBuffer, placement->preserve_aspect != 0
+                                              ? "preserveAspectRatio=1:"
+                                              : "preserveAspectRatio=0:"))
     {
         status = TERMAGE_STATUS_ENCODE;
         goto cleanup;
@@ -702,9 +645,8 @@ static termage_status Iterm2_ClearScreen(Context *context)
     return Iterm2_EmitCString(context, "\x1b[H");
 }
 
-static termage_status Iterm2_ClearRegion(Context *context, uint32_t col,
-                                         uint32_t row, uint32_t cols,
-                                         uint32_t rows)
+static termage_status Iterm2_ClearRegion(Context *context, uint32_t col, uint32_t row,
+                                         uint32_t cols, uint32_t rows)
 {
     uint32_t r;
     termage_status status;
@@ -762,11 +704,9 @@ static const BackendVTable s_iterm2VTable = {
     Iterm2_ClearScreen,
     Iterm2_ClearRegion,
     Iterm2_DeleteAll,
-    {false, false, false, false, false, true, false, false, false, false,
-     false, false, false},
+    {false, false, false, false, false, true, false, false, false, false, false, false, false},
     Iterm2_PrepareSession,
-    Iterm2_StopSession
-};
+    Iterm2_StopSession};
 
 const BackendVTable *Iterm2_GetVTable(void)
 {

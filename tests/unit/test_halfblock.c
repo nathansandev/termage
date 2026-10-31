@@ -957,8 +957,57 @@ static int TestDrawEmitsSmoke(void)
     CHECK(!CaptureContainsCString(&capture, "\x1b[1;1H"));
     CHECK(CaptureContainsCString(&capture, "38;2;255;0;0"));
     CHECK(CaptureContains(&capture, kHalfUtf8, sizeof kHalfUtf8));
-    CHECK(CaptureCountByte(&capture, (uint8_t)'\n') == 2U);
+    CHECK(CaptureCountByte(&capture, (uint8_t)'\n') == 1U);
+    CHECK(CaptureContainsCString(&capture, "\x1b[0m\x1b[4D\x1b" "D"));
     CHECK(CaptureContainsCString(&capture, "\x1b[0m\n"));
+    CHECK(!CaptureContainsCString(&capture, "\x1b[2;1H"));
+    CHECK(!CaptureContainsCString(&capture, "\x1b" "7"));
+    CHECK(!CaptureContainsCString(&capture, "\x1b" "8"));
+
+    termage_image_destroy(image);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    return 0;
+}
+
+static int TestTallDrawUsesIndexForFinalRow(void)
+{
+    static const uint8_t pixels[2U * 4U * 4U] = {
+        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U,
+        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U,
+        0U, 255U, 0U, 255U, 0U, 255U, 0U, 255U,
+        255U, 255U, 255U, 255U, 255U, 255U, 255U, 255U};
+    termage_config config;
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+    termage_placement placement;
+    Capture capture;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+    config.color_depth_hint = 24;
+    config.background_rgba = 0xFF000000u;
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    ApplyCellMetrics((Context *)context);
+    CHECK(termage_image_create_rgba(context, pixels, 2U, 4U, 8U, &image) ==
+          TERMAGE_STATUS_OK);
+
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 2U;
+    placement.rows = 2U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "\x1b[0m\x1b[2D\x1b" "D"));
+    CHECK(CaptureCountCString(&capture, "\xE2\x96\x80") == 4U);
+    CHECK(CaptureCountByte(&capture, (uint8_t)'\n') == 1U);
+    CHECK(!CaptureContainsCString(&capture, "\x1b[2D\x1b[1B"));
 
     termage_image_destroy(image);
     termage_context_destroy(context);
@@ -1098,6 +1147,11 @@ int main(void)
     }
 
     if (TestDrawEmitsSmoke() != 0)
+    {
+        return 1;
+    }
+
+    if (TestTallDrawUsesIndexForFinalRow() != 0)
     {
         return 1;
     }

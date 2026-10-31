@@ -1,5 +1,4 @@
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && \
-    !defined(_DEFAULT_SOURCE)
+#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 
@@ -31,20 +30,21 @@
  * Band alignment (Konsole gray-line fix):
  *   SIXEL encodes pixels in 6-row bands. Konsole expands a short final band
  *   to six rows and initializes unwritten pixels to palette index 0, which
- *   often appears as a gray bar under the image. termage therefore chooses a
- *   final content raster height that is a multiple of 6 and at or below the
- *   Place_Compute height (round down), then scales real image content into
- *   that box. No synthetic background/black pad rows are appended.
+ *   often appears as a gray bar under the image. termage therefore emits
+ *   only complete six-row bands. Aspect-preserving placements round content
+ *   down and scale into that box. No background/black pad rows are appended.
  *
  *   Tiny placements (requested height 1..5): one full band (height 6) of
  *   scaled content is emitted so every band row is real pixels. Width stays
  *   within the placement bound (slight vertical stretch is preferred over a
  *   black strip or a gray Konsole fill).
  *
- *   When height is reduced to align, width is scaled proportionally from the
- *   placement size (round-nearest, clamped to [1, placeW]) so aspect stays
- *   close and never exceeds placement bounds. Down-align never grows past
- *   TERMAGE_MAX_IMAGE_DIMENSION, so near-limit images still draw.
+ *   For an explicit stretched box, reducing width or height exposes the
+ *   terminal background. Render its full width/height, then repeat the last
+ *   palette row to complete the final band. This can extend by at most five
+ *   pixels below the requested box; callers placing adjacent graphics need a
+ *   gutter. Near resource limits, use the historical down-aligned path.
+ *   Other placements retain proportional down-alignment within their bounds.
  *
  *   Declared raster H always equals the encoded pixel buffer height and is
  *   divisible by 6; scroll/cursor compensation uses that same height.
@@ -78,9 +78,8 @@ static uint32_t Sixel_BandAlignHeight(uint32_t requestedHeight)
 
 /* Width paired with Sixel_BandAlignHeight. Keeps placement width on tiny
  * upscale; otherwise scales proportionally and clamps to [1, placeW]. */
-static uint32_t Sixel_BandAlignWidth(uint32_t requestedWidth,
-                                    uint32_t requestedHeight,
-                                    uint32_t alignedHeight)
+static uint32_t Sixel_BandAlignWidth(uint32_t requestedWidth, uint32_t requestedHeight,
+                                     uint32_t alignedHeight)
 {
     uint64_t scaled;
 
@@ -100,8 +99,7 @@ static uint32_t Sixel_BandAlignWidth(uint32_t requestedWidth,
         return requestedWidth;
     }
 
-    scaled = ((uint64_t)requestedWidth * (uint64_t)alignedHeight +
-              (uint64_t)requestedHeight / 2U) /
+    scaled = ((uint64_t)requestedWidth * (uint64_t)alignedHeight + (uint64_t)requestedHeight / 2U) /
              (uint64_t)requestedHeight;
 
     if (scaled == 0U)
@@ -115,6 +113,36 @@ static uint32_t Sixel_BandAlignWidth(uint32_t requestedWidth,
     }
 
     return (uint32_t)scaled;
+}
+
+/* The absolute screen-cell origin is not part of Place_Input. For an exact
+ * stretched cell span, ceil(cols * windowPixels / gridCols) covers every
+ * possible phase; relative to the phase-zero span this adds at most one pixel.
+ * Keep the phase-zero width if geometry is inconsistent or the safe width
+ * would exceed image limits. */
+static uint32_t Sixel_ConservativeGridWidth(const Context *context, uint32_t cellCols,
+                                            uint32_t requestedWidth, uint32_t height)
+{
+    uint64_t numerator;
+    uint64_t safeWidth;
+
+    if (context == NULL || cellCols == 0U || context->windowPixelWidth == 0U ||
+        context->windowGridCols == 0U)
+    {
+        return requestedWidth;
+    }
+
+    numerator = (uint64_t)cellCols * context->windowPixelWidth;
+    safeWidth = numerator / context->windowGridCols +
+                (numerator % context->windowGridCols != 0U ? 1U : 0U);
+    if (safeWidth <= requestedWidth || safeWidth - requestedWidth > 1U ||
+        safeWidth > TERMAGE_MAX_IMAGE_DIMENSION ||
+        safeWidth * height > TERMAGE_MAX_IMAGE_PIXELS)
+    {
+        return requestedWidth;
+    }
+
+    return (uint32_t)safeWidth;
 }
 
 static uint32_t Sixel_RgbToPercent(uint8_t value)
@@ -131,8 +159,7 @@ static termage_status Sixel_AppendRun(Buffer *buffer, uint8_t ch, uint32_t count
 
         if (n >= 4U)
         {
-            if (!Buffer_AppendByte(buffer, (uint8_t)'!') ||
-                !Buffer_AppendU32(buffer, n) ||
+            if (!Buffer_AppendByte(buffer, (uint8_t)'!') || !Buffer_AppendU32(buffer, n) ||
                 !Buffer_AppendByte(buffer, ch))
             {
                 return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -157,8 +184,7 @@ static termage_status Sixel_AppendRun(Buffer *buffer, uint8_t ch, uint32_t count
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Sixel_AppendSixelLine(Buffer *buffer, const uint8_t *codes,
-                                            uint32_t width)
+static termage_status Sixel_AppendSixelLine(Buffer *buffer, const uint8_t *codes, uint32_t width)
 {
     uint32_t x = 0U;
 
@@ -187,16 +213,14 @@ static termage_status Sixel_AppendSixelLine(Buffer *buffer, const uint8_t *codes
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Sixel_EncodeGraphics(Buffer *buffer,
-                                           const QuantizeResult *q,
-                                           uint32_t width, uint32_t height,
-                                           uint8_t *line)
+static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult *q, uint32_t width,
+                                           uint32_t height, uint8_t *line)
 {
     termage_status status;
     int i;
     uint32_t bandY;
-    if (buffer == NULL || q == NULL || q->indices == NULL || width == 0U ||
-        height == 0U || line == NULL || (height % k_sixelBandRows) != 0U)
+    if (buffer == NULL || q == NULL || q->indices == NULL || width == 0U || height == 0U ||
+        line == NULL || (height % k_sixelBandRows) != 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -208,10 +232,8 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer,
     }
 
     /* Raster attributes: " 1 ; 1 ; W ; H  (spaces as required by tests). */
-    if (!Buffer_AppendCString(buffer, "\" 1 ; 1 ; ") ||
-        !Buffer_AppendU32(buffer, width) ||
-        !Buffer_AppendCString(buffer, " ; ") ||
-        !Buffer_AppendU32(buffer, height))
+    if (!Buffer_AppendCString(buffer, "\" 1 ; 1 ; ") || !Buffer_AppendU32(buffer, width) ||
+        !Buffer_AppendCString(buffer, " ; ") || !Buffer_AppendU32(buffer, height))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
@@ -219,8 +241,7 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer,
     /* Palette registration: #i;2;R;G;B with R/G/B in 0..100 percent. */
     for (i = 0; i < q->paletteCount; ++i)
     {
-        if (!Buffer_AppendByte(buffer, (uint8_t)'#') ||
-            !Buffer_AppendU32(buffer, (uint32_t)i) ||
+        if (!Buffer_AppendByte(buffer, (uint8_t)'#') || !Buffer_AppendU32(buffer, (uint32_t)i) ||
             !Buffer_AppendCString(buffer, ";2;") ||
             !Buffer_AppendU32(buffer, Sixel_RgbToPercent(q->palette[i][0])) ||
             !Buffer_AppendByte(buffer, (uint8_t)';') ||
@@ -250,8 +271,7 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer,
 
                 for (bit = 0U; bit < k_sixelBandRows; ++bit)
                 {
-                    size_t idx =
-                        ((size_t)(bandY + bit) * (size_t)width) + (size_t)x;
+                    size_t idx = ((size_t)(bandY + bit) * (size_t)width) + (size_t)x;
 
                     if (q->indices[idx] == (uint8_t)i)
                     {
@@ -283,8 +303,7 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer,
 
             emittedColor = true;
 
-            if (!Buffer_AppendByte(buffer, (uint8_t)'#') ||
-                !Buffer_AppendU32(buffer, (uint32_t)i))
+            if (!Buffer_AppendByte(buffer, (uint8_t)'#') || !Buffer_AppendU32(buffer, (uint32_t)i))
             {
                 return TERMAGE_STATUS_OUT_OF_MEMORY;
             }
@@ -319,10 +338,8 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer,
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Sixel_EncodeGraphicsAlloc(Buffer *buffer,
-                                                const QuantizeResult *q,
-                                                uint32_t width,
-                                                uint32_t height)
+static termage_status Sixel_EncodeGraphicsAlloc(Buffer *buffer, const QuantizeResult *q,
+                                                uint32_t width, uint32_t height)
 {
     uint8_t *line;
     termage_status status;
@@ -357,19 +374,15 @@ static bool Sixel_IsScroller(void)
     const char *tmux = getenv("TMUX");
     const char *sty = getenv("STY");
 
-    if ((tmux != NULL && tmux[0] != '\0') ||
-        (sty != NULL && sty[0] != '\0'))
+    if ((tmux != NULL && tmux[0] != '\0') || (sty != NULL && sty[0] != '\0'))
     {
         return true;
     }
 
-    return term != NULL &&
-           (strncmp(term, "screen", 6u) == 0 ||
-            strncmp(term, "tmux", 4u) == 0);
+    return term != NULL && (strncmp(term, "screen", 6u) == 0 || strncmp(term, "tmux", 4u) == 0);
 }
 
-static int Sixel_RemainingMs(const struct timespec *now,
-                             const struct timespec *deadline)
+static int Sixel_RemainingMs(const struct timespec *now, const struct timespec *deadline)
 {
     int64_t seconds;
     int64_t nanoseconds;
@@ -401,8 +414,7 @@ static bool Sixel_WriteQuery(int fd)
 
     while (offset < sizeof query - 1u)
     {
-        ssize_t written = write(fd, query + offset,
-                                (sizeof query - 1u) - offset);
+        ssize_t written = write(fd, query + offset, (sizeof query - 1u) - offset);
 
         if (written > 0)
         {
@@ -429,8 +441,8 @@ static int Sixel_OpenQueryFd(const Context *context)
     char writeTty[PATH_MAX];
     char queryTty[PATH_MAX];
 
-    if (context == NULL || context->writeFn != NULL ||
-        context->writeFd < 0 || isatty(context->writeFd) == 0)
+    if (context == NULL || context->writeFn != NULL || context->writeFd < 0 ||
+        isatty(context->writeFd) == 0)
     {
         return -1;
     }
@@ -467,8 +479,7 @@ static int Sixel_OpenQueryFd(const Context *context)
     }
 
     if (ttyname_r(context->writeFd, writeTty, sizeof writeTty) != 0 ||
-        ttyname_r(queryFd, queryTty, sizeof queryTty) != 0 ||
-        strcmp(writeTty, queryTty) != 0)
+        ttyname_r(queryFd, queryTty, sizeof queryTty) != 0 || strcmp(writeTty, queryTty) != 0)
     {
         (void)close(queryFd);
         return -1;
@@ -477,8 +488,7 @@ static int Sixel_OpenQueryFd(const Context *context)
     return queryFd;
 }
 
-static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut,
-                              uint32_t *colOut)
+static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut, uint32_t *colOut)
 {
     RespParser *parser;
     TermiosSaved saved;
@@ -490,8 +500,7 @@ static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut,
     bool closeQueryFd = false;
     bool found = false;
 
-    if (context == NULL || rowOut == NULL || colOut == NULL ||
-        context->emitBuffer.count != 0u)
+    if (context == NULL || rowOut == NULL || colOut == NULL || context->emitBuffer.count != 0u)
     {
         return false;
     }
@@ -545,9 +554,8 @@ static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut,
 
     originalFlags = fcntl(queryFd, F_GETFL);
 
-    if (originalFlags < 0 ||
-        ((originalFlags & O_NONBLOCK) == 0 &&
-         fcntl(queryFd, F_SETFL, originalFlags | O_NONBLOCK) != 0))
+    if (originalFlags < 0 || ((originalFlags & O_NONBLOCK) == 0 &&
+                              fcntl(queryFd, F_SETFL, originalFlags | O_NONBLOCK) != 0))
     {
         Termios_Restore(queryFd, &saved);
         if (closeQueryFd)
@@ -559,8 +567,7 @@ static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut,
 
     flagsChanged = (originalFlags & O_NONBLOCK) == 0;
 
-    if (!Sixel_WriteQuery(queryFd) ||
-        clock_gettime(CLOCK_MONOTONIC, &start) != 0)
+    if (!Sixel_WriteQuery(queryFd) || clock_gettime(CLOCK_MONOTONIC, &start) != 0)
     {
         goto done;
     }
@@ -641,8 +648,7 @@ static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut,
                         found = true;
                     }
                     else if (event.kind == RespEvent_Passthrough &&
-                             !Buffer_AppendByte(&context->probePassthrough,
-                                                event.byte))
+                             !Buffer_AppendByte(&context->probePassthrough, event.byte))
                     {
                         found = false;
                     }
@@ -677,8 +683,7 @@ done:
             }
             else if (event.kind == RespEvent_Passthrough)
             {
-                (void)Buffer_AppendByte(&context->probePassthrough,
-                                         event.byte);
+                (void)Buffer_AppendByte(&context->probePassthrough, event.byte);
             }
         }
     }
@@ -707,14 +712,12 @@ static uint32_t Sixel_QueryGridRows(const Context *context)
 
     memset(&size, 0, sizeof size);
 
-    if (context->writeFd >= 0 &&
-        ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_row > 0)
+    if (context->writeFd >= 0 && ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_row > 0)
     {
         return (uint32_t)size.ws_row;
     }
 
-    if ((context->probeResolvedMask & PROBE_RESOLVED_GRID) != 0 &&
-        context->metrics.grid_rows > 0u)
+    if ((context->probeResolvedMask & PROBE_RESOLVED_GRID) != 0 && context->metrics.grid_rows > 0u)
     {
         return context->metrics.grid_rows;
     }
@@ -722,8 +725,7 @@ static uint32_t Sixel_QueryGridRows(const Context *context)
     return 0u;
 }
 
-static void Sixel_SelectPolicy(const Context *context, int *paletteLimit,
-                               bool *dither)
+static void Sixel_SelectPolicy(const Context *context, int *paletteLimit, bool *dither)
 {
     int policy;
 
@@ -731,8 +733,7 @@ static void Sixel_SelectPolicy(const Context *context, int *paletteLimit,
 
     if (policy == SixelPolicy_Auto)
     {
-        policy = context->sixelDither != 0 ? SixelPolicy_Quality
-                                           : SixelPolicy_Fast;
+        policy = context->sixelDither != 0 ? SixelPolicy_Quality : SixelPolicy_Fast;
     }
 
     if (policy == SixelPolicy_Balanced)
@@ -768,6 +769,7 @@ static void Sixel_DestroyWorkspace(Context *context)
     memset(&context->sixelQuant, 0, sizeof context->sixelQuant);
     context->sixelTargetWidth = 0U;
     context->sixelTargetHeight = 0U;
+    context->sixelContentHeight = 0U;
     context->sixelSessionPrepared = false;
 }
 
@@ -775,20 +777,37 @@ static termage_status Sixel_InitWorkspace(Context *context)
 {
     uint32_t targetHeight;
     uint32_t targetWidth;
+    uint32_t contentHeight;
     uint64_t pixelCount;
     uint64_t scaledBytes;
 
     if (context == NULL || !context->rendererTargetValid ||
-        context->rendererTargetPixelWidth == 0U ||
-        context->rendererTargetPixelHeight == 0U)
+        context->rendererTargetPixelWidth == 0U || context->rendererTargetPixelHeight == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
     targetHeight = Sixel_BandAlignHeight(context->rendererTargetPixelHeight);
+    contentHeight = targetHeight;
     targetWidth = Sixel_BandAlignWidth(context->rendererTargetPixelWidth,
-                                       context->rendererTargetPixelHeight,
-                                       targetHeight);
+                                       context->rendererTargetPixelHeight, targetHeight);
+    if (context->rendererTargetExactStretch)
+    {
+        uint64_t roundedHeight =
+            ((uint64_t)context->rendererTargetPixelHeight + k_sixelBandRows - 1U) /
+            k_sixelBandRows * k_sixelBandRows;
+        uint32_t safeWidth = Sixel_ConservativeGridWidth(
+            context, context->rendererTargetCellCols, context->rendererTargetPixelWidth,
+            (uint32_t)(roundedHeight <= UINT32_MAX ? roundedHeight : UINT32_MAX));
+
+        if (roundedHeight <= TERMAGE_MAX_IMAGE_DIMENSION &&
+            (uint64_t)safeWidth * roundedHeight <= TERMAGE_MAX_IMAGE_PIXELS)
+        {
+            targetWidth = safeWidth;
+            targetHeight = (uint32_t)roundedHeight;
+            contentHeight = context->rendererTargetPixelHeight;
+        }
+    }
     pixelCount = (uint64_t)targetWidth * (uint64_t)targetHeight;
     if (pixelCount > UINT64_MAX / 4ULL)
     {
@@ -807,14 +826,10 @@ static termage_status Sixel_InitWorkspace(Context *context)
 
     if (!Buffer_InitLimited(&context->sixelScaled, (size_t)scaledBytes,
                             TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES) ||
-        !Buffer_InitLimited(&context->sixelIndices, (size_t)pixelCount,
-                            TERMAGE_MAX_IMAGE_PIXELS) ||
-        !Buffer_InitLimited(&context->sixelPayload, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES) ||
-        !Buffer_InitLimited(&context->sixelPrefix, 64U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES) ||
-        !Buffer_InitLimited(&context->sixelLine, (size_t)targetWidth,
-                            TERMAGE_MAX_IMAGE_DIMENSION))
+        !Buffer_InitLimited(&context->sixelIndices, (size_t)pixelCount, TERMAGE_MAX_IMAGE_PIXELS) ||
+        !Buffer_InitLimited(&context->sixelPayload, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES) ||
+        !Buffer_InitLimited(&context->sixelPrefix, 64U, TERMAGE_WRITER_MAX_PACKET_BYTES) ||
+        !Buffer_InitLimited(&context->sixelLine, (size_t)targetWidth, TERMAGE_MAX_IMAGE_DIMENSION))
     {
         Sixel_DestroyWorkspace(context);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -822,6 +837,7 @@ static termage_status Sixel_InitWorkspace(Context *context)
 
     context->sixelTargetWidth = targetWidth;
     context->sixelTargetHeight = targetHeight;
+    context->sixelContentHeight = contentHeight;
     context->sixelSessionPrepared = true;
     context->sixelFrameCount = 0U;
     context->sixelLastOutputBytes = 0U;
@@ -857,8 +873,7 @@ termage_status Sixel_PrepareSession(Context *context)
      * save marker and before any synchronized region can be opened. Frame
      * submission uses this prepared geometry and never reads the input tty. */
     if (Sixel_IsScroller() && context->sixelGridRows > 0u &&
-        Sixel_QueryCursor(context, &context->sixelCursorRow,
-                          &context->sixelCursorCol))
+        Sixel_QueryCursor(context, &context->sixelCursorRow, &context->sixelCursorCol))
     {
         context->sixelCursorValid = true;
     }
@@ -881,12 +896,9 @@ void Sixel_StopSession(Context *context)
     context->sixelCompensationApplied = false;
 }
 
-static termage_status Sixel_AppendScrollCompensation(Buffer *buffer,
-                                                     uint32_t cursorRow,
-                                                     uint32_t cursorCol,
-                                                     uint32_t imageHeight,
-                                                     uint32_t cellHeight,
-                                                     uint32_t gridRows)
+static termage_status Sixel_AppendScrollCompensation(Buffer *buffer, uint32_t cursorRow,
+                                                     uint32_t cursorCol, uint32_t imageHeight,
+                                                     uint32_t cellHeight, uint32_t gridRows)
 {
     uint32_t imageRows;
     uint32_t scrollLines;
@@ -894,14 +906,13 @@ static termage_status Sixel_AppendScrollCompensation(Buffer *buffer,
     char sequence[64];
     int length;
 
-    if (buffer == NULL || cursorRow == 0u || cursorCol == 0u ||
-        imageHeight == 0u || cellHeight == 0u || gridRows == 0u)
+    if (buffer == NULL || cursorRow == 0u || cursorCol == 0u || imageHeight == 0u ||
+        cellHeight == 0u || gridRows == 0u)
     {
         return TERMAGE_STATUS_OK;
     }
 
-    imageRows = imageHeight / cellHeight +
-                (imageHeight % cellHeight != 0u ? 1u : 0u);
+    imageRows = imageHeight / cellHeight + (imageHeight % cellHeight != 0u ? 1u : 0u);
 
     /* A graphic taller than the viewport cannot be made to fit safely.  Keep
      * the historical stream in that case rather than emitting a CUU that can
@@ -974,24 +985,21 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (!Termage_SizeMul((size_t)context->sixelTargetWidth,
-                         (size_t)context->sixelTargetHeight, &pixelCount))
+    if (!Termage_SizeMul((size_t)context->sixelTargetWidth, (size_t)context->sixelTargetHeight,
+                         &pixelCount))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
     if (pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS ||
-        pixelCount > context->sixelIndices.capacity ||
-        pixelCount > SIZE_MAX / 4U)
+        pixelCount > context->sixelIndices.capacity || pixelCount > SIZE_MAX / 4U)
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
     context->sixelScaled.count = pixelCount * 4U;
-    status = Scale_BoxToBuffer(image, context->sixelTargetWidth,
-                               context->sixelTargetHeight,
-                               context->sixelScaled.data,
-                               context->sixelScaled.capacity);
+    status = Scale_BoxToBuffer(image, context->sixelTargetWidth, context->sixelContentHeight,
+                               context->sixelScaled.data, context->sixelScaled.capacity);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -1002,7 +1010,7 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
     memset(&scaled, 0, sizeof scaled);
     scaled.pixels = context->sixelScaled.data;
     scaled.width = context->sixelTargetWidth;
-    scaled.height = context->sixelTargetHeight;
+    scaled.height = context->sixelContentHeight;
     if (context->sixelTargetWidth > UINT32_MAX / 4U)
     {
         context->sixelScaled.count = 0U;
@@ -1016,9 +1024,8 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
     quant->indices = context->sixelIndices.data;
     context->sixelIndices.count = pixelCount;
     Sixel_SelectPolicy(context, &paletteLimit, &dither);
-    status = Quantize_RgbaWithWorkspace(
-        scaled.pixels, scaled.width, scaled.height, scaled.stride, dither,
-        paletteLimit, &context->sixelQuantizer, quant);
+    status = Quantize_RgbaWithWorkspace(scaled.pixels, scaled.width, scaled.height, scaled.stride,
+                                        dither, paletteLimit, &context->sixelQuantizer, quant);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -1026,11 +1033,22 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
         return status;
     }
 
+    if (context->sixelContentHeight < context->sixelTargetHeight)
+    {
+        uint32_t y;
+        const uint8_t *lastRow =
+            quant->indices + (size_t)(context->sixelContentHeight - 1U) * context->sixelTargetWidth;
+
+        for (y = context->sixelContentHeight; y < context->sixelTargetHeight; ++y)
+        {
+            memcpy(quant->indices + (size_t)y * context->sixelTargetWidth, lastRow,
+                   context->sixelTargetWidth);
+        }
+    }
+
     Buffer_Clear(&context->sixelPayload);
-    status = Sixel_EncodeGraphics(&context->sixelPayload, quant,
-                                  context->sixelTargetWidth,
-                                  context->sixelTargetHeight,
-                                  context->sixelLine.data);
+    status = Sixel_EncodeGraphics(&context->sixelPayload, quant, context->sixelTargetWidth,
+                                  context->sixelTargetHeight, context->sixelLine.data);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -1057,9 +1075,8 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
             cellH = 16U;
         }
 
-        status = Sixel_AppendScrollCompensation(
-            &context->sixelPrefix, cursorRow, cursorCol,
-            context->sixelTargetHeight, cellH, gridRows);
+        status = Sixel_AppendScrollCompensation(&context->sixelPrefix, cursorRow, cursorCol,
+                                                context->sixelTargetHeight, cellH, gridRows);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -1110,6 +1127,10 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     bool prefixInited = false;
     uint32_t cellW;
     uint32_t cellH;
+    uint32_t rasterW;
+    uint32_t rasterH;
+    uint32_t contentH;
+    bool padLastBand = false;
     size_t pixelCount;
 
     memset(&quant, 0, sizeof quant);
@@ -1151,6 +1172,10 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     placeIn.metrics.cell_height_px = cellH;
     placeIn.metrics.grid_cols = context->metrics.grid_cols;
     placeIn.metrics.grid_rows = context->metrics.grid_rows;
+    placeIn.windowPixelWidth = context->windowPixelWidth;
+    placeIn.windowPixelHeight = context->windowPixelHeight;
+    placeIn.windowGridCols = context->windowGridCols;
+    placeIn.windowGridRows = context->windowGridRows;
 
     if (context->rendererSessionActive && context->rendererTargetValid)
     {
@@ -1177,20 +1202,33 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
+    rasterH = Sixel_BandAlignHeight(placeOut.outHpx);
+    rasterW = Sixel_BandAlignWidth(placeOut.outWpx, placeOut.outHpx, rasterH);
+    contentH = rasterH;
+
+    if (placement->cols != 0U && placement->rows != 0U && placement->preserve_aspect == 0)
     {
-        /* Band-align content box (see file comment): scale into a multiple of
-         * 6 rows, never append synthetic background pad. */
-        uint32_t targetH = Sixel_BandAlignHeight(placeOut.outHpx);
-        uint32_t targetW =
-            Sixel_BandAlignWidth(placeOut.outWpx, placeOut.outHpx, targetH);
+        uint64_t roundedH =
+            ((uint64_t)placeOut.outHpx + k_sixelBandRows - 1U) / k_sixelBandRows * k_sixelBandRows;
+        uint32_t safeWidth = Sixel_ConservativeGridWidth(context, placeOut.cellCols,
+                                                         placeOut.outWpx, (uint32_t)roundedH);
 
-        if (targetW == 0U || targetH == 0U)
+        if (roundedH <= TERMAGE_MAX_IMAGE_DIMENSION &&
+            (uint64_t)safeWidth * roundedH <= TERMAGE_MAX_IMAGE_PIXELS)
         {
-            return TERMAGE_STATUS_INVALID_ARGUMENT;
+            rasterW = safeWidth;
+            rasterH = (uint32_t)roundedH;
+            contentH = placeOut.outHpx;
+            padLastBand = rasterH != contentH;
         }
-
-        status = Scale_BoxTo(image, targetW, targetH, &scaled);
     }
+
+    if (rasterW == 0U || rasterH == 0U)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    status = Scale_BoxTo(image, rasterW, contentH, &scaled);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -1199,9 +1237,8 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
 
     Composite_OverBg(scaled, context->backgroundRgba);
 
-    if (!Termage_SizeMul((size_t)scaled->width, (size_t)scaled->height,
-                         &pixelCount) ||
-        pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS)
+    if (!Termage_SizeMul((size_t)rasterW, (size_t)rasterH, &pixelCount) || pixelCount == 0U ||
+        pixelCount > TERMAGE_MAX_IMAGE_PIXELS)
     {
         Image_Destroy(scaled);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -1215,8 +1252,8 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     }
 
     quant.indices = indices;
-    status = Quantize_Rgba(scaled->pixels, scaled->width, scaled->height,
-                           scaled->stride, context->sixelDither != 0, &quant);
+    status = Quantize_Rgba(scaled->pixels, scaled->width, scaled->height, scaled->stride,
+                           context->sixelDither != 0, &quant);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -1225,8 +1262,18 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         return status;
     }
 
-    if (!Buffer_InitLimited(&payload, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (padLastBand)
+    {
+        uint32_t y;
+        const uint8_t *lastRow = indices + (size_t)(contentH - 1U) * (size_t)rasterW;
+
+        for (y = contentH; y < rasterH; ++y)
+        {
+            memcpy(indices + (size_t)y * (size_t)rasterW, lastRow, (size_t)rasterW);
+        }
+    }
+
+    if (!Buffer_InitLimited(&payload, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         free(indices);
         Image_Destroy(scaled);
@@ -1238,8 +1285,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     /* SIXEL starts at the terminal's current cursor. Placement coordinates
      * are a sizing/alignment result, not screen coordinates; an absolute CUP
      * here would overwrite the caller's existing text or scrollback. */
-    status = Sixel_EncodeGraphicsAlloc(&payload, &quant, scaled->width,
-                                        scaled->height);
+    status = Sixel_EncodeGraphicsAlloc(&payload, &quant, rasterW, rasterH);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -1269,8 +1315,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         else if (Sixel_IsScroller())
         {
             gridRows = Sixel_QueryGridRows(context);
-            haveCursor = gridRows > 0u &&
-                         Sixel_QueryCursor(context, &cursorRow, &cursorCol);
+            haveCursor = gridRows > 0u && Sixel_QueryCursor(context, &cursorRow, &cursorCol);
         }
 
         if (haveCursor && gridRows > 0u)
@@ -1278,17 +1323,15 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
             /* CNL scrolls only the excess lines, then CUU returns the cursor
              * to the top row that can contain the complete image. Build the
              * prefix separately: it must precede, not follow, the graphic. */
-            if (!Buffer_InitLimited(&prefix, 64U,
-                                    TERMAGE_WRITER_MAX_PACKET_BYTES))
+            if (!Buffer_InitLimited(&prefix, 64U, TERMAGE_WRITER_MAX_PACKET_BYTES))
             {
                 status = TERMAGE_STATUS_OUT_OF_MEMORY;
                 goto fail;
             }
 
             prefixInited = true;
-            status = Sixel_AppendScrollCompensation(
-                &prefix, cursorRow, cursorCol, scaled->height, cellH,
-                gridRows);
+            status = Sixel_AppendScrollCompensation(&prefix, cursorRow, cursorCol, rasterH, cellH,
+                                                    gridRows);
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -1345,8 +1388,7 @@ static termage_status Sixel_EmitCString(Context *context, const char *text)
     return Context_Emit(context, text, strlen(text));
 }
 
-static termage_status Sixel_EmitCUP(Context *context, uint32_t row,
-                                    uint32_t col)
+static termage_status Sixel_EmitCUP(Context *context, uint32_t row, uint32_t col)
 {
     char seq[64];
     int length;
@@ -1380,8 +1422,7 @@ static termage_status Sixel_ClearScreen(Context *context)
     return Sixel_EmitCString(context, "\x1b[H");
 }
 
-static termage_status Sixel_ClearRegion(Context *context, uint32_t col,
-                                        uint32_t row, uint32_t cols,
+static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t row, uint32_t cols,
                                         uint32_t rows)
 {
     uint32_t r;
@@ -1440,11 +1481,9 @@ static const BackendVTable s_sixelVTable = {
     Sixel_ClearScreen,
     Sixel_ClearRegion,
     Sixel_DeleteAll,
-    {false, false, false, false, true, false, false, false, false, false,
-     false, false, false},
+    {false, false, false, false, true, false, false, false, false, false, false, false, false},
     Sixel_PrepareSession,
-    Sixel_StopSession
-};
+    Sixel_StopSession};
 
 const BackendVTable *Sixel_GetVTable(void)
 {

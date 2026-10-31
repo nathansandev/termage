@@ -4,14 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 static uint32_t XorShift32(uint32_t *state)
@@ -175,8 +175,8 @@ static int TestPropertyLoop(void)
         CHECK(out.cellCol >= 1U);
         CHECK(out.cellRow >= 1U);
 
-        if (in.preserveAspect && in.imageW > 0U && in.imageH > 0U &&
-            out.outWpx > 0U && out.outHpx > 0U)
+        if (in.preserveAspect && in.imageW > 0U && in.imageH > 0U && out.outWpx > 0U &&
+            out.outHpx > 0U)
         {
             /* aspect error < 2%: |outW/outH - imageW/imageH| / (imageW/imageH) */
             double imgAspect = (double)in.imageW / (double)in.imageH;
@@ -195,14 +195,67 @@ static int TestPropertyLoop(void)
              * both axes >= 32px (and away from the max clamp) for the bound. */
             if (out.outWpx >= 32U && out.outHpx >= 32U &&
                 out.outWpx < TERMAGE_MAX_IMAGE_DIMENSION &&
-                out.outHpx < TERMAGE_MAX_IMAGE_DIMENSION &&
-                in.imageW >= 32U && in.imageH >= 32U)
+                out.outHpx < TERMAGE_MAX_IMAGE_DIMENSION && in.imageW >= 32U && in.imageH >= 32U)
             {
                 CHECK(err < 0.02);
             }
         }
     }
 
+    return 0;
+}
+
+static int TestFractionalWindowSpans(void)
+{
+    Place_Input in;
+    Place_Result out;
+
+    memset(&in, 0, sizeof in);
+    in.imageW = 100U;
+    in.imageH = 100U;
+    in.targetCols = 10U;
+    in.targetRows = 10U;
+    in.metrics.cell_width_px = 10U;
+    in.metrics.cell_height_px = 10U;
+    in.windowPixelWidth = 101U;
+    in.windowPixelHeight = 101U;
+    in.windowGridCols = 10U;
+    in.windowGridRows = 10U;
+
+    CHECK(Place_Compute(&in, &out) == TERMAGE_STATUS_OK);
+    CHECK(out.outWpx == 101U);
+    CHECK(out.outHpx == 101U);
+    CHECK(out.cellCol == 1U);
+    CHECK(out.cellRow == 1U);
+    CHECK(out.cellCols == 10U);
+    CHECK(out.cellRows == 10U);
+
+    in.imageW = 1U;
+    in.imageH = 10U;
+    in.preserveAspect = true;
+    in.halign = 1;
+    CHECK(Place_Compute(&in, &out) == TERMAGE_STATUS_OK);
+    CHECK(out.cellCol == 10U);
+    CHECK(out.cellCols == 1U);
+    CHECK(out.outWpx == 10U);
+
+    in.imageW = 12U;
+    in.imageH = 101U;
+    CHECK(Place_Compute(&in, &out) == TERMAGE_STATUS_OK);
+    CHECK(out.cellCol == 9U);
+    CHECK(out.cellCols == 2U);
+    CHECK(out.outWpx == 12U);
+
+    in.imageW = 100U;
+    in.imageH = 100U;
+    in.preserveAspect = false;
+    in.windowPixelWidth = 0U;
+    in.windowPixelHeight = 0U;
+    in.windowGridCols = 0U;
+    in.windowGridRows = 0U;
+    CHECK(Place_Compute(&in, &out) == TERMAGE_STATUS_OK);
+    CHECK(out.outWpx == 100U);
+    CHECK(out.outHpx == 100U);
     return 0;
 }
 
@@ -214,6 +267,11 @@ int main(void)
     }
 
     if (TestPropertyLoop() != 0)
+    {
+        return 1;
+    }
+
+    if (TestFractionalWindowSpans() != 0)
     {
         return 1;
     }

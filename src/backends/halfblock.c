@@ -803,9 +803,9 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
 
     depth = Halfblock_NormalizeDepth(context);
 
-    /* Draw at the current cursor: no absolute CUP on row 0. A plain newline
-     * after every rendered row keeps the next row relative to the caller's
-     * cursor and avoids CUD/CUB clamping at the bottom of the screen. */
+    /* Each row starts at the caller's current column. Move back by the
+     * rendered width before moving down; placement offsets are relative to
+     * the image box and are not absolute screen coordinates. */
     haveLast = false;
     memset(&lastFg, 0, sizeof lastFg);
     memset(&lastBg, 0, sizeof lastBg);
@@ -845,7 +845,8 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
                 haveLast = true;
             }
 
-            status = Context_Emit(context, s_halfBlockUtf8, sizeof s_halfBlockUtf8);
+            status = Context_Emit(context, s_halfBlockUtf8,
+                                  sizeof s_halfBlockUtf8);
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -854,11 +855,7 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
             }
         }
 
-        /* Reset SGR before the row newline. Many terminals implement BCE
-         * (background color erase): an active SGR background is extended to
-         * the right margin on LF, which looks like the image "bleeds" or
-         * blurs across the full terminal width past cellCols. */
-        status = Halfblock_EmitCString(context, "\x1b[0m\n");
+        status = Halfblock_EmitCString(context, "\x1b[0m");
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -867,12 +864,42 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
         }
 
         haveLast = false;
+
+        if (row + 1U < placeOut.cellRows)
+        {
+            char movement[64];
+            int length = snprintf(movement, sizeof movement, "\x1b[%uD\x1b" "D",
+                                  placeOut.cellCols);
+
+            if (length < 0 || (size_t)length >= sizeof movement)
+            {
+                Image_Destroy(sample);
+                return TERMAGE_STATUS_ENCODE;
+            }
+
+            status = Context_Emit(context, movement, (size_t)length);
+
+            if (status != TERMAGE_STATUS_OK)
+            {
+                Image_Destroy(sample);
+                return status;
+            }
+        }
+        else
+        {
+            status = Halfblock_EmitCString(context, "\n");
+
+            if (status != TERMAGE_STATUS_OK)
+            {
+                Image_Destroy(sample);
+                return status;
+            }
+        }
     }
 
     Image_Destroy(sample);
 
-    /* Each row already reset SGR before its newline. No extra cursor move;
-     * the caller's trailing newline owns final cursor parking. */
+    /* The trailing line feed preserves ordinary draw behavior. */
     return TERMAGE_STATUS_OK;
 }
 

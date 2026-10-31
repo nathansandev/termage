@@ -13,7 +13,7 @@
 IMG  ?= samples/data/chicky_512.png
 COLS ?= 40
 
-.PHONY: lib c-sample-build c-sample-run cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync go-version go-sample-build go-sample-run bundle release help
+.PHONY: lib c-sample-build c-sample-run c-gallery-build c-gallery-run cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync go-version go-sample-build go-sample-run bundle release help
 
 # Refresh version metadata and build libtermage.a via CMake.
 lib:
@@ -27,6 +27,38 @@ c-sample-build: lib
 # Run the C sample: build/showpng_c $(IMG) $(COLS)
 c-sample-run: c-sample-build
 	build/showpng_c $(IMG) $(COLS)
+
+# Build the C 4+2 gallery sample -> build/gallery_c
+c-gallery-build: lib
+	cc -std=c17 -Wall -Iinclude samples/c/gallery.c build/libtermage.a -lm -o build/gallery_c
+
+# Run the C gallery with bundled sample photos. Omit both dimension variables
+# to fit the terminal, or set both to size each tile canvas in cells.
+GALLERY_COLS ?=
+GALLERY_ROWS ?=
+
+ifneq ($(filter c-gallery-run,$(MAKECMDGOALS)),)
+ifneq ($(strip $(GALLERY_COLS)),)
+ifeq ($(strip $(GALLERY_ROWS)),)
+$(error Set both GALLERY_COLS and GALLERY_ROWS, or leave both unset)
+endif
+else
+ifneq ($(strip $(GALLERY_ROWS)),)
+$(error Set both GALLERY_COLS and GALLERY_ROWS, or leave both unset)
+endif
+endif
+GALLERY_DIMENSIONS := $(GALLERY_COLS) $(GALLERY_ROWS)
+endif
+
+c-gallery-run: c-gallery-build
+	build/gallery_c \
+		samples/data/building.jpg \
+		samples/data/fruits.jpg \
+		samples/data/chicky_512.png \
+		samples/data/home.jpg \
+		samples/data/butterfly.jpg \
+		samples/data/lena.jpg \
+		$(GALLERY_DIMENSIONS)
 
 # Build the C++ showpng sample -> build/showpng_cpp
 cpp-sample-build: lib
@@ -89,6 +121,9 @@ help:
 	@echo "  lib          - refresh version metadata and build libtermage.a via CMake"
 	@echo "  c-sample-build - build the C showpng sample -> build/showpng_c"
 	@echo "  c-sample-run   - run the C sample: build/showpng_c \$$(IMG) \$$(COLS)"
+	@echo "  c-gallery-build - build the C 4+2 gallery sample -> build/gallery_c"
+	@echo "  c-gallery-run   - run the 4+2 gallery with bundled photos"
+	@echo "                     set both GALLERY_COLS and GALLERY_ROWS or neither"
 	@echo "  cpp-sample-build - build the C++ showpng sample -> build/showpng_cpp"
 	@echo "  cpp-sample-run   - run the C++ sample: build/showpng_cpp \$$(IMG) \$$(COLS)"
 	@echo "  cpp-test-build - build the C++ binding API tests -> build/termage_cpp_api"
@@ -101,4 +136,4 @@ help:
 	@echo "  bundle          - generate the C, C++, and Rust bundle folder dist/bundle"
 	@echo "  release         - build all local release archives under dist/release"
 	@echo "  help         - list all targets"
-	@echo "Variables: IMG (default: $(IMG)), COLS (default: $(COLS)), TERMAGE_PROTOCOL (env)"
+	@echo "Variables: IMG (default: $(IMG)), COLS (default: $(COLS)), GALLERY_COLS and GALLERY_ROWS (set together), TERMAGE_PROTOCOL (env)"

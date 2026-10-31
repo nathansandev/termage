@@ -72,7 +72,7 @@ terminal version band here when a human verifies placement/z/U.
 | tmux | Without passthrough, Kitty graphics protocol, iTerm2, and SIXEL draws are swallowed; halfblock still works as text |
 | wezTerm | May advertise multiple protocols; termage rank picks Kitty graphics protocol first |
 | foot | Cell metrics via the CSI 16 t probe (all tiers); probe timeout if no cell-size response |
-| iTerm2 | Width/height cell vs pixel interpretation differs from the Kitty graphics protocol; placement uses cells by default |
+| iTerm2 | Exact stretched boxes use width and height in cell units; placements without a target size use auto sizing |
 | Konsole | Sixel palette depth and private-mode handling differ; dither off by default (`sixel_dither=0`) |
 | mintty | OSC 1337 is available on many builds; sixel also present on many builds |
 
@@ -99,14 +99,19 @@ terminal version band here when a human verifies placement/z/U.
   `TMUX`, etc.
 - Active capability probes issue primary DA / XTVERSION-style queries and Kitty
   graphics protocol / SIXEL feature queries within `probe_timeout_ms`. Tier A
-  environment matches also send a CSI 16 t cell-metrics query.
+  environment matches request cell metrics, grid dimensions, and window
+  dimensions (CSI 16 t, CSI 18 t, and CSI 14 t).
 - Cached per `termage_context`; call `termage_detect` again after
   `SIGWINCH` if cell metrics matter.
 - Env fast path: a single conclusive env signal (iTerm2, foot → sixel,
-  alacritty → halfblock) skips capability probes but still fetches cell metrics;
-  Kitty graphics-only envs run one short verification query (env can lie through
-  SSH `SendEnv`);
-  `TERMAGE_PROTOCOL` skips probing altogether.
+  alacritty → halfblock) skips protocol capability probes but still requests
+  cell, grid, and window geometry; Kitty graphics-only envs run a short
+  verification probe that also requests grid and window geometry (env can lie
+  through SSH `SendEnv`);
+  `TERMAGE_PROTOCOL` keeps the selected renderer but still queries cell size;
+  `TERMAGE_CELL` supplies an explicit size and skips that query. If the query
+  is unanswered, pixel dimensions from `TIOCGWINSZ` are used when available,
+  followed by the 8×16 fallback.
 - Detected-as mapping: xterm → SIXEL (probe-verified; env alone is
   inconclusive), Konsole → Kitty graphics protocol, VS Code
   (`TERM_PROGRAM=vscode`) → halfblock, alacritty → halfblock. Set

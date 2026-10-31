@@ -5,12 +5,12 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
 
 extern char **environ;
 
-static bool Detect_EnvValue(char *const *envp, const char *name,
-                            const char **value)
+static bool Detect_EnvValue(char *const *envp, const char *name, const char **value)
 {
     size_t nameLength;
     size_t index;
@@ -31,12 +31,9 @@ static bool Detect_EnvValue(char *const *envp, const char *name,
     {
         const char *entry = envp[index];
         const char *equals = strchr(entry, '=');
-        size_t entryNameLength = equals == NULL
-                                     ? strlen(entry)
-                                     : (size_t)(equals - entry);
+        size_t entryNameLength = equals == NULL ? strlen(entry) : (size_t)(equals - entry);
 
-        if (entryNameLength == nameLength &&
-            memcmp(entry, name, nameLength) == 0)
+        if (entryNameLength == nameLength && memcmp(entry, name, nameLength) == 0)
         {
             *value = equals == NULL ? "" : equals + 1;
             return true;
@@ -77,8 +74,7 @@ static bool Detect_EndsWith(const char *text, const char *suffix)
     textLength = strlen(text);
     suffixLength = strlen(suffix);
 
-    return textLength >= suffixLength &&
-           strcmp(text + textLength - suffixLength, suffix) == 0;
+    return textLength >= suffixLength && strcmp(text + textLength - suffixLength, suffix) == 0;
 }
 
 static bool Detect_Contains(const char *text, const char *needle)
@@ -100,18 +96,14 @@ static bool Detect_EqualsIgnoreCase(const char *left, const char *right)
         unsigned char leftByte = (unsigned char)left[index];
         unsigned char rightByte = (unsigned char)right[index];
 
-        if (leftByte >= (unsigned char)'A' &&
-            leftByte <= (unsigned char)'Z')
+        if (leftByte >= (unsigned char)'A' && leftByte <= (unsigned char)'Z')
         {
-            leftByte = (unsigned char)(leftByte +
-                                       ((unsigned char)'a' - (unsigned char)'A'));
+            leftByte = (unsigned char)(leftByte + ((unsigned char)'a' - (unsigned char)'A'));
         }
 
-        if (rightByte >= (unsigned char)'A' &&
-            rightByte <= (unsigned char)'Z')
+        if (rightByte >= (unsigned char)'A' && rightByte <= (unsigned char)'Z')
         {
-            rightByte = (unsigned char)(rightByte +
-                                        ((unsigned char)'a' - (unsigned char)'A'));
+            rightByte = (unsigned char)(rightByte + ((unsigned char)'a' - (unsigned char)'A'));
         }
 
         if (leftByte != rightByte)
@@ -157,8 +149,7 @@ static bool Detect_ParseU32(const char *text, size_t size, uint32_t *out)
     return true;
 }
 
-static bool Detect_ParseCell(const char *text, uint32_t *width,
-                             uint32_t *height)
+static bool Detect_ParseCell(const char *text, uint32_t *width, uint32_t *height)
 {
     const char *separator;
     size_t widthLength;
@@ -187,8 +178,8 @@ static bool Detect_ParseCell(const char *text, uint32_t *width,
     heightLength = strlen(separator + 1);
 
     if (!Detect_ParseU32(text, widthLength, &parsedWidth) ||
-        !Detect_ParseU32(separator + 1, heightLength, &parsedHeight) ||
-        parsedWidth == 0u || parsedHeight == 0u)
+        !Detect_ParseU32(separator + 1, heightLength, &parsedHeight) || parsedWidth == 0u ||
+        parsedHeight == 0u)
     {
         return false;
     }
@@ -257,8 +248,7 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
 
     if (Detect_EnvValue(envp, "TERMAGE_PROTOCOL", &overrideValue))
     {
-        out->overrideProtocol = Detect_ParseOverride(overrideValue,
-                                                     &overrideValid);
+        out->overrideProtocol = Detect_ParseOverride(overrideValue, &overrideValid);
 
         if (overrideValid)
         {
@@ -271,24 +261,20 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
         }
         else
         {
-            fprintf(stderr,
-                    "termage: invalid TERMAGE_PROTOCOL value '%s'; ignoring\n",
+            fprintf(stderr, "termage: invalid TERMAGE_PROTOCOL value '%s'; ignoring\n",
                     overrideValue);
         }
     }
 
     if (Detect_EnvValue(envp, "TERMAGE_CELL", &cellValue))
     {
-        if (Detect_ParseCell(cellValue, &out->cellWidthPx,
-                             &out->cellHeightPx))
+        if (Detect_ParseCell(cellValue, &out->cellWidthPx, &out->cellHeightPx))
         {
             out->cellOverrideSet = 1;
         }
         else
         {
-            fprintf(stderr,
-                    "termage: invalid TERMAGE_CELL value '%s'; ignoring\n",
-                    cellValue);
+            fprintf(stderr, "termage: invalid TERMAGE_CELL value '%s'; ignoring\n", cellValue);
         }
     }
 
@@ -306,8 +292,7 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
     else
     {
         if (Detect_EnvValue(envp, "KITTY_WINDOW_ID", &cellValue) ||
-            Detect_Equals(term, "xterm-kitty") ||
-            Detect_Contains(term, "kitty"))
+            Detect_Equals(term, "xterm-kitty") || Detect_Contains(term, "kitty"))
         {
             out->kittyGraphicsCandidate = 1;
         }
@@ -376,10 +361,8 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
     return TERMAGE_STATUS_OK;
 }
 
-static termage_protocol Detect_SelectProtocol(const Context *ctx,
-                                              const EnvResult *env,
-                                              int kittyGraphicsProbed,
-                                              int sixelProbed)
+static termage_protocol Detect_SelectProtocol(const Context *ctx, const EnvResult *env,
+                                              int kittyGraphicsProbed, int sixelProbed)
 {
     if (env != NULL && env->overrideSet != 0)
     {
@@ -432,11 +415,15 @@ static termage_protocol Detect_SelectProtocol(const Context *ctx,
     return TERMAGE_PROTOCOL_HALFBLOCK;
 }
 
-termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env,
-                                int kittyGraphicsProbed, int sixelProbed)
+termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env, int kittyGraphicsProbed,
+                                int sixelProbed)
 {
     termage_protocol protocol;
     termage_cell_metrics probedMetrics;
+    uint32_t probedWindowPixelWidth = 0U;
+    uint32_t probedWindowPixelHeight = 0U;
+    uint32_t probedWindowGridCols = 0U;
+    uint32_t probedWindowGridRows = 0U;
     int hasCellMetrics = 0;
     int hasGridMetrics = 0;
 
@@ -445,10 +432,12 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env,
     if (ctx != NULL)
     {
         probedMetrics = ctx->metrics;
-        hasCellMetrics =
-            (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
-        hasGridMetrics =
-            (ctx->probeResolvedMask & PROBE_RESOLVED_GRID) != 0;
+        probedWindowPixelWidth = ctx->windowPixelWidth;
+        probedWindowPixelHeight = ctx->windowPixelHeight;
+        probedWindowGridCols = ctx->windowGridCols;
+        probedWindowGridRows = ctx->windowGridRows;
+        hasCellMetrics = (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
+        hasGridMetrics = (ctx->probeResolvedMask & PROBE_RESOLVED_GRID) != 0;
     }
 
     if (ctx != NULL)
@@ -458,6 +447,10 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env,
         ctx->metrics.grid_cols = 80u;
         ctx->metrics.grid_rows = 24u;
         ctx->metricsExact = false;
+        ctx->windowPixelWidth = 0U;
+        ctx->windowPixelHeight = 0U;
+        ctx->windowGridCols = 0U;
+        ctx->windowGridRows = 0U;
 
         if (hasCellMetrics != 0 && probedMetrics.cell_width_px > 0u &&
             probedMetrics.cell_height_px > 0u)
@@ -467,11 +460,19 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env,
             ctx->metricsExact = true;
         }
 
-        if (hasGridMetrics != 0 && probedMetrics.grid_cols > 0u &&
-            probedMetrics.grid_rows > 0u)
+        if (hasGridMetrics != 0 && probedMetrics.grid_cols > 0u && probedMetrics.grid_rows > 0u)
         {
             ctx->metrics.grid_cols = probedMetrics.grid_cols;
             ctx->metrics.grid_rows = probedMetrics.grid_rows;
+        }
+
+        if (probedWindowPixelWidth > 0U && probedWindowPixelHeight > 0U &&
+            probedWindowGridCols > 0U && probedWindowGridRows > 0U)
+        {
+            ctx->windowPixelWidth = probedWindowPixelWidth;
+            ctx->windowPixelHeight = probedWindowPixelHeight;
+            ctx->windowGridCols = probedWindowGridCols;
+            ctx->windowGridRows = probedWindowGridRows;
         }
     }
 
@@ -498,8 +499,7 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env,
 
 static bool Detect_HasOverride(const Context *ctx, const EnvResult *env)
 {
-    return (env != NULL && env->overrideSet != 0) ||
-           (ctx != NULL && ctx->protocolOverride != 0);
+    return (env != NULL && env->overrideSet != 0) || (ctx != NULL && ctx->protocolOverride != 0);
 }
 
 /* Short deadline for Tier B Kitty graphics verification probes. Internal only;
@@ -539,15 +539,16 @@ static bool Detect_IsSingleProtocolTierA(const EnvResult *env)
         return false;
     }
 
-    return env->iterm2Candidate != 0 || env->halfblockCandidate != 0 ||
-           env->sixelCandidate != 0;
+    return env->iterm2Candidate != 0 || env->halfblockCandidate != 0 || env->sixelCandidate != 0;
 }
 
 DetectProbeMode Detect_ProbeMode(const Context *ctx, const EnvResult *env)
 {
     if (Detect_HasOverride(ctx, env))
     {
-        return DETECT_PROBE_SKIP;
+        /* A forced renderer still needs the terminal's cell geometry. An
+         * explicit cell override already supplies it. */
+        return env != NULL && env->cellOverrideSet != 0 ? DETECT_PROBE_SKIP : DETECT_PROBE_CELL;
     }
 
     if (env == NULL)
@@ -591,9 +592,8 @@ static void Detect_ApplyEnvOverride(Context *ctx, const EnvResult *env)
     }
 }
 
-static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env,
-                                    DetectProbeMode mode, int *savedTimeout,
-                                    int *savedMask, int *savedSkip)
+static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env, DetectProbeMode mode,
+                                    int *savedTimeout, int *savedMask, int *savedSkip)
 {
     *savedTimeout = ctx->probeTimeoutMs;
     *savedMask = ctx->probeQueryMask;
@@ -601,17 +601,17 @@ static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env,
 
     if (mode == DETECT_PROBE_CELL)
     {
-        /* Tier A: protocol from env; only fetch cell metrics. */
-        ctx->probeQueryMask = PROBE_QUERY_CELL;
+        /* Tier A: protocol from env; fetch cell and terminal geometry. */
+        ctx->probeQueryMask = PROBE_QUERY_CELL | PROBE_QUERY_GRID | PROBE_QUERY_WINDOW;
         ctx->probeSkipKittyGraphicsWait = 0;
     }
     else if (mode == DETECT_PROBE_KITTY_GRAPHICS)
     {
-        /* Tier B: verify Kitty graphics and fetch cell metrics (and DA1 for
-         * SIXEL evidence). Short deadline; Kitty graphics expected so no
+        /* Tier B: verify Kitty graphics and fetch terminal geometry (and DA1
+         * for SIXEL evidence). Short deadline; Kitty graphics expected so no
          * skip-wait. */
-        ctx->probeQueryMask =
-            PROBE_QUERY_KITTY_GRAPHICS | PROBE_QUERY_DA1 | PROBE_QUERY_CELL;
+        ctx->probeQueryMask = PROBE_QUERY_KITTY_GRAPHICS | PROBE_QUERY_DA1 | PROBE_QUERY_CELL |
+                              PROBE_QUERY_GRID | PROBE_QUERY_WINDOW;
         ctx->probeTimeoutMs = k_kittyGraphicsEnvProbeTimeoutMs;
         ctx->probeSkipKittyGraphicsWait = 0;
     }
@@ -622,13 +622,11 @@ static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env,
          * graphics (including
          * WezTerm, which sets kittyGraphicsCandidate). */
         ctx->probeQueryMask = 0;
-        ctx->probeSkipKittyGraphicsWait = (env != NULL && env->kittyGraphicsCandidate == 0) ? 1
-                                                                            : 0;
+        ctx->probeSkipKittyGraphicsWait = (env != NULL && env->kittyGraphicsCandidate == 0) ? 1 : 0;
     }
 }
 
-static void Detect_RestoreProbePolicy(Context *ctx, int savedTimeout,
-                                      int savedMask, int savedSkip)
+static void Detect_RestoreProbePolicy(Context *ctx, int savedTimeout, int savedMask, int savedSkip)
 {
     ctx->probeTimeoutMs = savedTimeout;
     ctx->probeQueryMask = savedMask;
@@ -659,9 +657,7 @@ termage_status termage_detect(termage_context *context, int tty_fd)
     ctx->tmuxWrap = env.tmux != 0;
     Probe_Discard(ctx);
     probeMode = Detect_ProbeMode(ctx, &env);
-    canProbe = tty_fd >= 0 && isatty(tty_fd) != 0 &&
-               !Detect_HasOverride(ctx, &env) &&
-               probeMode != DETECT_PROBE_SKIP;
+    canProbe = tty_fd >= 0 && isatty(tty_fd) != 0 && probeMode != DETECT_PROBE_SKIP;
 
     if (canProbe && Termios_SaveRaw(tty_fd, &saved))
     {
@@ -672,8 +668,7 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         int savedSkip;
         int waitedForKittyGraphics;
 
-        Detect_ApplyProbePolicy(ctx, &env, probeMode, &savedTimeout,
-                                &savedMask, &savedSkip);
+        Detect_ApplyProbePolicy(ctx, &env, probeMode, &savedTimeout, &savedMask, &savedSkip);
         waitedForKittyGraphics = ctx->probeSkipKittyGraphicsWait == 0;
 
         if (useTtyFd)
@@ -689,10 +684,41 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         /* Kitty graphics verification miss: the environment can lie (SSH
          * SendEnv). Drop the candidate so resolution falls through (WezTerm
          * → iTerm2). */
-        if (waitedForKittyGraphics &&
-            (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
+        if (waitedForKittyGraphics && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
         {
             env.kittyGraphicsCandidate = 0;
+        }
+    }
+
+    /* Some ttys provide pixel and character dimensions through winsize even
+     * when they do not answer CSI 16 t. Prefer a protocol reply when present. */
+    if (tty_fd >= 0)
+    {
+        struct winsize window;
+
+        memset(&window, 0, sizeof window);
+        if (ioctl(tty_fd, TIOCGWINSZ, &window) == 0 && window.ws_col > 0 && window.ws_row > 0 &&
+            window.ws_xpixel >= window.ws_col && window.ws_ypixel >= window.ws_row)
+        {
+            if ((ctx->probeResolvedMask & PROBE_RESOLVED_CELL) == 0 && env.cellOverrideSet == 0)
+            {
+                ctx->metrics.cell_width_px =
+                    ((uint32_t)window.ws_xpixel + window.ws_col / 2u) / window.ws_col;
+                ctx->metrics.cell_height_px =
+                    ((uint32_t)window.ws_ypixel + window.ws_row / 2u) / window.ws_row;
+                ctx->probeResolvedMask |= PROBE_RESOLVED_CELL;
+            }
+            if ((ctx->probeResolvedMask & (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW)) !=
+                (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
+            {
+                ctx->windowPixelWidth = (uint32_t)window.ws_xpixel;
+                ctx->windowPixelHeight = (uint32_t)window.ws_ypixel;
+                ctx->windowGridCols = (uint32_t)window.ws_col;
+                ctx->windowGridRows = (uint32_t)window.ws_row;
+                ctx->metrics.grid_cols = (uint32_t)window.ws_col;
+                ctx->metrics.grid_rows = (uint32_t)window.ws_row;
+                ctx->probeResolvedMask |= PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW;
+            }
         }
     }
 
@@ -731,14 +757,12 @@ termage_status termage_probe_begin(termage_context *context)
     return Probe_Begin(ctx);
 }
 
-termage_status termage_probe_feed(termage_context *context, const void *data,
-                                  size_t size)
+termage_status termage_probe_feed(termage_context *context, const void *data, size_t size)
 {
     return Probe_Feed((Context *)context, data, size);
 }
 
-termage_status termage_probe_end(termage_context *context,
-                                  termage_protocol *protocol)
+termage_status termage_probe_end(termage_context *context, termage_protocol *protocol)
 {
     Context *ctx = (Context *)context;
     EnvResult env;
@@ -791,8 +815,7 @@ termage_status termage_probe_end(termage_context *context,
     return TERMAGE_STATUS_OK;
 }
 
-termage_status termage_probe_read_passthrough(termage_context *context,
-                                              void *data, size_t capacity,
+termage_status termage_probe_read_passthrough(termage_context *context, void *data, size_t capacity,
                                               size_t *size)
 {
     return Probe_ReadPassthrough((Context *)context, data, capacity, size);

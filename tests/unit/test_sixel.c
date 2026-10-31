@@ -6,14 +6,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 typedef struct Capture
@@ -65,8 +65,7 @@ static int CaptureWrite(void *userData, const void *data, size_t size)
     return 0;
 }
 
-static int CaptureContains(const Capture *capture, const void *needle,
-                           size_t needleSize)
+static int CaptureContains(const Capture *capture, const void *needle, size_t needleSize)
 {
     size_t i;
 
@@ -140,8 +139,7 @@ static int CaptureStartsWith(const Capture *capture, const char *text)
     return memcmp(capture->data, text, n) == 0;
 }
 
-static int FindSixelBody(const Capture *capture, size_t *startOut,
-                         size_t *endOut)
+static int FindSixelBody(const Capture *capture, size_t *startOut, size_t *endOut)
 {
     size_t i;
     size_t start = (size_t)-1;
@@ -155,8 +153,7 @@ static int FindSixelBody(const Capture *capture, size_t *startOut,
 
             while (j < capture->count &&
                    (capture->data[j] == (uint8_t)';' ||
-                    (capture->data[j] >= (uint8_t)'0' &&
-                     capture->data[j] <= (uint8_t)'9')))
+                    (capture->data[j] >= (uint8_t)'0' && capture->data[j] <= (uint8_t)'9')))
             {
                 j += 1;
             }
@@ -201,14 +198,12 @@ typedef struct DecodedSixel
     uint8_t *indices;
 } DecodedSixel;
 
-static int DecodeSixelNumber(const Capture *capture, size_t end, size_t *pos,
-                             uint32_t *value)
+static int DecodeSixelNumber(const Capture *capture, size_t end, size_t *pos, uint32_t *value)
 {
     uint32_t result = 0u;
     int haveDigit = 0;
 
-    while (*pos < end && capture->data[*pos] >= (uint8_t)'0' &&
-           capture->data[*pos] <= (uint8_t)'9')
+    while (*pos < end && capture->data[*pos] >= (uint8_t)'0' && capture->data[*pos] <= (uint8_t)'9')
     {
         uint32_t digit = (uint32_t)(capture->data[*pos] - (uint8_t)'0');
 
@@ -271,11 +266,9 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
 
     pos += 1u;
 
-    while (pos < end && capture->data[pos] != (uint8_t)'#' &&
-           capture->data[pos] != (uint8_t)'\x1b')
+    while (pos < end && capture->data[pos] != (uint8_t)'#' && capture->data[pos] != (uint8_t)'\x1b')
     {
-        if (capture->data[pos] >= (uint8_t)'0' &&
-            capture->data[pos] <= (uint8_t)'9')
+        if (capture->data[pos] >= (uint8_t)'0' && capture->data[pos] <= (uint8_t)'9')
         {
             if (rasterCount >= sizeof raster / sizeof raster[0] ||
                 !DecodeSixelNumber(capture, end, &pos, &raster[rasterCount]))
@@ -314,8 +307,7 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
 
             pos += 1u;
 
-            if (!DecodeSixelNumber(capture, end - 2u, &pos, &color) ||
-                color >= 256u)
+            if (!DecodeSixelNumber(capture, end - 2u, &pos, &color) || color >= 256u)
             {
                 free(decoded->indices);
                 decoded->indices = NULL;
@@ -340,8 +332,7 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
 
                 pos += 3u;
 
-                if (!DecodeSixelNumber(capture, end - 2u, &pos, &red) ||
-                    pos >= end - 2u ||
+                if (!DecodeSixelNumber(capture, end - 2u, &pos, &red) || pos >= end - 2u ||
                     capture->data[pos] != ';')
                 {
                     free(decoded->indices);
@@ -350,8 +341,8 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
                 }
 
                 pos += 1u;
-                if (!DecodeSixelNumber(capture, end - 2u, &pos, &green) ||
-                    pos >= end - 2u || capture->data[pos] != ';')
+                if (!DecodeSixelNumber(capture, end - 2u, &pos, &green) || pos >= end - 2u ||
+                    capture->data[pos] != ';')
                 {
                     free(decoded->indices);
                     decoded->indices = NULL;
@@ -359,8 +350,8 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
                 }
 
                 pos += 1u;
-                if (!DecodeSixelNumber(capture, end - 2u, &pos, &blue) ||
-                    red > 100u || green > 100u || blue > 100u)
+                if (!DecodeSixelNumber(capture, end - 2u, &pos, &blue) || red > 100u ||
+                    green > 100u || blue > 100u)
                 {
                     free(decoded->indices);
                     decoded->indices = NULL;
@@ -370,7 +361,6 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
                 decoded->palette[color][0] = (uint8_t)red;
                 decoded->palette[color][1] = (uint8_t)green;
                 decoded->palette[color][2] = (uint8_t)blue;
-
             }
             continue;
         }
@@ -382,8 +372,7 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
             uint32_t repeat;
 
             pos += 1u;
-            if (!DecodeSixelNumber(capture, end - 2u, &pos, &count) ||
-                pos >= end - 2u)
+            if (!DecodeSixelNumber(capture, end - 2u, &pos, &count) || pos >= end - 2u)
             {
                 free(decoded->indices);
                 decoded->indices = NULL;
@@ -405,13 +394,11 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
 
                 if (x < decoded->width && currentColor < 256u)
                 {
-                    for (bit = 0u; bit < 6u && y + bit < decoded->height;
-                         ++bit)
+                    for (bit = 0u; bit < 6u && y + bit < decoded->height; ++bit)
                     {
                         if ((mask & (uint8_t)(1u << bit)) != 0u)
                         {
-                            decoded->indices[(size_t)(y + bit) *
-                                                 decoded->width + x] =
+                            decoded->indices[(size_t)(y + bit) * decoded->width + x] =
                                 (uint8_t)currentColor;
                         }
                     }
@@ -447,8 +434,8 @@ static int DecodeSixel(const Capture *capture, DecodedSixel *decoded)
                 {
                     if ((mask & (uint8_t)(1u << bit)) != 0u)
                     {
-                        decoded->indices[(size_t)(y + bit) * decoded->width +
-                                         x] = (uint8_t)currentColor;
+                        decoded->indices[(size_t)(y + bit) * decoded->width + x] =
+                            (uint8_t)currentColor;
                     }
                 }
             }
@@ -483,9 +470,20 @@ static uint32_t BandAlignHeight(uint32_t height)
     return height - (height % 6u);
 }
 
+static uint32_t BandFillHeight(uint32_t height)
+{
+    uint64_t rounded = ((uint64_t)height + 5u) / 6u * 6u;
+
+    if (rounded > TERMAGE_MAX_IMAGE_DIMENSION)
+    {
+        return BandAlignHeight(height);
+    }
+
+    return (uint32_t)rounded;
+}
+
 /* Match Sixel_BandAlignWidth. */
-static uint32_t BandAlignWidth(uint32_t width, uint32_t height,
-                               uint32_t alignedHeight)
+static uint32_t BandAlignWidth(uint32_t width, uint32_t height, uint32_t alignedHeight)
 {
     uint64_t scaled;
 
@@ -504,9 +502,7 @@ static uint32_t BandAlignWidth(uint32_t width, uint32_t height,
         return width;
     }
 
-    scaled = ((uint64_t)width * (uint64_t)alignedHeight +
-              (uint64_t)height / 2u) /
-             (uint64_t)height;
+    scaled = ((uint64_t)width * (uint64_t)alignedHeight + (uint64_t)height / 2u) / (uint64_t)height;
 
     if (scaled == 0u)
     {
@@ -537,8 +533,7 @@ static int CaptureHasNoTrailingBandLf(const Capture *capture)
     }
 
     /* ST is ESC \; the byte before must not be band LF '-'. */
-    return capture->data[sixelEnd - 2] == 0x1b &&
-           capture->data[sixelEnd - 1] == (uint8_t)'\\' &&
+    return capture->data[sixelEnd - 2] == 0x1b && capture->data[sixelEnd - 1] == (uint8_t)'\\' &&
            capture->data[sixelEnd - 3] != (uint8_t)'-';
 }
 
@@ -565,12 +560,11 @@ static size_t CaptureCountBandLf(const Capture *capture)
     return dashCount;
 }
 
-/* Verify declared raster matches band-aligned scaled content (no synthetic
- * pad), decode matches quantize of that raster, and no trailing '-'.
+/* Verify exact stretch keeps the requested content width/height and extends
+ * the last palette row to complete the final band, with no trailing '-'.
  * bgRgba defaults to opaque black when 0 (composited like the backend). */
-static int VerifySixelDecode(const Capture *capture, const uint8_t *pixels,
-                             uint32_t width, uint32_t contentHeight, int dither,
-                             uint32_t bgRgba)
+static int VerifySixelDecode(const Capture *capture, const uint8_t *pixels, uint32_t width,
+                             uint32_t contentHeight, int dither, uint32_t bgRgba)
 {
     DecodedSixel decoded;
     QuantizeResult expected;
@@ -578,8 +572,8 @@ static int VerifySixelDecode(const Capture *capture, const uint8_t *pixels,
     Image *source = NULL;
     Image *scaled = NULL;
     uint8_t *ownedPixels = NULL;
-    uint32_t rasterHeight = BandAlignHeight(contentHeight);
-    uint32_t rasterWidth = BandAlignWidth(width, contentHeight, rasterHeight);
+    uint32_t rasterHeight = BandFillHeight(contentHeight);
+    uint32_t rasterWidth = width;
     size_t pixelCount;
     size_t index;
     size_t srcBytes;
@@ -597,29 +591,19 @@ static int VerifySixelDecode(const Capture *capture, const uint8_t *pixels,
     CHECK(rasterHeight >= 1u);
     CHECK((rasterHeight % 6u) == 0u);
 
-    if (contentHeight >= 6u)
-    {
-        CHECK(rasterHeight <= contentHeight);
-        CHECK(rasterWidth <= width);
-    }
-    else
-    {
-        /* Tiny: one full band of scaled content. */
-        CHECK(rasterHeight == 6u);
-        CHECK(rasterWidth == width);
-    }
+    CHECK(rasterHeight >= contentHeight);
+    CHECK(rasterHeight - contentHeight < 6u);
 
     srcBytes = (size_t)width * 4u * (size_t)contentHeight;
     ownedPixels = malloc(srcBytes);
     CHECK(ownedPixels != NULL);
     memcpy(ownedPixels, pixels, srcBytes);
 
-    status = Image_CreateOwned(&source, ownedPixels, width, contentHeight,
-                               width * 4u, false);
+    status = Image_CreateOwned(&source, ownedPixels, width, contentHeight, width * 4u, false);
     CHECK(status == TERMAGE_STATUS_OK);
     ownedPixels = NULL; /* owned by source */
 
-    status = Scale_BoxTo(source, rasterWidth, rasterHeight, &scaled);
+    status = Scale_BoxTo(source, rasterWidth, contentHeight, &scaled);
     CHECK(status == TERMAGE_STATUS_OK);
     Composite_OverBg(scaled, bgRgba);
 
@@ -628,9 +612,13 @@ static int VerifySixelDecode(const Capture *capture, const uint8_t *pixels,
     CHECK(expectedIndices != NULL);
     memset(&expected, 0, sizeof expected);
     expected.indices = expectedIndices;
-    CHECK(Quantize_Rgba(scaled->pixels, scaled->width, scaled->height,
-                        scaled->stride, dither != 0, &expected) ==
-          TERMAGE_STATUS_OK);
+    CHECK(Quantize_Rgba(scaled->pixels, scaled->width, scaled->height, scaled->stride, dither != 0,
+                        &expected) == TERMAGE_STATUS_OK);
+    for (uint32_t row = contentHeight; row < rasterHeight; ++row)
+    {
+        memcpy(expectedIndices + (size_t)row * rasterWidth,
+               expectedIndices + (size_t)(contentHeight - 1u) * rasterWidth, rasterWidth);
+    }
     CHECK(DecodeSixel(capture, &decoded));
     CHECK(decoded.width == rasterWidth);
     CHECK(decoded.height == rasterHeight);
@@ -641,18 +629,13 @@ static int VerifySixelDecode(const Capture *capture, const uint8_t *pixels,
     expectedDashes = expectedBands == 0u ? 0u : expectedBands - 1u;
     CHECK(CaptureCountBandLf(capture) == expectedDashes);
 
-    for (paletteIndex = 0; paletteIndex < expected.paletteCount;
-         ++paletteIndex)
+    for (paletteIndex = 0; paletteIndex < expected.paletteCount; ++paletteIndex)
     {
-        uint8_t red = (uint8_t)(((uint32_t)expected.palette[paletteIndex][0] *
-                                      100u + 127u) /
-                                 255u);
-        uint8_t green = (uint8_t)(((uint32_t)expected.palette[paletteIndex][1] *
-                                        100u + 127u) /
-                                  255u);
-        uint8_t blue = (uint8_t)(((uint32_t)expected.palette[paletteIndex][2] *
-                                       100u + 127u) /
-                                 255u);
+        uint8_t red = (uint8_t)(((uint32_t)expected.palette[paletteIndex][0] * 100u + 127u) / 255u);
+        uint8_t green =
+            (uint8_t)(((uint32_t)expected.palette[paletteIndex][1] * 100u + 127u) / 255u);
+        uint8_t blue =
+            (uint8_t)(((uint32_t)expected.palette[paletteIndex][2] * 100u + 127u) / 255u);
 
         CHECK(decoded.palette[paletteIndex][0] == red);
         CHECK(decoded.palette[paletteIndex][1] == green);
@@ -796,7 +779,7 @@ static int TestDrawTwoColor(void)
     CHECK(capture.data[sixelEnd - 1] == '\\');
 
     /* Single 6-row band: no band LF '-' (never trailing before ST). */
-        CHECK(capture.data[sixelEnd - 3] != (uint8_t)'-');
+    CHECK(capture.data[sixelEnd - 3] != (uint8_t)'-');
     {
         size_t dashCount = 0;
 
@@ -812,6 +795,48 @@ static int TestDrawTwoColor(void)
     }
 
     CHECK(VerifySixelDecode(&capture, pixels, 12u, 6u, 0, 0u) == 0);
+
+    CaptureClear(&capture);
+    Buffer_Clear(&ctx->emitBuffer);
+    ctx->metrics.cell_width_px = 10U;
+    ctx->metrics.cell_height_px = 10U;
+    ctx->windowPixelWidth = 101U;
+    ctx->windowPixelHeight = 101U;
+    ctx->windowGridCols = 10U;
+    ctx->windowGridRows = 10U;
+    placement.cols = 10U;
+    placement.rows = 10U;
+    CHECK(vtable->Draw(ctx, img, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "\" 1 ; 1 ; 101 ; 102"));
+    CHECK(FindSixelBody(&capture, &sixelStart, &sixelEnd));
+    {
+        DecodedSixel decoded;
+        CHECK(DecodeSixel(&capture, &decoded));
+        CHECK(decoded.width == 101U);
+        CHECK(decoded.height == 102U);
+        CHECK(decoded.height >= 101U);
+        CHECK(decoded.height - 101U <= 5U);
+        free(decoded.indices);
+    }
+
+    /* The public placement has no absolute screen origin. A 2-cell span in a
+     * 101px/10-column grid can cover 21px at a nonzero phase, so SIXEL uses
+     * the ceil span, then retains its six-row band completion. */
+    CaptureClear(&capture);
+    Buffer_Clear(&ctx->emitBuffer);
+    placement.cols = 2U;
+    placement.rows = 1U;
+    CHECK(vtable->Draw(ctx, img, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureContainsCString(&capture, "\" 1 ; 1 ; 21 ; 12"));
+    {
+        DecodedSixel decoded;
+        CHECK(DecodeSixel(&capture, &decoded));
+        CHECK(decoded.width == 21U);
+        CHECK(decoded.height == 12U);
+        free(decoded.indices);
+    }
 
     /* Draw stays at the caller's cursor. It must not home or park via an
      * absolute CUP; the caller owns any final cursor movement. */
@@ -885,12 +910,12 @@ static int TestPartialBandAnd1x1(void)
     CHECK(status == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
     CHECK(CaptureContainsCString(&capture, "\x1bP0;1q"));
-    /* Content height 7 down-aligns to raster height 6 (one full band);
-     * width scales with aspect: round(4*6/7) == 3. No synthetic pad. */
-    CHECK(CaptureContainsCString(&capture, "\" 1 ; 1 ; 3 ; 6"));
+    /* The seventh image row remains visible; its palette indices complete
+     * the final six-row band without a background-colored strip. */
+    CHECK(CaptureContainsCString(&capture, "\" 1 ; 1 ; 4 ; 12"));
     CHECK(CaptureContainsCString(&capture, "\x1b\\"));
     CHECK(CaptureHasNoTrailingBandLf(&capture));
-    CHECK(CaptureCountBandLf(&capture) == 0u);
+    CHECK(CaptureCountBandLf(&capture) == 1u);
     CHECK(VerifySixelDecode(&capture, pixels7, 4u, 7u, 0, 0u) == 0);
 
     termage_image_destroy(image);
@@ -907,7 +932,7 @@ static int TestPartialBandAnd1x1(void)
     CHECK(status == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
     CHECK(CaptureContainsCString(&capture, "\x1bP0;1q"));
-    /* Content height 1 → one full band of scaled content (height 6). */
+    /* Content height 1 → one full band of repeated edge pixels. */
     CHECK(CaptureContainsCString(&capture, "\" 1 ; 1 ; 1 ; 6"));
     CHECK(CaptureContainsCString(&capture, "\x1b\\"));
     CHECK(CaptureHasNoTrailingBandLf(&capture));
@@ -920,20 +945,19 @@ static int TestPartialBandAnd1x1(void)
     return 0;
 }
 
-static int DrawAndVerify(Context *ctx, const BackendVTable *vtable,
-                         Capture *capture, const uint8_t *pixels,
-                         uint32_t width, uint32_t height, int dither)
+static int DrawAndVerify(Context *ctx, const BackendVTable *vtable, Capture *capture,
+                         const uint8_t *pixels, uint32_t width, uint32_t height, int dither)
 {
     termage_image *image = NULL;
     termage_placement placement;
     termage_status status;
     char rasterAttr[64];
-    uint32_t rasterHeight = BandAlignHeight(height);
-    uint32_t rasterWidth = BandAlignWidth(width, height, rasterHeight);
+    uint32_t rasterHeight = BandFillHeight(height);
+    uint32_t rasterWidth = width;
     int length;
 
-    status = termage_image_create_rgba((termage_context *)ctx, pixels, width,
-                                       height, width * 4u, &image);
+    status = termage_image_create_rgba((termage_context *)ctx, pixels, width, height, width * 4u,
+                                       &image);
     CHECK(status == TERMAGE_STATUS_OK);
 
     memset(&placement, 0, sizeof placement);
@@ -946,15 +970,13 @@ static int DrawAndVerify(Context *ctx, const BackendVTable *vtable,
     CHECK(status == TERMAGE_STATUS_OK);
     CHECK(termage_flush((termage_context *)ctx) == TERMAGE_STATUS_OK);
 
-    length = snprintf(rasterAttr, sizeof rasterAttr, "\" 1 ; 1 ; %u ; %u",
-                      rasterWidth, rasterHeight);
+    length =
+        snprintf(rasterAttr, sizeof rasterAttr, "\" 1 ; 1 ; %u ; %u", rasterWidth, rasterHeight);
     CHECK(length > 0 && (size_t)length < sizeof rasterAttr);
     CHECK(CaptureContainsCString(capture, rasterAttr));
     CHECK((rasterHeight % 6u) == 0u);
-    if (height >= 6u)
-    {
-        CHECK(rasterHeight <= height);
-    }
+    CHECK(rasterHeight >= height);
+    CHECK(rasterHeight - height < 6u);
     CHECK(VerifySixelDecode(capture, pixels, width, height, dither, 0u) == 0);
 
     termage_image_destroy(image);
@@ -1017,8 +1039,7 @@ static int TestEdgeShapesAndPaletteLimit(void)
         twoHundredFiftySix[i * 4u + 1u] = (uint8_t)i;
         twoHundredFiftySix[i * 4u + 2u] = (uint8_t)i;
         twoHundredFiftySix[i * 4u + 3u] = 255u;
-        memcpy(twoHundredFiftySeven + i * 4u,
-               twoHundredFiftySix + i * 4u, 4u);
+        memcpy(twoHundredFiftySeven + i * 4u, twoHundredFiftySix + i * 4u, 4u);
     }
 
     /* The 257th color must not fall into the exact-color fast path. */
@@ -1027,10 +1048,8 @@ static int TestEdgeShapesAndPaletteLimit(void)
     twoHundredFiftySeven[256u * 4u + 2u] = 0u;
     twoHundredFiftySeven[256u * 4u + 3u] = 255u;
 
-    CHECK(DrawAndVerify(ctx, vtable, &capture, twoHundredFiftySix, 256u, 1u,
-                        0) == 0);
-    CHECK(DrawAndVerify(ctx, vtable, &capture, twoHundredFiftySeven, 257u,
-                        1u, 0) == 0);
+    CHECK(DrawAndVerify(ctx, vtable, &capture, twoHundredFiftySix, 256u, 1u, 0) == 0);
+    CHECK(DrawAndVerify(ctx, vtable, &capture, twoHundredFiftySeven, 257u, 1u, 0) == 0);
 
     /* Exercise the opt-in Floyd–Steinberg path through the same decode-back
      * verifier; the height also spans a partial final SIXEL band. */
@@ -1052,8 +1071,7 @@ static int TestEdgeShapesAndPaletteLimit(void)
             }
         }
 
-        CHECK(DrawAndVerify(ctx, vtable, &capture, ditherPixels, 9u, 7u, 1) ==
-              0);
+        CHECK(DrawAndVerify(ctx, vtable, &capture, ditherPixels, 9u, 7u, 1) == 0);
     }
 
     free(twoHundredFiftySix);
@@ -1097,7 +1115,23 @@ static int TestNullImageNoEmit(void)
     return 0;
 }
 
-/* Partial-band place heights must down-align (not pad up with black). */
+static int TestDitherConfig(void)
+{
+    termage_config config;
+    termage_context *context = NULL;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_SIXEL;
+    config.sixel_dither = 1;
+
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    CHECK(((Context *)context)->sixelDither == 1);
+    termage_context_destroy(context);
+    return 0;
+}
+
+/* Exact stretch keeps all content and fills the final band with edge color. */
 static int TestBandAlignPartialHeights(void)
 {
     termage_config config;
@@ -1129,8 +1163,8 @@ static int TestBandAlignPartialHeights(void)
     {
         uint32_t height = heights[hi];
         uint32_t width = 8u;
-        uint32_t rasterH = BandAlignHeight(height);
-        uint32_t rasterW = BandAlignWidth(width, height, rasterH);
+        uint32_t rasterH = BandFillHeight(height);
+        uint32_t rasterW = width;
         uint8_t *pixels = NULL;
         uint32_t y;
         uint32_t x;
@@ -1157,60 +1191,45 @@ static int TestBandAlignPartialHeights(void)
             }
         }
 
-        CHECK(DrawAndVerify(ctx, vtable, &capture, pixels, width, height, 0) ==
-              0);
+        CHECK(DrawAndVerify(ctx, vtable, &capture, pixels, width, height, 0) == 0);
 
         /* Re-draw once more to inspect decoded bottom rows directly. */
         {
             termage_image *image = NULL;
             termage_placement placement;
 
-            CHECK(termage_image_create_rgba(context, pixels, width, height,
-                                            width * 4u, &image) ==
+            CHECK(termage_image_create_rgba(context, pixels, width, height, width * 4u, &image) ==
                   TERMAGE_STATUS_OK);
             memset(&placement, 0, sizeof placement);
             placement.cols = width;
             placement.rows = height;
             placement.halign = -1;
             placement.valign = -1;
-            CHECK(vtable->Draw(ctx, (const Image *)image, &placement) ==
-                  TERMAGE_STATUS_OK);
+            CHECK(vtable->Draw(ctx, (const Image *)image, &placement) == TERMAGE_STATUS_OK);
             CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
             termage_image_destroy(image);
         }
 
-        length = snprintf(rasterAttr, sizeof rasterAttr, "\" 1 ; 1 ; %u ; %u",
-                          rasterW, rasterH);
+        length = snprintf(rasterAttr, sizeof rasterAttr, "\" 1 ; 1 ; %u ; %u", rasterW, rasterH);
         CHECK(length > 0 && (size_t)length < sizeof rasterAttr);
         CHECK(CaptureContainsCString(&capture, rasterAttr));
         CHECK((rasterH % 6u) == 0u);
         CHECK(CaptureHasNoTrailingBandLf(&capture));
 
-        if (height >= 6u)
-        {
-            CHECK(rasterH <= height);
-        }
-        else
-        {
-            CHECK(rasterH == 6u);
-        }
+        CHECK(rasterH >= height);
+        CHECK(rasterH - height < 6u);
 
         CHECK(DecodeSixel(&capture, &decoded));
         CHECK(decoded.width == rasterW);
         CHECK(decoded.height == rasterH);
 
-        /* Bottom band rows must be real scaled content, not a black pad:
-         * palette entry for every bottom-row index is non-zero RGB percent
-         * for this bright fill (after quantize). */
+        /* All rows in the bottom band have image color, not palette-0 fill. */
         for (bottomY = rasterH - 6u; bottomY < rasterH; ++bottomY)
         {
             for (x = 0u; x < rasterW; ++x)
             {
-                uint8_t idx =
-                    decoded.indices[(size_t)bottomY * (size_t)rasterW +
-                                    (size_t)x];
-                if (decoded.palette[idx][0] != 0u ||
-                    decoded.palette[idx][1] != 0u ||
+                uint8_t idx = decoded.indices[(size_t)bottomY * (size_t)rasterW + (size_t)x];
+                if (decoded.palette[idx][0] != 0u || decoded.palette[idx][1] != 0u ||
                     decoded.palette[idx][2] != 0u)
                 {
                     nonBlackBottom = 1;
@@ -1286,8 +1305,8 @@ static int TestNearLimitBandAlign(void)
     ctx->metrics.grid_rows = (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION;
     vtable = Sixel_GetVTable();
 
-    CHECK(termage_image_create_rgba(context, pixels, width, height, width * 4u,
-                                    &image) == TERMAGE_STATUS_OK);
+    CHECK(termage_image_create_rgba(context, pixels, width, height, width * 4u, &image) ==
+          TERMAGE_STATUS_OK);
 
     memset(&placement, 0, sizeof placement);
     placement.cols = width;
@@ -1295,12 +1314,10 @@ static int TestNearLimitBandAlign(void)
     placement.halign = -1;
     placement.valign = -1;
 
-    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) ==
-          TERMAGE_STATUS_OK);
+    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
 
-    length = snprintf(rasterAttr, sizeof rasterAttr, "\" 1 ; 1 ; %u ; %u",
-                      rasterW, rasterH);
+    length = snprintf(rasterAttr, sizeof rasterAttr, "\" 1 ; 1 ; %u ; %u", rasterW, rasterH);
     CHECK(length > 0 && (size_t)length < sizeof rasterAttr);
     CHECK(CaptureContainsCString(&capture, rasterAttr));
     CHECK(CaptureHasNoTrailingBandLf(&capture));
@@ -1396,8 +1413,7 @@ static int TestRendererCompensationOnlyOnce(void)
         pixels[index + 3U] = 255U;
     }
 
-    CHECK(termage_image_create_rgba(context, pixels, 4U, 6U, 16U, &image) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_create_rgba(context, pixels, 4U, 6U, 16U, &image) == TERMAGE_STATUS_OK);
     memset(&placement, 0, sizeof placement);
     placement.cols = 4U;
     placement.rows = 6U;
@@ -1406,12 +1422,10 @@ static int TestRendererCompensationOnlyOnce(void)
     placement.valign = -1;
 
     ctx->rendererSubmitting = true;
-    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) ==
-          TERMAGE_STATUS_OK);
+    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) == TERMAGE_STATUS_OK);
     ctx->rendererSubmitting = false;
     ctx->rendererSubmitting = true;
-    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) ==
-          TERMAGE_STATUS_OK);
+    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) == TERMAGE_STATUS_OK);
     ctx->rendererSubmitting = false;
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
     CHECK(ctx->sixelCompensationApplied);
@@ -1460,20 +1474,17 @@ static int TestTransparentBackgroundComposite(void)
     ctx->metrics.grid_cols = 80U;
     ctx->metrics.grid_rows = 24U;
     vtable = Sixel_GetVTable();
-    CHECK(termage_image_create_rgba(context, pixels, 1U, 6U, 4U, &image) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_create_rgba(context, pixels, 1U, 6U, 4U, &image) == TERMAGE_STATUS_OK);
     memset(&placement, 0, sizeof placement);
     placement.cols = 1U;
     placement.rows = 6U;
     placement.preserve_aspect = 0;
     placement.halign = -1;
     placement.valign = -1;
-    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) ==
-          TERMAGE_STATUS_OK);
+    CHECK(vtable->Draw(ctx, (const Image *)image, &placement) == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
     CHECK(CaptureContainsCString(&capture, "#0;2;0;100;0"));
-    CHECK(VerifySixelDecode(&capture, pixels, 1U, 6U, 0,
-                            0xFF00FF00u) == 0);
+    CHECK(VerifySixelDecode(&capture, pixels, 1U, 6U, 0, 0xFF00FF00u) == 0);
 
     termage_image_destroy(image);
     termage_context_destroy(context);
@@ -1518,27 +1529,33 @@ static int TestPreparedSessionStableFrames(void)
     context->metrics.cell_height_px = 1U;
     context->metrics.grid_cols = 80U;
     context->metrics.grid_rows = 24U;
+    context->windowPixelWidth = 101U;
+    context->windowPixelHeight = 101U;
+    context->windowGridCols = 10U;
+    context->windowGridRows = 10U;
     context->sixelPolicy = SixelPolicy_Balanced;
-    CHECK(termage_animation_create(publicContext, &publicAnimation) ==
+    CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 4U, 6U, 16U, 10U) ==
           TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 4U, 6U, 16U,
-                                       10U) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 4U, 6U, 16U,
-                                       10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, pixels, 4U, 6U, 16U, 10U) ==
+          TERMAGE_STATUS_OK);
     memset(&placement, 0, sizeof placement);
-    placement.cols = 4U;
-    placement.rows = 6U;
+    placement.cols = 10U;
+    placement.rows = 10U;
     placement.preserve_aspect = 0;
     placement.halign = -1;
     placement.valign = -1;
-    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     payloadAddress = context->sixelPayload.data;
     scaledAddress = context->sixelScaled.data;
     CHECK(context->sixelFrameCount == 1U);
+    CHECK(context->rendererTargetPixelWidth == 101U);
+    CHECK(context->rendererTargetPixelHeight == 101U);
+    CHECK(context->sixelTargetWidth == 101U);
+    CHECK(context->sixelTargetHeight == 102U);
+    CHECK(context->sixelContentHeight == 101U);
     CHECK(context->sixelLastOutputBytes > 0U);
-    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(context->sixelFrameCount == 2U);
     CHECK(context->sixelPayload.data == payloadAddress);
     CHECK(context->sixelScaled.data == scaledAddress);
@@ -1553,6 +1570,31 @@ static int TestPreparedSessionStableFrames(void)
     return 0;
 }
 
+static int TestPreparedSessionNearLimitBandFallback(void)
+{
+    termage_config config;
+    termage_context *publicContext = NULL;
+    Context *context;
+    uint32_t requestedHeight = (uint32_t)TERMAGE_MAX_IMAGE_DIMENSION - 1U;
+    uint32_t alignedHeight = requestedHeight - requestedHeight % 6U;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
+    context = (Context *)publicContext;
+    context->rendererTargetValid = true;
+    context->rendererTargetExactStretch = true;
+    context->rendererTargetPixelWidth = 1U;
+    context->rendererTargetPixelHeight = requestedHeight;
+
+    CHECK(Sixel_PrepareSession(context) == TERMAGE_STATUS_OK);
+    CHECK(context->sixelTargetHeight == alignedHeight);
+    CHECK(context->sixelContentHeight == alignedHeight);
+    Sixel_StopSession(context);
+    termage_context_destroy(publicContext);
+    return 0;
+}
+
 static uint32_t Sixel_TestDelayForFps(uint32_t fps)
 {
     return (1000U + fps / 2U) / fps;
@@ -1561,16 +1603,13 @@ static uint32_t Sixel_TestDelayForFps(uint32_t fps)
 static int TestPreparedSessionSchedulingRates(void)
 {
     static const uint32_t kRates[] = {15U, 24U, 30U, 60U};
-    static const uint8_t kFrame0[2U * 2U * 4U] = {
-        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U,
-        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U};
-    static const uint8_t kFrame1[2U * 2U * 4U] = {
-        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U,
-        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U};
+    static const uint8_t kFrame0[2U * 2U * 4U] = {255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U,
+                                                  255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U};
+    static const uint8_t kFrame1[2U * 2U * 4U] = {0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U,
+                                                  0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U};
     size_t rateIndex;
 
-    for (rateIndex = 0U; rateIndex < sizeof kRates / sizeof kRates[0];
-         ++rateIndex)
+    for (rateIndex = 0U; rateIndex < sizeof kRates / sizeof kRates[0]; ++rateIndex)
     {
         termage_config config;
         termage_context *publicContext = NULL;
@@ -1591,8 +1630,7 @@ static int TestPreparedSessionSchedulingRates(void)
         config.protocol_override = (int)TERMAGE_PROTOCOL_SIXEL;
         config.background_rgba = 0xFF000000u;
         config.sixel_dither = 0;
-        CHECK(termage_context_create(&publicContext, &config) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
         context = (Context *)publicContext;
         context->metricsExact = true;
         context->metrics.cell_width_px = 1U;
@@ -1600,21 +1638,20 @@ static int TestPreparedSessionSchedulingRates(void)
         context->metrics.grid_cols = 80U;
         context->metrics.grid_rows = 24U;
         context->sixelPolicy = SixelPolicy_Fast;
-        CHECK(termage_animation_create(publicContext, &publicAnimation) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
         animation = (Animation *)publicAnimation;
-        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U,
-                                           8U, delay) == TERMAGE_STATUS_OK);
-        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U,
-                                           8U, delay) == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U, 8U, delay) ==
+              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U, 8U, delay) ==
+              TERMAGE_STATUS_OK);
         memset(&placement, 0, sizeof placement);
         placement.cols = 2U;
         placement.rows = 2U;
         placement.preserve_aspect = 0;
         placement.halign = -1;
         placement.valign = -1;
-        CHECK(termage_animation_play(publicAnimation, &placement, 0U,
-                                      &nextDue) == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) ==
+              TERMAGE_STATUS_OK);
         CHECK(nextDue == (uint64_t)delay);
         CHECK(animation->redrawCount == 1U);
         CHECK(context->emitBuffer.count == 0U);
@@ -1625,8 +1662,7 @@ static int TestPreparedSessionSchedulingRates(void)
         {
             uint64_t due = nextDue;
 
-            CHECK(termage_animation_tick(publicAnimation, due, &nextDue) ==
-                  TERMAGE_STATUS_OK);
+            CHECK(termage_animation_tick(publicAnimation, due, &nextDue) == TERMAGE_STATUS_OK);
             CHECK(animation->redrawCount == tickIndex + 2U);
             CHECK(nextDue == due + (uint64_t)delay);
             CHECK(context->emitBuffer.count == 0U);
@@ -1645,6 +1681,11 @@ static int TestPreparedSessionSchedulingRates(void)
 
 int main(void)
 {
+    if (TestDitherConfig() != 0)
+    {
+        return 1;
+    }
+
     if (TestDrawTwoColor() != 0)
     {
         return 1;
@@ -1691,6 +1732,11 @@ int main(void)
     }
 
     if (TestPreparedSessionStableFrames() != 0)
+    {
+        return 1;
+    }
+
+    if (TestPreparedSessionNearLimitBandFallback() != 0)
     {
         return 1;
     }

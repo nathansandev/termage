@@ -7,13 +7,34 @@ repository therefore has two deliberately different checks:
   raster attributes, palette, repeat runs, and bands. It compares decoded
   palette indices with the internal quantizer for 1xN, Nx1, 1x1, partial-band
   (heights 1/5/6/7/319/320), near-limit height, 256-color, 257-color, and
-  dithered images. Raster height is always a multiple of 6: Place height is
-  rounded down into real scaled content (tiny 1..5 → one band of scaled
-  pixels). No synthetic background pad rows and no trailing band `-` before ST.
+  dithered images. Raster height is always a multiple of 6. An explicitly
+   sized stretch uses a conservative horizontal ceil span when the absolute
+   cell phase is unavailable, at most one pixel wider than the phase-zero span.
+   It keeps the requested image height, then repeats its last image row to
+   complete the final band (up to five additional pixels).
+  Other placements round down into scaled content (tiny 1..5 → one band),
+  and near-limit placements use that bounded fallback. No background-colored
+  pad rows or trailing band `-` are emitted before ST.
+
 * `termage_fake_terminal` uses a Unix PTY. The `non-scroller` and `scroller`
   profiles render an image after detection. The first asserts that no cursor
   query is added; the second answers `CSI 6 n` and asserts the alignment prefix
   before the SIXEL DCS.
+
+An exact stretched SIXEL placement may draw up to five pixels below its
+requested height. A cell gutter is advisable when placing other graphics
+immediately underneath it. SIXEL raster attributes specify nominal dimensions
+but do not clip encoded pixels. The gallery reserves a gutter and restores its
+separators after each graphic because SIXEL band completion can overdraw them.
+
+SIXEL graphics are raster data and do not preserve the terminal's text-cell
+background styling. Raster bands can extend below the requested image height,
+so cells in the caption line may be affected even when the image itself looks
+correct. Applications that place text or colored cells directly below a SIXEL
+image should repaint that area after drawing the image. The gallery example
+repaints each full caption strip with its card background before writing the
+label; this keeps label backgrounds consistent with Kitty, iTerm2, and
+half-block output.
 
 The optional live check is intentionally outside the normal test suite:
 

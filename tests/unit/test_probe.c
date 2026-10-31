@@ -2,6 +2,8 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "termage.h"
+#include "core/core.h"
+#include "detect/probe.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -14,14 +16,14 @@
 #include <time.h>
 #include <unistd.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 static void SleepMilliseconds(long milliseconds)
@@ -64,12 +66,11 @@ static int TestPty(void)
     /* Still-image OK then a second Gi=31;OK for the animation (a=f) step.
      * Both can ride in one write: the probe consumes the first OK, emits the
      * a=T/a=f queries, then treats the next Gi=31 reply as animation. */
-    static const char responses[] =
-        "\x1b_Gi=31;OK\x1b\\"
-        "\x1b[?62;4c"
-        "\x1b[6;28;14t"
-        "\x1b[8;45;140t"
-        "\x1b_Gi=31;OK\x1b\\";
+    static const char responses[] = "\x1b_Gi=31;OK\x1b\\"
+                                    "\x1b[?62;4c"
+                                    "\x1b[6;28;14t"
+                                    "\x1b[8;45;140t"
+                                    "\x1b_Gi=31;OK\x1b\\";
     char *slaveName;
     pid_t child;
     int master;
@@ -139,13 +140,10 @@ static int TestPty(void)
 
         status = termage_detect(childContext, slave);
         if (status != TERMAGE_STATUS_OK ||
-            termage_context_get_protocol(childContext, &protocol) !=
-                TERMAGE_STATUS_OK ||
-            termage_context_get_cell_metrics(childContext, &metrics) !=
-                TERMAGE_STATUS_OK ||
-            protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS ||
-            metrics.cell_width_px != 14u || metrics.cell_height_px != 28u ||
-            metrics.grid_cols != 140u || metrics.grid_rows != 45u)
+            termage_context_get_protocol(childContext, &protocol) != TERMAGE_STATUS_OK ||
+            termage_context_get_cell_metrics(childContext, &metrics) != TERMAGE_STATUS_OK ||
+            protocol != TERMAGE_PROTOCOL_KITTY_GRAPHICS || metrics.cell_width_px != 14u ||
+            metrics.cell_height_px != 28u || metrics.grid_cols != 140u || metrics.grid_rows != 45u)
         {
             termage_context_destroy(childContext);
             _exit(11);
@@ -219,19 +217,16 @@ static int TestPassthroughRetrieval(void)
 
     CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
     CHECK(termage_probe_begin(context) == TERMAGE_STATUS_OK);
-    CHECK(termage_probe_feed(context, input, sizeof input) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_probe_feed(context, input, sizeof input) == TERMAGE_STATUS_OK);
 
-    CHECK(termage_probe_read_passthrough(context, first, sizeof first,
-                                         &count) == TERMAGE_STATUS_OK);
+    CHECK(termage_probe_read_passthrough(context, first, sizeof first, &count) ==
+          TERMAGE_STATUS_OK);
     CHECK(count == sizeof first);
     CHECK(memcmp(first, input, sizeof first) == 0);
-    CHECK(termage_probe_read_passthrough(context, rest, sizeof rest, &count) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_probe_read_passthrough(context, rest, sizeof rest, &count) == TERMAGE_STATUS_OK);
     CHECK(count == 1u);
     CHECK(rest[0] == input[2]);
-    CHECK(termage_probe_read_passthrough(context, rest, sizeof rest, &count) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_probe_read_passthrough(context, rest, sizeof rest, &count) == TERMAGE_STATUS_OK);
     CHECK(count == 0u);
     CHECK(termage_probe_end(context, NULL) == TERMAGE_STATUS_OK);
     termage_context_destroy(context);
@@ -253,11 +248,38 @@ static int TestPassthroughFinishesPartialEscape(void)
     CHECK(termage_probe_begin(context) == TERMAGE_STATUS_OK);
     CHECK(termage_probe_feed(context, input, sizeof input) == TERMAGE_STATUS_OK);
     CHECK(termage_probe_end(context, NULL) == TERMAGE_STATUS_OK);
-    CHECK(termage_probe_read_passthrough(context, output, sizeof output,
-                                         &count) == TERMAGE_STATUS_OK);
+    CHECK(termage_probe_read_passthrough(context, output, sizeof output, &count) ==
+          TERMAGE_STATUS_OK);
     CHECK(count == sizeof input);
     CHECK(memcmp(output, input, sizeof input) == 0);
     termage_context_destroy(context);
+    return 0;
+}
+
+static int TestFractionalWindowGeometry(void)
+{
+    static const char cellReply[] = "\x1b[6;10;10t";
+    static const char geometryReply[] = "\x1b[8;10;10t\x1b[4;101;101t";
+    termage_config config;
+    Context context;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = DiscardWrite;
+    CHECK(Context_Init(&context, &config) == TERMAGE_STATUS_OK);
+    context.probeQueryMask = PROBE_QUERY_CELL | PROBE_QUERY_GRID | PROBE_QUERY_WINDOW;
+    CHECK(Probe_Begin(&context) == TERMAGE_STATUS_OK);
+    CHECK(Probe_Feed(&context, cellReply, sizeof cellReply - 1U) == TERMAGE_STATUS_OK);
+    CHECK((context.probeResolvedMask & PROBE_RESOLVED_CELL) != 0);
+    CHECK(!Probe_IsComplete(&context));
+    CHECK(Probe_Feed(&context, geometryReply, sizeof geometryReply - 1U) == TERMAGE_STATUS_OK);
+    CHECK(Probe_IsComplete(&context));
+    CHECK(context.windowPixelWidth == 101U);
+    CHECK(context.windowPixelHeight == 101U);
+    CHECK(context.windowGridCols == 10U);
+    CHECK(context.windowGridRows == 10U);
+    CHECK(Probe_End(&context) == TERMAGE_STATUS_OK);
+    Context_Deinit(&context);
     return 0;
 }
 
@@ -267,5 +289,6 @@ int main(void)
     CHECK(TestPty() == 0);
     CHECK(TestPassthroughRetrieval() == 0);
     CHECK(TestPassthroughFinishesPartialEscape() == 0);
+    CHECK(TestFractionalWindowGeometry() == 0);
     return 0;
 }
