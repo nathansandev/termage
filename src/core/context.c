@@ -9,8 +9,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-static void Context_KittyGraphics_UnlinkImageEntry(
-    KittyGraphicsLiveId *entry)
+static void Context_KittyGraphics_UnlinkImageEntry(KittyGraphicsLiveId *entry)
 {
     KittyGraphicsLiveId **cursor;
 
@@ -36,8 +35,7 @@ static void Context_KittyGraphics_UnlinkImageEntry(
     entry->image = NULL;
 }
 
-static void Context_KittyGraphics_UnlinkContextEntry(
-    Context *context, KittyGraphicsLiveId *entry)
+static void Context_KittyGraphics_UnlinkContextEntry(Context *context, KittyGraphicsLiveId *entry)
 {
     KittyGraphicsLiveId **cursor;
 
@@ -62,8 +60,7 @@ static void Context_KittyGraphics_UnlinkContextEntry(
     entry->nextContext = NULL;
 }
 
-static void Context_KittyGraphics_RemoveEntry(Context *context,
-                                              KittyGraphicsLiveId *entry)
+static void Context_KittyGraphics_RemoveEntry(Context *context, KittyGraphicsLiveId *entry)
 {
     if (context == NULL || entry == NULL)
     {
@@ -114,8 +111,7 @@ bool Context_KittyGraphics_HasId(const Context *context, uint32_t id)
         return false;
     }
 
-    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
-         entry = entry->nextContext)
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL; entry = entry->nextContext)
     {
         if (entry->id == id)
         {
@@ -126,8 +122,7 @@ bool Context_KittyGraphics_HasId(const Context *context, uint32_t id)
     return false;
 }
 
-uint32_t Context_KittyGraphics_FindImageId(const Context *context,
-                                           const Image *image)
+uint32_t Context_KittyGraphics_FindImageId(const Context *context, const Image *image)
 {
     const KittyGraphicsLiveId *entry;
 
@@ -136,8 +131,7 @@ uint32_t Context_KittyGraphics_FindImageId(const Context *context,
         return 0U;
     }
 
-    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
-         entry = entry->nextContext)
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL; entry = entry->nextContext)
     {
         if (entry->image == image)
         {
@@ -148,8 +142,7 @@ uint32_t Context_KittyGraphics_FindImageId(const Context *context,
     return 0U;
 }
 
-termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id,
-                                                Image *image)
+termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id, Image *image)
 {
     KittyGraphicsLiveId *entry;
 
@@ -158,13 +151,11 @@ termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
-         entry = entry->nextContext)
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL; entry = entry->nextContext)
     {
         if (entry->id == id)
         {
-            return entry->image == image ? TERMAGE_STATUS_OK
-                                         : TERMAGE_STATUS_INVALID_ARGUMENT;
+            return entry->image == image ? TERMAGE_STATUS_OK : TERMAGE_STATUS_INVALID_ARGUMENT;
         }
     }
 
@@ -201,8 +192,7 @@ void Context_KittyGraphics_UnregisterId(Context *context, uint32_t id)
         return;
     }
 
-    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
-         entry = entry->nextContext)
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL; entry = entry->nextContext)
     {
         if (entry->id == id)
         {
@@ -274,16 +264,13 @@ static termage_status Context_ValidateConfig(const termage_config *config)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (config->protocol_override < 0 ||
-        config->protocol_override > (int)TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+    if (config->protocol_override < 0 || config->protocol_override > (int)TERMAGE_PROTOCOL_DOT_CELL)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (config->color_depth_hint != 0 &&
-        config->color_depth_hint != 24 &&
-        config->color_depth_hint != 256 &&
-        config->color_depth_hint != 16)
+    if (config->color_depth_hint != 0 && config->color_depth_hint != 24
+        && config->color_depth_hint != 256 && config->color_depth_hint != 16)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -294,6 +281,67 @@ static termage_status Context_ValidateConfig(const termage_config *config)
     }
 
     return TERMAGE_STATUS_OK;
+}
+
+static void Context_ResolveCellConfig(Context *context, const termage_config *config)
+{
+    termage_cell_resolution resolution = TERMAGE_CELL_RESOLUTION_HIGH;
+    termage_cell_dither dither = TERMAGE_CELL_DITHER_OFF;
+    termage_blockfit_glyphs glyphs = TERMAGE_BLOCKFIT_GLYPHS_STANDARD;
+    uint32_t grid = 8U;
+
+    if (config != NULL && config->cell_resolution >= TERMAGE_CELL_RESOLUTION_LOW
+        && config->cell_resolution <= TERMAGE_CELL_RESOLUTION_EXTRA)
+    {
+        resolution = config->cell_resolution;
+        context->cellResolutionExplicit = true;
+    }
+
+    switch (resolution)
+    {
+    case TERMAGE_CELL_RESOLUTION_LOW:
+        grid = 2U;
+        glyphs = TERMAGE_BLOCKFIT_GLYPHS_MINIMAL;
+        break;
+    case TERMAGE_CELL_RESOLUTION_MEDIUM:
+        grid = 4U;
+        glyphs = TERMAGE_BLOCKFIT_GLYPHS_STANDARD;
+        break;
+    case TERMAGE_CELL_RESOLUTION_EXTRA:
+        glyphs = TERMAGE_BLOCKFIT_GLYPHS_FULL;
+        dither = TERMAGE_CELL_DITHER_FS;
+        break;
+    case TERMAGE_CELL_RESOLUTION_HIGH:
+    default:
+        glyphs = TERMAGE_BLOCKFIT_GLYPHS_STANDARD;
+        break;
+    }
+
+    if (config != NULL
+        && (config->cell_dither == TERMAGE_CELL_DITHER_OFF
+            || config->cell_dither == TERMAGE_CELL_DITHER_FS))
+    {
+        dither = config->cell_dither;
+        context->cellDitherExplicit = true;
+    }
+    if (config != NULL
+        && (config->blockfit_grid == 2U || config->blockfit_grid == 4U
+            || config->blockfit_grid == 8U))
+    {
+        grid = config->blockfit_grid;
+        context->blockfitGridExplicit = true;
+    }
+    if (config != NULL && config->blockfit_glyphs >= TERMAGE_BLOCKFIT_GLYPHS_MINIMAL
+        && config->blockfit_glyphs <= TERMAGE_BLOCKFIT_GLYPHS_FULL)
+    {
+        glyphs = config->blockfit_glyphs;
+        context->blockfitGlyphsExplicit = true;
+    }
+
+    context->cellResolution = resolution;
+    context->cellDither = dither;
+    context->blockfitGrid = grid;
+    context->blockfitGlyphs = glyphs;
 }
 
 termage_status Context_Init(Context *context, const termage_config *config)
@@ -313,6 +361,7 @@ termage_status Context_Init(Context *context, const termage_config *config)
     context->backend = Backend_Get(TERMAGE_PROTOCOL_NONE);
     context->sixelPolicy = SixelPolicy_Auto;
     context->iterm2PngCompressionLevel = 0;
+    Context_ResolveCellConfig(context, config);
 
     if (config != NULL)
     {
@@ -326,10 +375,8 @@ termage_status Context_Init(Context *context, const termage_config *config)
         context->writeFd = config->write_fd;
         context->writeFn = config->write_fn;
         context->writeUserData = config->write_user_data;
-        context->probeTimeoutMs =
-            config->probe_timeout_ms == 0
-                ? TERMAGE_DEFAULT_PROBE_TIMEOUT_MS
-                : config->probe_timeout_ms;
+        context->probeTimeoutMs = config->probe_timeout_ms == 0 ? TERMAGE_DEFAULT_PROBE_TIMEOUT_MS
+                                                                : config->probe_timeout_ms;
         context->protocolOverride = config->protocol_override;
         context->colorDepthHint = config->color_depth_hint;
 
@@ -341,14 +388,12 @@ termage_status Context_Init(Context *context, const termage_config *config)
         context->sixelDither = config->sixel_dither;
     }
 
-    if (!Buffer_InitLimited(&context->emitBuffer, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&context->emitBuffer, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    if (!Buffer_InitLimited(&context->writerWrappedPending, 0U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&context->writerWrappedPending, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Buffer_Destroy(&context->emitBuffer);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -361,7 +406,22 @@ termage_status Context_Init(Context *context, const termage_config *config)
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    context->backend = Backend_Get(context->protocol);
+    if (context->protocolOverride != TERMAGE_PROTOCOL_NONE)
+    {
+        status = Context_ResolveBackend(context);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            Buffer_Destroy(&context->probePassthrough);
+            Buffer_Destroy(&context->writerWrappedPending);
+            Buffer_Destroy(&context->emitBuffer);
+            return status;
+        }
+    }
+    else
+    {
+        context->backend = Backend_Get(context->protocol);
+    }
 
     return TERMAGE_STATUS_OK;
 }
@@ -373,15 +433,15 @@ void Context_Deinit(Context *context)
         return;
     }
 
-    if (context->rendererSessionActive && context->backend != NULL &&
-        context->backend->StopSession != NULL)
+    if (context->rendererSessionActive && context->backend != NULL
+        && context->backend->StopSession != NULL)
     {
         context->backend->StopSession(context);
         context->rendererSessionActive = false;
     }
 
-    if (context->backend != NULL && context->backend->DeleteAll != NULL &&
-        context->protocolResolved)
+    if (context->backend != NULL && context->backend->DeleteAll != NULL
+        && context->protocolResolved)
     {
         (void)context->backend->DeleteAll(context);
     }
@@ -424,9 +484,8 @@ termage_status Context_Emit(Context *context, const void *data, size_t size)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (context->emitBuffer.count > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES ||
-        size > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES -
-                   context->emitBuffer.count)
+    if (context->emitBuffer.count > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES
+        || size > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES - context->emitBuffer.count)
     {
         return TERMAGE_STATUS_IO;
     }
@@ -457,11 +516,11 @@ void Context_ApplyBackendCapabilities(Context *context)
      * successful still-image (a=q) reply is not enough. When no Kitty probe
      * bits are present (protocol_override / skipped probe), keep the vtable
      * default so explicit overrides still expose the backend's full record. */
-    if ((context->probeResolvedMask &
-         (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_GRAPHICS_ERROR |
-          PROBE_RESOLVED_KITTY_ANIMATION |
-          PROBE_RESOLVED_KITTY_ANIMATION_ERROR)) != 0 &&
-        (context->probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) == 0)
+    if ((context->probeResolvedMask
+         & (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_GRAPHICS_ERROR
+            | PROBE_RESOLVED_KITTY_ANIMATION | PROBE_RESOLVED_KITTY_ANIMATION_ERROR))
+            != 0
+        && (context->probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) == 0)
     {
         context->capabilities.kittyGraphicsAnimation = false;
     }

@@ -456,7 +456,9 @@ termage_status AnimationRenderer_Submit(Animation *animation)
     start = renderer->context->emitBuffer.count;
     Buffer_Clear(&renderer->scratch);
 
-    status = Writer_EmitCursorRestore(renderer->context);
+    status = renderer->backend->capabilities.cellText
+                 ? TERMAGE_STATUS_OK
+                 : Writer_EmitCursorRestore(renderer->context);
 
     if (status == TERMAGE_STATUS_OK)
     {

@@ -33,4 +33,18 @@ type Config struct {
 
 	// SixelDither enables dithering for the sixel backend.
 	SixelDither bool
+
+	// CellResolution selects a cell-renderer preset: 0 inherit, 1 low,
+	// 2 medium, 3 high, or 4 extra.
+	CellResolution int
+
+	// CellDither selects cell dithering: 0 inherit, 1 off, or 2 Floyd-Steinberg.
+	CellDither int
+
+	// BlockfitGrid selects the BlockFit grid size: 0 inherit, or 2, 4, or 8.
+	BlockfitGrid uint32
+
+	// BlockfitGlyphs selects the BlockFit glyph set: 0 inherit, 1 minimal,
+	// 2 standard, or 3 full.
+	BlockfitGlyphs int
 }

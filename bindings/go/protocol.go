@@ -22,6 +22,8 @@ const (
 	ProtocolSixel         Protocol = Protocol(C.TERMAGE_PROTOCOL_SIXEL)
 	ProtocolITerm2        Protocol = Protocol(C.TERMAGE_PROTOCOL_ITERM2)
 	ProtocolKittyGraphics Protocol = Protocol(C.TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+	ProtocolBlockfit      Protocol = Protocol(C.TERMAGE_PROTOCOL_BLOCKFIT)
+	ProtocolDotCell       Protocol = Protocol(C.TERMAGE_PROTOCOL_DOT_CELL)
 )
 
 // String returns a stable name for the protocol.
@@ -37,6 +39,10 @@ func (p Protocol) String() string {
 		return "iterm2"
 	case ProtocolKittyGraphics:
 		return "kitty-graphics"
+	case ProtocolBlockfit:
+		return "blockfit"
+	case ProtocolDotCell:
+		return "dot-cell"
 	default:
 		return fmt.Sprintf("protocol(%d)", int(p))
 	}

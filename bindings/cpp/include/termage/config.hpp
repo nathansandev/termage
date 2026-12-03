@@ -10,7 +10,7 @@ namespace termage
 
 class Config
 {
-public:
+  public:
     Config() = default;
 
     Config &WriteFd(int writeFd) noexcept
@@ -56,6 +56,30 @@ public:
         return *this;
     }
 
+    Config &CellResolution(termage::CellResolution resolution) noexcept
+    {
+        m_cellResolution = resolution;
+        return *this;
+    }
+
+    Config &CellDither(termage::CellDither dither) noexcept
+    {
+        m_cellDither = dither;
+        return *this;
+    }
+
+    Config &BlockfitGrid(uint32_t grid) noexcept
+    {
+        m_blockfitGrid = grid;
+        return *this;
+    }
+
+    Config &BlockfitGlyphs(termage::BlockfitGlyphs glyphs) noexcept
+    {
+        m_blockfitGlyphs = glyphs;
+        return *this;
+    }
+
     [[nodiscard]] termage_config ToC() const noexcept
     {
         termage_config config{};
@@ -67,10 +91,14 @@ public:
         config.color_depth_hint = m_colorDepthHint;
         config.background_rgba = m_backgroundRgba;
         config.sixel_dither = m_sixelDither;
+        config.cell_resolution = static_cast<termage_cell_resolution>(m_cellResolution);
+        config.cell_dither = static_cast<termage_cell_dither>(m_cellDither);
+        config.blockfit_grid = m_blockfitGrid;
+        config.blockfit_glyphs = static_cast<termage_blockfit_glyphs>(m_blockfitGlyphs);
         return config;
     }
 
-private:
+  private:
     int m_writeFd = -1;
     termage_write_fn m_writeFn = nullptr;
     void *m_writeUserData = nullptr;
@@ -79,6 +107,10 @@ private:
     int m_colorDepthHint = 0;
     uint32_t m_backgroundRgba = 0;
     int m_sixelDither = 0;
+    termage::CellResolution m_cellResolution = termage::CellResolution::Inherit;
+    termage::CellDither m_cellDither = termage::CellDither::Inherit;
+    uint32_t m_blockfitGrid = 0;
+    termage::BlockfitGlyphs m_blockfitGlyphs = termage::BlockfitGlyphs::Inherit;
 };
 
 } // namespace termage

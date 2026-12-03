@@ -5,14 +5,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 typedef struct Capture
@@ -64,8 +64,7 @@ static int CaptureWrite(void *userData, const void *data, size_t size)
     return 0;
 }
 
-static int CaptureContains(const Capture *capture, const void *needle,
-                           size_t needleSize)
+static int CaptureContains(const Capture *capture, const void *needle, size_t needleSize)
 {
     size_t i;
 
@@ -143,19 +142,15 @@ static void CaptureFree(Capture *capture)
     capture->calls = 0;
 }
 
-static int CaptureEquals(const Capture *capture, const void *expected,
-                         size_t expectedSize)
+static int CaptureEquals(const Capture *capture, const void *expected, size_t expectedSize)
 {
     if (capture->count != expectedSize)
     {
-        fprintf(stderr,
-                "FAIL: capture size %zu != expected %zu\n", capture->count,
-                expectedSize);
+        fprintf(stderr, "FAIL: capture size %zu != expected %zu\n", capture->count, expectedSize);
         return 0;
     }
 
-    if (expectedSize > 0 &&
-        memcmp(capture->data, expected, expectedSize) != 0)
+    if (expectedSize > 0 && memcmp(capture->data, expected, expectedSize) != 0)
     {
         size_t i;
 
@@ -165,8 +160,8 @@ static int CaptureEquals(const Capture *capture, const void *expected,
         {
             if (capture->data[i] != ((const uint8_t *)expected)[i])
             {
-                fprintf(stderr, "  first diff at %zu: got 0x%02x want 0x%02x\n",
-                        i, capture->data[i], ((const uint8_t *)expected)[i]);
+                fprintf(stderr, "  first diff at %zu: got 0x%02x want 0x%02x\n", i,
+                        capture->data[i], ((const uint8_t *)expected)[i]);
                 break;
             }
         }
@@ -185,20 +180,17 @@ static const uint8_t kHalfUtf8[3] = {0xE2u, 0x96u, 0x80u};
  *   (0,0)=red  (1,0)=lime
  *   (0,1)=blue (1,1)=white
  * One cell row: fg/bg pairs (red,blue) and (lime,white). */
-static const char kGoldenTruecolor[] =
-    "\x1b[38;2;255;0;0;48;2;0;0;255m\xE2\x96\x80"
-    "\x1b[38;2;0;255;0;48;2;255;255;255m\xE2\x96\x80"
-    "\x1b[0m\n";
+static const char kGoldenTruecolor[] = "\x1b[38;2;255;0;0;48;2;0;0;255m\xE2\x96\x80"
+                                       "\x1b[38;2;0;255;0;48;2;255;255;255m\xE2\x96\x80"
+                                       "\x1b[0m\n";
 
-static const char kGolden256[] =
-    "\x1b[38;5;9;48;5;12m\xE2\x96\x80"
-    "\x1b[38;5;10;48;5;15m\xE2\x96\x80"
-    "\x1b[0m\n";
+static const char kGolden256[] = "\x1b[38;5;9;48;5;12m\xE2\x96\x80"
+                                 "\x1b[38;5;10;48;5;15m\xE2\x96\x80"
+                                 "\x1b[0m\n";
 
-static const char kGolden16[] =
-    "\x1b[91;104m\xE2\x96\x80"
-    "\x1b[92;107m\xE2\x96\x80"
-    "\x1b[0m\n";
+static const char kGolden16[] = "\x1b[91;104m\xE2\x96\x80"
+                                "\x1b[92;107m\xE2\x96\x80"
+                                "\x1b[0m\n";
 
 /* Identical adjacent cells collapse to one SGR pair (run-length). */
 static const char kGoldenCollapseTruecolor[] =
@@ -323,6 +315,122 @@ static int TestExact16(void)
     return DrawQuadAtDepth(16, kGolden16, sizeof kGolden16 - 1u);
 }
 
+static int DrawQuadCapture(int depth, termage_cell_dither dither, Capture *capture)
+{
+    termage_config config;
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+    termage_placement placement;
+    uint8_t pixels[2 * 2 * 4];
+    size_t pixelIndex;
+
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+    config.color_depth_hint = depth;
+    config.cell_dither = dither;
+    config.background_rgba = 0xFF000000u;
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    ApplyCellMetrics((Context *)context);
+    FillQuadPixels(pixels);
+    for (pixelIndex = 0U; pixelIndex < 4U; ++pixelIndex)
+    {
+        uint8_t value = (uint8_t)(64U + pixelIndex * 48U);
+        pixels[pixelIndex * 4U] = value;
+        pixels[pixelIndex * 4U + 1U] = (uint8_t)(value / 2U);
+        pixels[pixelIndex * 4U + 2U] = (uint8_t)(255U - value);
+    }
+    CHECK(termage_image_create_rgba(context, pixels, 2U, 2U, 8U, &image) == TERMAGE_STATUS_OK);
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 2U;
+    placement.rows = 1U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    termage_image_destroy(image);
+    termage_context_destroy(context);
+    return 0;
+}
+
+static int TestDitherDeterminismAndDepthGate(void)
+{
+    Capture first;
+    Capture second;
+    Capture ditherOff;
+    Capture truecolorOff;
+    Capture truecolorOn;
+
+    memset(&first, 0, sizeof first);
+    memset(&second, 0, sizeof second);
+    memset(&ditherOff, 0, sizeof ditherOff);
+    memset(&truecolorOff, 0, sizeof truecolorOff);
+    memset(&truecolorOn, 0, sizeof truecolorOn);
+    CHECK(DrawQuadCapture(16, TERMAGE_CELL_DITHER_FS, &first) == 0);
+    CHECK(DrawQuadCapture(16, TERMAGE_CELL_DITHER_FS, &second) == 0);
+    CHECK(first.count == second.count);
+    CHECK(memcmp(first.data, second.data, first.count) == 0);
+    CHECK(DrawQuadCapture(16, TERMAGE_CELL_DITHER_OFF, &ditherOff) == 0);
+    CHECK(first.count != ditherOff.count || memcmp(first.data, ditherOff.data, first.count) != 0);
+    CHECK(DrawQuadCapture(24, TERMAGE_CELL_DITHER_OFF, &truecolorOff) == 0);
+    CHECK(DrawQuadCapture(24, TERMAGE_CELL_DITHER_FS, &truecolorOn) == 0);
+    CHECK(truecolorOff.count == truecolorOn.count);
+    CHECK(memcmp(truecolorOff.data, truecolorOn.data, truecolorOff.count) == 0);
+    CaptureFree(&first);
+    CaptureFree(&second);
+    CaptureFree(&ditherOff);
+    CaptureFree(&truecolorOff);
+    CaptureFree(&truecolorOn);
+    return 0;
+}
+
+static int TestDitherPinned16(void)
+{
+    static const char expected[] = "\x1b[30;100m\xE2\x96\x80\x1b[90;40m\xE2\x96\x80\x1b[0m\n";
+    uint8_t pixels[2U * 2U * 4U];
+    termage_config config;
+    termage_context *context = NULL;
+    termage_image *image = NULL;
+    termage_placement placement;
+    Capture capture;
+    size_t index;
+
+    memset(&capture, 0, sizeof capture);
+    memset(&config, 0, sizeof config);
+    config.write_fd = -1;
+    config.write_fn = CaptureWrite;
+    config.write_user_data = &capture;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+    config.color_depth_hint = 16;
+    config.cell_dither = TERMAGE_CELL_DITHER_FS;
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    ApplyCellMetrics((Context *)context);
+    for (index = 0U; index < 4U; ++index)
+    {
+        pixels[index * 4U] = 64U;
+        pixels[index * 4U + 1U] = 64U;
+        pixels[index * 4U + 2U] = 64U;
+        pixels[index * 4U + 3U] = 255U;
+    }
+    CHECK(termage_image_create_rgba(context, pixels, 2U, 2U, 8U, &image) == TERMAGE_STATUS_OK);
+    memset(&placement, 0, sizeof placement);
+    placement.cols = 2U;
+    placement.rows = 1U;
+    placement.preserve_aspect = 0;
+    placement.halign = -1;
+    placement.valign = -1;
+    CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+    CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+    CHECK(CaptureEquals(&capture, expected, sizeof expected - 1U));
+    termage_image_destroy(image);
+    termage_context_destroy(context);
+    CaptureFree(&capture);
+    return 0;
+}
+
 static int TestSgrCollapseTruecolor(void)
 {
     termage_config config;
@@ -362,8 +470,7 @@ static int TestSgrCollapseTruecolor(void)
     CHECK(status == TERMAGE_STATUS_OK);
     status = termage_flush(context);
     CHECK(status == TERMAGE_STATUS_OK);
-    CHECK(CaptureEquals(&capture, kGoldenCollapseTruecolor,
-                        sizeof kGoldenCollapseTruecolor - 1u));
+    CHECK(CaptureEquals(&capture, kGoldenCollapseTruecolor, sizeof kGoldenCollapseTruecolor - 1u));
 
     termage_image_destroy(image);
     termage_context_destroy(context);
@@ -373,9 +480,8 @@ static int TestSgrCollapseTruecolor(void)
 
 static int TestTransparentComposite(void)
 {
-    static const char kExpected[] =
-        "\x1b[38;2;128;0;127;48;2;0;0;255m\xE2\x96\x80"
-        "\x1b[0m\n";
+    static const char kExpected[] = "\x1b[38;2;128;0;127;48;2;0;0;255m\xE2\x96\x80"
+                                    "\x1b[0m\n";
     uint8_t pixels[2U * 4U] = {255U, 0U, 0U, 128U, 0U, 0U, 0U, 0U};
     termage_config config;
     termage_context *context = NULL;
@@ -396,8 +502,7 @@ static int TestTransparentComposite(void)
     CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
     ctx = (Context *)context;
     ApplyCellMetrics(ctx);
-    CHECK(termage_image_create_rgba(context, pixels, 1U, 2U, 4U, &image) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_create_rgba(context, pixels, 1U, 2U, 4U, &image) == TERMAGE_STATUS_OK);
 
     memset(&placement, 0, sizeof placement);
     placement.cols = 1U;
@@ -459,14 +564,13 @@ static int TestPreparedSessionDiffing(void)
     CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
     context = (Context *)publicContext;
     ApplyCellMetrics(context);
-    CHECK(termage_animation_create(publicContext, &publicAnimation) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, frame0, 2U, 2U, 8U,
-                                       10U) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, frame1, 2U, 2U, 8U,
-                                       10U) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, frame2, 2U, 2U, 8U,
-                                       10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, frame0, 2U, 2U, 8U, 10U)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, frame1, 2U, 2U, 8U, 10U)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, frame2, 2U, 2U, 8U, 10U)
+          == TERMAGE_STATUS_OK);
 
     memset(&placement, 0, sizeof placement);
     placement.cols = 2U;
@@ -475,20 +579,17 @@ static int TestPreparedSessionDiffing(void)
     placement.halign = -1;
     placement.valign = -1;
 
-    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(context->halfblock256LookupReady);
     CHECK(context->halfblockDenseFrames == 1U);
     CHECK(context->halfblockPreviousValid);
     CHECK(context->halfblockLastOutputBytes > 0U);
 
-    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(context->halfblockStableFrames == 1U);
     CHECK(context->halfblockLastOutputBytes == 0U);
 
-    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(context->halfblockSparseFrames == 1U);
     CHECK(context->halfblockChangedCells == 1U);
     CHECK(context->halfblockLastOutputBytes > 0U);
@@ -503,8 +604,7 @@ static int TestPreparedSessionDiffing(void)
 
 static int TestPreparedSessionSgrRestore(void)
 {
-    static const char kRedSgr[] =
-        "\x1b[38;2;255;0;0;48;2;0;0;0m";
+    static const char kRedSgr[] = "\x1b[38;2;255;0;0;48;2;0;0;0m";
     uint8_t frame0[3U * 4U * 4U];
     uint8_t frame1[3U * 4U * 4U];
     termage_config config;
@@ -537,12 +637,11 @@ static int TestPreparedSessionSgrRestore(void)
     CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
     context = (Context *)publicContext;
     ApplyCellMetrics(context);
-    CHECK(termage_animation_create(publicContext, &publicAnimation) ==
-          TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, frame0, 3U, 4U, 12U,
-                                       10U) == TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(publicAnimation, frame1, 3U, 4U, 12U,
-                                       10U) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, frame0, 3U, 4U, 12U, 10U)
+          == TERMAGE_STATUS_OK);
+    CHECK(termage_animation_feed_frame(publicAnimation, frame1, 3U, 4U, 12U, 10U)
+          == TERMAGE_STATUS_OK);
 
     memset(&placement, 0, sizeof placement);
     placement.cols = 3U;
@@ -551,11 +650,9 @@ static int TestPreparedSessionSgrRestore(void)
     placement.halign = -1;
     placement.valign = -1;
 
-    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue) == TERMAGE_STATUS_OK);
     CaptureClear(&capture);
-    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_animation_tick(publicAnimation, nextDue, &nextDue) == TERMAGE_STATUS_OK);
     CHECK(context->halfblockChangedCells == 2U);
     CHECK(context->halfblockSparseFrames == 1U);
     CHECK(CaptureCountCString(&capture, kRedSgr) == 2U);
@@ -575,16 +672,13 @@ static uint32_t Halfblock_TestDelayForFps(uint32_t fps)
 static int TestPreparedSessionSchedulingRates(void)
 {
     static const uint32_t kRates[] = {15U, 24U, 30U, 60U};
-    static const uint8_t kFrame0[2U * 2U * 4U] = {
-        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U,
-        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U};
-    static const uint8_t kFrame1[2U * 2U * 4U] = {
-        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U,
-        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U};
+    static const uint8_t kFrame0[2U * 2U * 4U] = {255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U,
+                                                  255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U};
+    static const uint8_t kFrame1[2U * 2U * 4U] = {0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U,
+                                                  0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U};
     size_t rateIndex;
 
-    for (rateIndex = 0U; rateIndex < sizeof kRates / sizeof kRates[0];
-         ++rateIndex)
+    for (rateIndex = 0U; rateIndex < sizeof kRates / sizeof kRates[0]; ++rateIndex)
     {
         termage_config config;
         termage_context *publicContext = NULL;
@@ -605,25 +699,23 @@ static int TestPreparedSessionSchedulingRates(void)
         config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
         config.color_depth_hint = 24;
         config.background_rgba = 0xFF000000u;
-        CHECK(termage_context_create(&publicContext, &config) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_context_create(&publicContext, &config) == TERMAGE_STATUS_OK);
         context = (Context *)publicContext;
         ApplyCellMetrics(context);
-        CHECK(termage_animation_create(publicContext, &publicAnimation) ==
-              TERMAGE_STATUS_OK);
+        CHECK(termage_animation_create(publicContext, &publicAnimation) == TERMAGE_STATUS_OK);
         animation = (Animation *)publicAnimation;
-        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U,
-                                           8U, delay) == TERMAGE_STATUS_OK);
-        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U,
-                                           8U, delay) == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame0, 2U, 2U, 8U, delay)
+              == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_feed_frame(publicAnimation, kFrame1, 2U, 2U, 8U, delay)
+              == TERMAGE_STATUS_OK);
         memset(&placement, 0, sizeof placement);
         placement.cols = 2U;
         placement.rows = 1U;
         placement.preserve_aspect = 0;
         placement.halign = -1;
         placement.valign = -1;
-        CHECK(termage_animation_play(publicAnimation, &placement, 0U,
-                                      &nextDue) == TERMAGE_STATUS_OK);
+        CHECK(termage_animation_play(publicAnimation, &placement, 0U, &nextDue)
+              == TERMAGE_STATUS_OK);
         CHECK(nextDue == (uint64_t)delay);
         CHECK(animation->redrawCount == 1U);
         CHECK(context->emitBuffer.count == 0U);
@@ -634,8 +726,7 @@ static int TestPreparedSessionSchedulingRates(void)
         {
             uint64_t due = nextDue;
 
-            CHECK(termage_animation_tick(publicAnimation, due, &nextDue) ==
-                  TERMAGE_STATUS_OK);
+            CHECK(termage_animation_tick(publicAnimation, due, &nextDue) == TERMAGE_STATUS_OK);
             CHECK(animation->redrawCount == tickIndex + 2U);
             CHECK(nextDue == due + (uint64_t)delay);
             CHECK(context->emitBuffer.count == 0U);
@@ -712,8 +803,7 @@ static int LoadGoldenFile(const char *name, uint8_t **outData, size_t *outSize)
             return 1;
         }
 
-        if (fileSize > 0 &&
-            fread(data, 1u, (size_t)fileSize, file) != (size_t)fileSize)
+        if (fileSize > 0 && fread(data, 1u, (size_t)fileSize, file) != (size_t)fileSize)
         {
             free(data);
             fclose(file);
@@ -758,16 +848,11 @@ static int TestGoldenFilesMatch(void)
     return 0;
 }
 
-static termage_status ReadPngFixture(const char *name, uint8_t **data,
-                                     size_t *size)
+static termage_status ReadPngFixture(const char *name, uint8_t **data, size_t *size)
 {
     static const char *kPrefixes[] = {
-        "tests/golden/png/",
-        "../tests/golden/png/",
-        "../../tests/golden/png/",
-        "tests/golden/halfblock/",
-        "../tests/golden/halfblock/",
-        "../../tests/golden/halfblock/",
+        "tests/golden/png/",       "../tests/golden/png/",       "../../tests/golden/png/",
+        "tests/golden/halfblock/", "../tests/golden/halfblock/", "../../tests/golden/halfblock/",
     };
     char path[256];
     size_t index;
@@ -819,8 +904,7 @@ static termage_status ReadPngFixture(const char *name, uint8_t **data,
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
 
-        if (fileSize > 0 &&
-            fread(buf, 1u, (size_t)fileSize, file) != (size_t)fileSize)
+        if (fileSize > 0 && fread(buf, 1u, (size_t)fileSize, file) != (size_t)fileSize)
         {
             free(buf);
             fclose(file);
@@ -837,8 +921,7 @@ static termage_status ReadPngFixture(const char *name, uint8_t **data,
 }
 
 /* Full vertical slice: load PNG fixture → termage_draw → exact stream. */
-static int DrawPngQuadAtDepth(int depth, const char *expected,
-                              size_t expectedLen)
+static int DrawPngQuadAtDepth(int depth, const char *expected, size_t expectedLen)
 {
     termage_config config;
     termage_context *context = NULL;
@@ -890,8 +973,7 @@ static int DrawPngQuadAtDepth(int depth, const char *expected,
 
 static int TestEndToEndPngTruecolor(void)
 {
-    return DrawPngQuadAtDepth(24, kGoldenTruecolor,
-                              sizeof kGoldenTruecolor - 1u);
+    return DrawPngQuadAtDepth(24, kGoldenTruecolor, sizeof kGoldenTruecolor - 1u);
 }
 
 static int TestEndToEndPng256(void)
@@ -958,11 +1040,14 @@ static int TestDrawEmitsSmoke(void)
     CHECK(CaptureContainsCString(&capture, "38;2;255;0;0"));
     CHECK(CaptureContains(&capture, kHalfUtf8, sizeof kHalfUtf8));
     CHECK(CaptureCountByte(&capture, (uint8_t)'\n') == 1U);
-    CHECK(CaptureContainsCString(&capture, "\x1b[0m\x1b[4D\x1b" "D"));
+    CHECK(CaptureContainsCString(&capture, "\x1b[0m\x1b[4D\x1b"
+                                           "D"));
     CHECK(CaptureContainsCString(&capture, "\x1b[0m\n"));
     CHECK(!CaptureContainsCString(&capture, "\x1b[2;1H"));
-    CHECK(!CaptureContainsCString(&capture, "\x1b" "7"));
-    CHECK(!CaptureContainsCString(&capture, "\x1b" "8"));
+    CHECK(!CaptureContainsCString(&capture, "\x1b"
+                                            "7"));
+    CHECK(!CaptureContainsCString(&capture, "\x1b"
+                                            "8"));
 
     termage_image_destroy(image);
     termage_context_destroy(context);
@@ -973,10 +1058,8 @@ static int TestDrawEmitsSmoke(void)
 static int TestTallDrawUsesIndexForFinalRow(void)
 {
     static const uint8_t pixels[2U * 4U * 4U] = {
-        255U, 0U, 0U, 255U, 255U, 0U, 0U, 255U,
-        0U, 0U, 255U, 255U, 0U, 0U, 255U, 255U,
-        0U, 255U, 0U, 255U, 0U, 255U, 0U, 255U,
-        255U, 255U, 255U, 255U, 255U, 255U, 255U, 255U};
+        255U, 0U,   0U, 255U, 255U, 0U,   0U, 255U, 0U,   0U,   255U, 255U, 0U,   0U,   255U, 255U,
+        0U,   255U, 0U, 255U, 0U,   255U, 0U, 255U, 255U, 255U, 255U, 255U, 255U, 255U, 255U, 255U};
     termage_config config;
     termage_context *context = NULL;
     termage_image *image = NULL;
@@ -993,8 +1076,7 @@ static int TestTallDrawUsesIndexForFinalRow(void)
     config.background_rgba = 0xFF000000u;
     CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
     ApplyCellMetrics((Context *)context);
-    CHECK(termage_image_create_rgba(context, pixels, 2U, 4U, 8U, &image) ==
-          TERMAGE_STATUS_OK);
+    CHECK(termage_image_create_rgba(context, pixels, 2U, 4U, 8U, &image) == TERMAGE_STATUS_OK);
 
     memset(&placement, 0, sizeof placement);
     placement.cols = 2U;
@@ -1004,7 +1086,8 @@ static int TestTallDrawUsesIndexForFinalRow(void)
     placement.valign = -1;
     CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
     CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
-    CHECK(CaptureContainsCString(&capture, "\x1b[0m\x1b[2D\x1b" "D"));
+    CHECK(CaptureContainsCString(&capture, "\x1b[0m\x1b[2D\x1b"
+                                           "D"));
     CHECK(CaptureCountCString(&capture, "\xE2\x96\x80") == 4U);
     CHECK(CaptureCountByte(&capture, (uint8_t)'\n') == 1U);
     CHECK(!CaptureContainsCString(&capture, "\x1b[2D\x1b[1B"));
@@ -1097,6 +1180,16 @@ int main(void)
     }
 
     if (TestExact16() != 0)
+    {
+        return 1;
+    }
+
+    if (TestDitherDeterminismAndDepthGate() != 0)
+    {
+        return 1;
+    }
+
+    if (TestDitherPinned16() != 0)
     {
         return 1;
     }

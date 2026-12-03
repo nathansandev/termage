@@ -150,6 +150,7 @@ extern "C"
         bool kittyPlacementIds; /* placement ids p= (0.19.3+) */
         bool kittySharedMemory; /* shared-memory transport t=s (kept off) */
         bool kittyZlib;         /* zlib compression o=z */
+        bool cellText;
     } BackendCapabilities;
 
     typedef struct BackendVTable
@@ -197,6 +198,14 @@ extern "C"
         int colorDepthHint;   /* 0 auto, 24, 256, 16 */
         uint32_t backgroundRgba;
         int sixelDither;
+        termage_cell_resolution cellResolution;
+        termage_cell_dither cellDither;
+        uint32_t blockfitGrid;
+        termage_blockfit_glyphs blockfitGlyphs;
+        bool cellResolutionExplicit;
+        bool cellDitherExplicit;
+        bool blockfitGridExplicit;
+        bool blockfitGlyphsExplicit;
 
         /* resolved state */
         termage_protocol protocol; /* TERMAGE_PROTOCOL_NONE until resolved */
@@ -323,6 +332,16 @@ extern "C"
         uint64_t iterm2FrameCount;
         size_t iterm2LastPngBytes;
         size_t iterm2LastOutputBytes;
+
+        termage_cell *blockfitCurrentCells;
+        termage_cell *blockfitPreviousCells;
+        size_t blockfitCellCount;
+        Buffer blockfitScaled;
+        Buffer blockfitFrame;
+        uint32_t blockfitSampleWidth;
+        uint32_t blockfitSampleHeight;
+        bool blockfitSessionPrepared;
+        bool blockfitPreviousValid;
 
         /* Retained bytes associated with a finite animation session. The source
          * remains owned by Animation while the renderer is active. */
@@ -621,6 +640,7 @@ extern "C"
      * Each backend module implements its own GetVTable; the registry in
      * src/backends/registry.c wires it up once the module exists. */
     const BackendVTable *Halfblock_GetVTable(void);
+    const BackendVTable *Blockfit_GetVTable(void);
     const BackendVTable *Sixel_GetVTable(void);
     termage_status Sixel_PrepareSession(Context *context);
     void Sixel_StopSession(Context *context);

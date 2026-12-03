@@ -46,13 +46,15 @@ static const BackendVTable s_noneBackend = {
     Backend_StubClearRegion,
     Backend_StubDeleteAll,
     {false, false, false, false, false, false, false, false, false, false,
-     false, false, false},
+     false, false, false, false},
     NULL,
     NULL
 };
 
 /* Real backend vtables (implemented in later waves). */
 extern const BackendVTable *Halfblock_GetVTable(void);
+extern const BackendVTable *Blockfit_GetVTable(void);
+extern const BackendVTable *DotCell_GetVTable(void);
 extern const BackendVTable *Sixel_GetVTable(void);
 extern const BackendVTable *Iterm2_GetVTable(void);
 extern const BackendVTable *KittyGraphics_GetVTable(void);
@@ -65,12 +67,16 @@ const BackendVTable *Backend_Get(termage_protocol protocol)
         return &s_noneBackend;
     case TERMAGE_PROTOCOL_HALFBLOCK:
         return Halfblock_GetVTable();
+    case TERMAGE_PROTOCOL_BLOCKFIT:
+        return Blockfit_GetVTable();
     case TERMAGE_PROTOCOL_SIXEL:
         return Sixel_GetVTable();
     case TERMAGE_PROTOCOL_ITERM2:
         return Iterm2_GetVTable();
     case TERMAGE_PROTOCOL_KITTY_GRAPHICS:
         return KittyGraphics_GetVTable();
+    case TERMAGE_PROTOCOL_DOT_CELL:
+        return DotCell_GetVTable();
     default:
         return NULL;
     }

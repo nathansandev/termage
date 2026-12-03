@@ -85,6 +85,12 @@ c++ -std=c++20 -Ithirdparty/termage/cpp/include -Ithirdparty/termage \
 
 The `-lm` link requirement is the same as in the C example.
 
+The C++ `Config` wrapper exposes the cell-renderer options with
+`CellResolution`, `CellDither`, `BlockfitGrid`, and `BlockfitGlyphs`. Its
+`Protocol` values include BlockFit and DotCell. Default wrapper values inherit
+the C defaults and environment settings. See [Cell renderers](renderers.md)
+for the option values and behavior.
+
 ## Rust
 
 The bundle provides local Rust crates under `thirdparty/termage/rust/`. Add
@@ -93,6 +99,10 @@ bundled crate compiles `thirdparty/termage/termage.c` during `cargo build`, so a
 working C compiler is required. The crates are marked `publish = false` and
 are not published to a registry. See the [Rust binding guide](../bindings/rust/README.md)
 for API details.
+
+Rust `Config` supports per-context cell-renderer options through the
+`cell_resolution`, `cell_dither`, `blockfit_grid`, and `blockfit_glyphs`
+builders. See [Cell renderers](renderers.md) for option values and behavior.
 
 ## Go
 
@@ -103,6 +113,10 @@ replacement can point to the module in a termage checkout. The optional
 `termage_system` build tag links an installed library through pkg-config. The
 release bundle covers C, C++, and Rust, not Go. See the
 [Go binding guide](../bindings/go/README.md) for module setup.
+
+Go `Config` supports per-context cell-renderer options through its
+`CellResolution`, `CellDither`, `BlockfitGrid`, and `BlockfitGlyphs` fields. See
+[Cell renderers](renderers.md) for option values and behavior.
 
 ## Release bundle
 

@@ -61,6 +61,10 @@ func NewContext(cfg *Config) (*Context, error) {
 		if cfg.SixelDither {
 			cCfg.sixel_dither = 1
 		}
+		cCfg.cell_resolution = C.termage_cell_resolution(cfg.CellResolution)
+		cCfg.cell_dither = C.termage_cell_dither(cfg.CellDither)
+		cCfg.blockfit_grid = C.uint32_t(cfg.BlockfitGrid)
+		cCfg.blockfit_glyphs = C.termage_blockfit_glyphs(cfg.BlockfitGlyphs)
 		cCfgPtr = &cCfg
 	}
 

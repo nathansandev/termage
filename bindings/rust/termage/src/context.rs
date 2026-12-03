@@ -1,6 +1,6 @@
 //! Context lifecycle, detection, load, and draw.
 
-use std::ffi::{CString, c_void};
+use std::ffi::{c_void, CString};
 use std::os::raw::c_int;
 use std::path::Path;
 use std::ptr;
@@ -74,6 +74,10 @@ impl Context {
             color_depth_hint: config.color_depth_hint,
             background_rgba: config.background_rgba,
             sixel_dither: if config.sixel_dither { 1 } else { 0 },
+            cell_resolution: config.cell_resolution,
+            cell_dither: config.cell_dither,
+            blockfit_grid: config.blockfit_grid,
+            blockfit_glyphs: config.blockfit_glyphs,
         };
 
         if let Some(cb) = config.write_fn.take() {
@@ -103,7 +107,10 @@ impl Context {
             return Err(crate::Error::from_status(crate::Status::OutOfMemory));
         }
 
-        Ok(Self { raw, write_callback })
+        Ok(Self {
+            raw,
+            write_callback,
+        })
     }
 
     /// Probe the given tty fd and cache the negotiated protocol.
@@ -273,20 +280,13 @@ impl Context {
     /// until the animation is dropped, matching the C ABI requirement that an
     /// animation be destroyed before its context.
     pub fn create_animation(&mut self) -> Result<Animation<'_>> {
-        self.load_animation_with(|ctx, out| unsafe {
-            sys::termage_animation_create(ctx, out)
-        })
+        self.load_animation_with(|ctx, out| unsafe { sys::termage_animation_create(ctx, out) })
     }
 
     /// Load a GIF animation bound to this context.
     pub fn load_gif_animation(&mut self, data: &[u8]) -> Result<Animation<'_>> {
         self.load_animation_with(|ctx, out| unsafe {
-            sys::termage_animation_load_gif(
-                ctx,
-                data.as_ptr().cast::<c_void>(),
-                data.len(),
-                out,
-            )
+            sys::termage_animation_load_gif(ctx, data.as_ptr().cast::<c_void>(), data.len(), out)
         })
     }
 
@@ -298,12 +298,7 @@ impl Context {
     /// Load an animated WebP bound to this context.
     pub fn load_webp_animation(&mut self, data: &[u8]) -> Result<Animation<'_>> {
         self.load_animation_with(|ctx, out| unsafe {
-            sys::termage_animation_load_webp(
-                ctx,
-                data.as_ptr().cast::<c_void>(),
-                data.len(),
-                out,
-            )
+            sys::termage_animation_load_webp(ctx, data.as_ptr().cast::<c_void>(), data.len(), out)
         })
     }
 
@@ -361,6 +356,24 @@ impl Drop for Context {
             // SAFETY: C no longer holds this pointer after context destroy.
             drop(unsafe { Box::from_raw(p) });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Context;
+    use crate::{Config, Protocol};
+
+    #[test]
+    fn c_accepts_and_normalizes_invalid_cell_options() {
+        let config = Config::new()
+            .protocol_override(Protocol::Blockfit)
+            .cell_resolution(99)
+            .cell_dither(99)
+            .blockfit_grid(3)
+            .blockfit_glyphs(99);
+        let context = Context::new(config).expect("invalid option values are normalized by C");
+        assert_eq!(context.protocol().expect("protocol"), Protocol::Blockfit);
     }
 }
 

@@ -42,6 +42,26 @@ pub const TERMAGE_PROTOCOL_HALFBLOCK: termage_protocol = 1;
 pub const TERMAGE_PROTOCOL_SIXEL: termage_protocol = 2;
 pub const TERMAGE_PROTOCOL_ITERM2: termage_protocol = 3;
 pub const TERMAGE_PROTOCOL_KITTY_GRAPHICS: termage_protocol = 4;
+pub const TERMAGE_PROTOCOL_BLOCKFIT: termage_protocol = 5;
+pub const TERMAGE_PROTOCOL_DOT_CELL: termage_protocol = 6;
+
+pub type termage_cell_resolution = c_int;
+pub const TERMAGE_CELL_RESOLUTION_AUTO: termage_cell_resolution = 0;
+pub const TERMAGE_CELL_RESOLUTION_LOW: termage_cell_resolution = 1;
+pub const TERMAGE_CELL_RESOLUTION_MEDIUM: termage_cell_resolution = 2;
+pub const TERMAGE_CELL_RESOLUTION_HIGH: termage_cell_resolution = 3;
+pub const TERMAGE_CELL_RESOLUTION_EXTRA: termage_cell_resolution = 4;
+
+pub type termage_cell_dither = c_int;
+pub const TERMAGE_CELL_DITHER_INHERIT: termage_cell_dither = 0;
+pub const TERMAGE_CELL_DITHER_OFF: termage_cell_dither = 1;
+pub const TERMAGE_CELL_DITHER_FS: termage_cell_dither = 2;
+
+pub type termage_blockfit_glyphs = c_int;
+pub const TERMAGE_BLOCKFIT_GLYPHS_INHERIT: termage_blockfit_glyphs = 0;
+pub const TERMAGE_BLOCKFIT_GLYPHS_MINIMAL: termage_blockfit_glyphs = 1;
+pub const TERMAGE_BLOCKFIT_GLYPHS_STANDARD: termage_blockfit_glyphs = 2;
+pub const TERMAGE_BLOCKFIT_GLYPHS_FULL: termage_blockfit_glyphs = 3;
 
 pub type termage_pixel_format = c_int;
 pub const TERMAGE_PIXFMT_RGB24: termage_pixel_format = 1;
@@ -63,9 +83,8 @@ pub const TERMAGE_FRAME_SOURCE_OPS_VERSION: u32 = 1;
 pub const TERMAGE_ANIMATION_OPTIONS_VERSION: u32 = 1;
 
 /// Write callback. Return 0 on success, nonzero on error.
-pub type termage_write_fn = Option<
-    unsafe extern "C" fn(user_data: *mut c_void, data: *const c_void, size: usize) -> c_int,
->;
+pub type termage_write_fn =
+    Option<unsafe extern "C" fn(user_data: *mut c_void, data: *const c_void, size: usize) -> c_int>;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
@@ -126,8 +145,7 @@ pub struct termage_frame_ref {
 
 pub type termage_frame_next_fn =
     Option<unsafe extern "C" fn(*mut c_void, *mut termage_frame_ref) -> c_int>;
-pub type termage_frame_seek_fn =
-    Option<unsafe extern "C" fn(*mut c_void, u64) -> c_int>;
+pub type termage_frame_seek_fn = Option<unsafe extern "C" fn(*mut c_void, u64) -> c_int>;
 pub type termage_frame_close_fn = Option<unsafe extern "C" fn(*mut c_void)>;
 
 #[repr(C)]
@@ -165,6 +183,10 @@ pub struct termage_config {
     pub color_depth_hint: c_int,
     pub background_rgba: u32,
     pub sixel_dither: c_int,
+    pub cell_resolution: termage_cell_resolution,
+    pub cell_dither: termage_cell_dither,
+    pub blockfit_grid: u32,
+    pub blockfit_glyphs: termage_blockfit_glyphs,
 }
 
 impl Default for termage_config {
@@ -178,6 +200,10 @@ impl Default for termage_config {
             color_depth_hint: 0,
             background_rgba: 0,
             sixel_dither: 0,
+            cell_resolution: TERMAGE_CELL_RESOLUTION_AUTO,
+            cell_dither: TERMAGE_CELL_DITHER_INHERIT,
+            blockfit_grid: 0,
+            blockfit_glyphs: TERMAGE_BLOCKFIT_GLYPHS_INHERIT,
         }
     }
 }
@@ -368,9 +394,7 @@ extern "C" {
         ops: *const termage_frame_source_ops,
         userdata: *mut c_void,
     ) -> termage_status;
-    pub fn termage_animation_end_stream(
-        animation: *mut termage_animation,
-    ) -> termage_status;
+    pub fn termage_animation_end_stream(animation: *mut termage_animation) -> termage_status;
     pub fn termage_animation_set_options(
         animation: *mut termage_animation,
         options: *const termage_animation_options,

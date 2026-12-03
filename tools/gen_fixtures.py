@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate deterministic PNG decoder and halfblock golden fixtures.
+"""Generate deterministic PNG decoder and cell-renderer golden fixtures.
 
 Plan 020 fixture harness (no network, pure stdlib). Re-run after changing
 expected SGR layouts or decoder color-type cases:
@@ -9,6 +9,7 @@ expected SGR layouts or decoder color-type cases:
 Outputs:
   - tests/golden/png/*           decoder color-type / Adam7 goldens
   - tests/golden/halfblock/*     exact halfblock SGR streams + quad PNG
+  - tests/golden/dot_cell/*      exact Dot-cell renderer streams
 
 Half-block streams must stay byte-identical to the string constants in
 tests/unit/test_halfblock.c (truecolor / 256 / 16 for the 2x2 quad).
@@ -22,9 +23,40 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "tests" / "golden" / "png"
 HALFBLOCK_OUT = ROOT / "tests" / "golden" / "halfblock"
+BLOCKFIT_OUT = ROOT / "tests" / "golden" / "blockfit"
+DOT_CELL_OUT = ROOT / "tests" / "golden" / "dot_cell"
 
 # U+2580 UPPER HALF BLOCK
 HALF = b"\xE2\x96\x80"
+
+
+def xterm256_palette():
+    base = [
+        (0, 0, 0), (128, 0, 0), (0, 128, 0), (128, 128, 0),
+        (0, 0, 128), (128, 0, 128), (0, 128, 128), (192, 192, 192),
+        (128, 128, 128), (255, 0, 0), (0, 255, 0), (255, 255, 0),
+        (0, 0, 255), (255, 0, 255), (0, 255, 255), (255, 255, 255),
+    ]
+    levels = (0, 95, 135, 175, 215, 255)
+    cube = [
+        (red, green, blue)
+        for red in levels
+        for green in levels
+        for blue in levels
+    ]
+    gray = [(8 + 10 * index,) * 3 for index in range(24)]
+    return base + cube + gray
+
+
+def weighted_xterm256(rgb):
+    palette = xterm256_palette()
+    return min(
+        range(256),
+        key=lambda index: sum(
+            weight * (rgb[channel] - palette[index][channel]) ** 2
+            for channel, weight in enumerate((299, 587, 114))
+        ),
+    )
 
 
 def chunk(chunk_type: bytes, payload: bytes) -> bytes:
@@ -172,13 +204,15 @@ def main() -> None:
         + HALF
         + b"\x1b[0m\n"
     )
-    xterm256 = (
-        b"\x1b[38;5;9;48;5;12m"
-        + HALF
-        + b"\x1b[38;5;10;48;5;15m"
-        + HALF
-        + b"\x1b[0m\n"
-    )
+    xterm256 = b""
+    for upper, lower in (((255, 0, 0), (0, 0, 255)),
+                         ((0, 255, 0), (255, 255, 255))):
+        xterm256 += (
+            f"\x1b[38;5;{weighted_xterm256(upper)};48;5;"
+            f"{weighted_xterm256(lower)}m".encode("ascii")
+            + HALF
+        )
+    xterm256 += b"\x1b[0m\n"
     xterm16 = (
         b"\x1b[91;104m"
         + HALF
@@ -196,9 +230,41 @@ def main() -> None:
     )
     (HALFBLOCK_OUT / "truecolor_collapse_2x1.bin").write_bytes(collapse)
 
+    BLOCKFIT_OUT.mkdir(parents=True, exist_ok=True)
+    blockfit_full = b"\x1b[38;2;0;0;0;48;2;255;0;0m \x1b[0m\n"
+    blockfit_classes = (
+        b"\x1b[38;2;255;0;0;48;2;0;0;0m"
+        b"\xe2\x96\x8c\xe2\x96\x80\xe2\x96\x98\xe2\x96\x9a\xe2\x96\x81\xe2\x96\x91"
+        b"\x1b[0m\n"
+    )
+    (BLOCKFIT_OUT / "truecolor_uniform_tie_1x1.bin").write_bytes(blockfit_full)
+    (BLOCKFIT_OUT / "truecolor_classes_6x1.bin").write_bytes(blockfit_classes)
+
+    DOT_CELL_OUT.mkdir(parents=True, exist_ok=True)
+    dot_cell_dark = b"\x1b[38;2;0;0;0;48;2;0;0;0m\xe2\xa0\x80\x1b[0m\n"
+    dot_cell_bright = (
+        b"\x1b[38;2;255;255;255;48;2;255;255;255m\xe2\xa3\xbf\x1b[0m\n"
+    )
+    dot_cell_threshold = (
+        b"\x1b[38;2;255;255;128;48;2;64;64;32m\xe2\xa1\x81\x1b[0m\n"
+    )
+    dot_cell_threshold_boundary = (
+        b"\x1b[38;2;128;128;128;48;2;32;32;32m\xe2\xa0\x88\x1b[0m\n"
+    )
+    dot_cell_low = b"\x1b[90;40m\xe2\xa0\x9b\x1b[0m\n"
+    dot_cell_extra = b"\x1b[97;40m\xe2\xa0\x89\x1b[0m\n"
+    (DOT_CELL_OUT / "dark_1x1.bin").write_bytes(dot_cell_dark)
+    (DOT_CELL_OUT / "bright_1x1.bin").write_bytes(dot_cell_bright)
+    (DOT_CELL_OUT / "threshold_1x1.bin").write_bytes(dot_cell_threshold)
+    (DOT_CELL_OUT / "threshold_boundary_1x1.bin").write_bytes(dot_cell_threshold_boundary)
+    (DOT_CELL_OUT / "low_1x1.bin").write_bytes(dot_cell_low)
+    (DOT_CELL_OUT / "extra_1x1.bin").write_bytes(dot_cell_extra)
+
     print(
         f"wrote PNG goldens under {OUTPUT.relative_to(ROOT)} and "
-        f"halfblock goldens under {HALFBLOCK_OUT.relative_to(ROOT)}"
+        f"halfblock goldens under {HALFBLOCK_OUT.relative_to(ROOT)} and "
+        f"BlockFit goldens under {BLOCKFIT_OUT.relative_to(ROOT)} and "
+        f"Dot-cell goldens under {DOT_CELL_OUT.relative_to(ROOT)}"
     )
 
 

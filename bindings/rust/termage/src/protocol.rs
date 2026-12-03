@@ -17,6 +17,10 @@ pub enum Protocol {
     Iterm2 = sys::TERMAGE_PROTOCOL_ITERM2,
     /// Kitty graphics protocol.
     KittyGraphics = sys::TERMAGE_PROTOCOL_KITTY_GRAPHICS,
+    /// BlockFit cell renderer.
+    Blockfit = sys::TERMAGE_PROTOCOL_BLOCKFIT,
+    /// Dot-cell renderer using Unicode Braille Patterns.
+    DotCell = sys::TERMAGE_PROTOCOL_DOT_CELL,
 }
 
 impl Protocol {
@@ -28,6 +32,8 @@ impl Protocol {
             sys::TERMAGE_PROTOCOL_SIXEL => Self::Sixel,
             sys::TERMAGE_PROTOCOL_ITERM2 => Self::Iterm2,
             sys::TERMAGE_PROTOCOL_KITTY_GRAPHICS => Self::KittyGraphics,
+            sys::TERMAGE_PROTOCOL_BLOCKFIT => Self::Blockfit,
+            sys::TERMAGE_PROTOCOL_DOT_CELL => Self::DotCell,
             _ => Self::None,
         }
     }

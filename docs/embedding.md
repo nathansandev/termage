@@ -25,18 +25,21 @@ how to integrate detection, drawing, and animation into host programs.
   resolved protocol and cell metrics are stored on the context and reused
   by every draw; read them back with `termage_context_get_protocol`.
 - The library reads the `TERMAGE_PROTOCOL` env var
-  (`kitty|iterm2|sixel|halfblock|auto|none`) during detection. Here `kitty`
-  is the short selector for the Kitty graphics protocol. A named protocol
-  skips all probing and is forced; `auto` runs normal detection.
+  (`kitty|iterm2|sixel|halfblock|blockfit|dot-cell|auto`) during detection.
+  Here `kitty` is the short selector for the Kitty graphics protocol. A named
+  protocol skips capability selection and is forced; `auto` runs normal
+  detection. It is the only value that delegates to detection.
 - Active probing is gated on the `tty_fd` argument (not on whether stdout
   is a tty). A non-tty `tty_fd` skips probes only; the env scan still runs
 and can resolve the Kitty graphics protocol, iTerm2, or SIXEL from the
 environment into a pipe.
   Hosts that want deterministic piped output typically force halfblock
   themselves when stdout is not a tty (see `samples/*/showpng`).
-- If nothing conclusive is found, resolution falls back to halfblock,
-  which always renders. See [terminals.md](terminals.md) for the
-  per-terminal matrix and ranking.
+- If nothing conclusive is found, resolution falls back to BlockFit. Dot-cell
+  is available as an explicit selection, but is not an automatic fallback.
+  The screen/tmux path resolves to halfblock. See [terminals.md](terminals.md)
+  for terminal behavior and [renderers.md](renderers.md) for cell-renderer
+  configuration and font considerations.
 
 ## Quick path (blocking detect)
 

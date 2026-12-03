@@ -30,6 +30,10 @@ static const char *Cli_ProtocolName(termage_protocol protocol)
         return "iterm2";
     case TERMAGE_PROTOCOL_KITTY_GRAPHICS:
         return "kitty-graphics";
+    case TERMAGE_PROTOCOL_BLOCKFIT:
+        return "blockfit";
+    case TERMAGE_PROTOCOL_DOT_CELL:
+        return "dot-cell";
     default:
         return "unknown";
     }
@@ -51,12 +55,9 @@ static bool Cli_EnvSet(const char *name)
     {
         const char *entry = environ[index];
         const char *equals = strchr(entry, '=');
-        size_t entryNameLength = equals == NULL
-                                     ? strlen(entry)
-                                     : (size_t)(equals - entry);
+        size_t entryNameLength = equals == NULL ? strlen(entry) : (size_t)(equals - entry);
 
-        if (entryNameLength == nameLength &&
-            memcmp(entry, name, nameLength) == 0)
+        if (entryNameLength == nameLength && memcmp(entry, name, nameLength) == 0)
         {
             return true;
         }
@@ -81,12 +82,9 @@ static const char *Cli_EnvValue(const char *name)
     {
         const char *entry = environ[index];
         const char *equals = strchr(entry, '=');
-        size_t entryNameLength = equals == NULL
-                                     ? strlen(entry)
-                                     : (size_t)(equals - entry);
+        size_t entryNameLength = equals == NULL ? strlen(entry) : (size_t)(equals - entry);
 
-        if (entryNameLength == nameLength &&
-            memcmp(entry, name, nameLength) == 0)
+        if (entryNameLength == nameLength && memcmp(entry, name, nameLength) == 0)
         {
             return equals == NULL ? "" : equals + 1;
         }
@@ -102,8 +100,7 @@ static bool Cli_Equals(const char *left, const char *right)
 
 static bool Cli_StartsWith(const char *text, const char *prefix)
 {
-    return text != NULL && prefix != NULL &&
-           strncmp(text, prefix, strlen(prefix)) == 0;
+    return text != NULL && prefix != NULL && strncmp(text, prefix, strlen(prefix)) == 0;
 }
 
 static bool Cli_EndsWith(const char *text, const char *suffix)
@@ -118,8 +115,7 @@ static bool Cli_EndsWith(const char *text, const char *suffix)
 
     textLength = strlen(text);
     suffixLength = strlen(suffix);
-    return textLength >= suffixLength &&
-           strcmp(text + textLength - suffixLength, suffix) == 0;
+    return textLength >= suffixLength && strcmp(text + textLength - suffixLength, suffix) == 0;
 }
 
 static bool Cli_Contains(const char *text, const char *needle)
@@ -129,8 +125,7 @@ static bool Cli_Contains(const char *text, const char *needle)
 
 static void Cli_PrintUsage(const char *program)
 {
-    printf("usage: %s [--probe] [--dither] [--kitty-verbose] [--json]\n",
-           program);
+    printf("usage: %s [--probe] [--dither] [--kitty-verbose] [--json]\n", program);
     puts("  --probe          query the attached tty instead of reporting environment only");
     puts("  --dither         enable the context's SIXEL dithering setting in the report");
     puts("  --kitty-verbose  set TERMAGE_KITTY_GRAPHICS_VERBOSE=1 (backend q=0) and");
@@ -177,8 +172,7 @@ static void Cli_PrintEvidence(const EnvResult *env)
         }
     }
 
-    if (Cli_EnvSet("GHOSTTY_RESOURCES_PATH") ||
-        Cli_Equals(termProgram, "ghostty"))
+    if (Cli_EnvSet("GHOSTTY_RESOURCES_PATH") || Cli_Equals(termProgram, "ghostty"))
     {
         Cli_PrintEvidenceItem("GHOSTTY_RESOURCES_PATH", &first);
         if (Cli_Equals(termProgram, "ghostty"))
@@ -187,8 +181,7 @@ static void Cli_PrintEvidence(const EnvResult *env)
         }
     }
 
-    if (Cli_EnvSet("WEZTERM_EXECUTABLE") ||
-        Cli_Equals(termProgram, "WezTerm"))
+    if (Cli_EnvSet("WEZTERM_EXECUTABLE") || Cli_Equals(termProgram, "WezTerm"))
     {
         Cli_PrintEvidenceItem("WEZTERM_EXECUTABLE", &first);
         if (Cli_Equals(termProgram, "WezTerm"))
@@ -197,8 +190,7 @@ static void Cli_PrintEvidence(const EnvResult *env)
         }
     }
 
-    if (Cli_EnvSet("ITERM_SESSION_ID") ||
-        Cli_Equals(termProgram, "iTerm.app"))
+    if (Cli_EnvSet("ITERM_SESSION_ID") || Cli_Equals(termProgram, "iTerm.app"))
     {
         Cli_PrintEvidenceItem("ITERM_SESSION_ID", &first);
         if (Cli_Equals(termProgram, "iTerm.app"))
@@ -247,23 +239,17 @@ static int Cli_OpenProbeFd(void)
     return STDIN_FILENO;
 }
 
-static void Cli_PrintJson(const Context *ctx, const EnvResult *env,
-                          bool kittyVerbose)
+static void Cli_PrintJson(const Context *ctx, const EnvResult *env, bool kittyVerbose)
 {
-    int kittyGraphicsOk = ctx != NULL &&
-                  (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0;
-    int kittyGraphicsError = ctx != NULL &&
-                  (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0;
-    int sixelOk = ctx != NULL &&
-                  (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
-    int windowOk = ctx != NULL &&
-                   (ctx->probeResolvedMask & PROBE_RESOLVED_WINDOW) != 0;
-    int xtgettcapOk = ctx != NULL &&
-                      (ctx->probeResolvedMask & PROBE_RESOLVED_XTGETTCAP) != 0;
-    int cursorOk = ctx != NULL &&
-                   (ctx->probeResolvedMask & PROBE_RESOLVED_CURSOR) != 0;
-    termage_protocol protocol = ctx == NULL ? TERMAGE_PROTOCOL_HALFBLOCK
-                                             : ctx->protocol;
+    int kittyGraphicsOk =
+        ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0;
+    int kittyGraphicsError =
+        ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0;
+    int sixelOk = ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
+    int windowOk = ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_WINDOW) != 0;
+    int xtgettcapOk = ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_XTGETTCAP) != 0;
+    int cursorOk = ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_CURSOR) != 0;
+    termage_protocol protocol = ctx == NULL ? TERMAGE_PROTOCOL_HALFBLOCK : ctx->protocol;
     termage_cell_metrics metrics = {8u, 16u, 80u, 24u};
     int colorDepth = env == NULL ? 16 : env->colorDepth;
     int tmux = env != NULL && env->tmux != 0;
@@ -291,39 +277,28 @@ static void Cli_PrintJson(const Context *ctx, const EnvResult *env,
            "\"metrics_exact\":%s,\"color_depth\":%d,"
            "\"tmux\":%s,\"screen\":%s,\"override_set\":%s,"
            "\"sixel_dither\":%s}\n",
-           termage_version(), Cli_ProtocolName(protocol), Jpeg_Backend_Name(),
-           Webp_Backend_Name(),
-           kittyGraphicsOk ? "true" : "false",
-           kittyGraphicsError ? "true" : "false",
-           kittyVerbose ? "true" : "false",
-           sixelOk ? "true" : "false", windowOk ? "true" : "false",
-           xtgettcapOk ? "true" : "false", cursorOk ? "true" : "false",
-           metrics.cell_width_px, metrics.cell_height_px, metrics.grid_cols,
-           metrics.grid_rows, ctx != NULL && ctx->metricsExact ? "true" : "false",
-           colorDepth, tmux != 0 ? "true" : "false",
-           screen != 0 ? "true" : "false",
-           overrideSet != 0 ? "true" : "false",
-           dither != 0 ? "true" : "false");
+           termage_version(), Cli_ProtocolName(protocol), Jpeg_Backend_Name(), Webp_Backend_Name(),
+           kittyGraphicsOk ? "true" : "false", kittyGraphicsError ? "true" : "false",
+           kittyVerbose ? "true" : "false", sixelOk ? "true" : "false", windowOk ? "true" : "false",
+           xtgettcapOk ? "true" : "false", cursorOk ? "true" : "false", metrics.cell_width_px,
+           metrics.cell_height_px, metrics.grid_cols, metrics.grid_rows,
+           ctx != NULL && ctx->metricsExact ? "true" : "false", colorDepth,
+           tmux != 0 ? "true" : "false", screen != 0 ? "true" : "false",
+           overrideSet != 0 ? "true" : "false", dither != 0 ? "true" : "false");
 }
 
-static void Cli_PrintHuman(const Context *ctx, const EnvResult *env,
-                           bool kittyVerbose)
+static void Cli_PrintHuman(const Context *ctx, const EnvResult *env, bool kittyVerbose)
 {
-    const char *da1 = ctx == NULL || ctx->probeParser == NULL
-                          ? NULL
-                          : RespParser_Da1Text(ctx->probeParser);
-    int kittyGraphicsOk = ctx != NULL &&
-                  (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0;
-    int kittyGraphicsError = ctx != NULL &&
-                  (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0;
-    int sixelOk = ctx != NULL &&
-                  (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
-    int windowOk = ctx != NULL &&
-                   (ctx->probeResolvedMask & PROBE_RESOLVED_WINDOW) != 0;
-    int xtgettcapOk = ctx != NULL &&
-                      (ctx->probeResolvedMask & PROBE_RESOLVED_XTGETTCAP) != 0;
-    int cursorOk = ctx != NULL &&
-                   (ctx->probeResolvedMask & PROBE_RESOLVED_CURSOR) != 0;
+    const char *da1 =
+        ctx == NULL || ctx->probeParser == NULL ? NULL : RespParser_Da1Text(ctx->probeParser);
+    int kittyGraphicsOk =
+        ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0;
+    int kittyGraphicsError =
+        ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0;
+    int sixelOk = ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
+    int windowOk = ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_WINDOW) != 0;
+    int xtgettcapOk = ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_XTGETTCAP) != 0;
+    int cursorOk = ctx != NULL && (ctx->probeResolvedMask & PROBE_RESOLVED_CURSOR) != 0;
     termage_cell_metrics metrics = {8u, 16u, 80u, 24u};
     int colorDepth = env == NULL ? 16 : env->colorDepth;
     int dither = ctx != NULL && ctx->sixelDither != 0;
@@ -338,15 +313,12 @@ static void Cli_PrintHuman(const Context *ctx, const EnvResult *env,
     }
 
     printf("version: %s\n", termage_version());
-    printf("protocol: %s\n", Cli_ProtocolName(ctx == NULL
-                                                    ? TERMAGE_PROTOCOL_HALFBLOCK
-                                                    : ctx->protocol));
-    printf("JPEG backend: %s; WebP backend: %s\n", Jpeg_Backend_Name(),
-           Webp_Backend_Name());
+    printf("protocol: %s\n",
+           Cli_ProtocolName(ctx == NULL ? TERMAGE_PROTOCOL_HALFBLOCK : ctx->protocol));
+    printf("JPEG backend: %s; WebP backend: %s\n", Jpeg_Backend_Name(), Webp_Backend_Name());
     printf("kitty-verbose: %s\n", kittyVerbose ? "on" : "off");
     printf("kitty-graphics-ok: %s\n", kittyGraphicsOk ? "yes" : "no");
-    printf("kitty-graphics-error: %s\n",
-           kittyGraphicsError ? "yes" : "no");
+    printf("kitty-graphics-error: %s\n", kittyGraphicsError ? "yes" : "no");
     if (kittyVerbose != 0 && kittyGraphicsError != 0)
     {
         puts("kitty-graphics-error-detail: E reply observed (see fake "
@@ -354,12 +326,10 @@ static void Cli_PrintHuman(const Context *ctx, const EnvResult *env,
     }
     printf("DA1: %s\n", da1 == NULL ? "not found" : da1);
     printf("sixel: %s\n", sixelOk ? "yes" : "no");
-    printf("window report: %s; XTGETTCAP: %s; cursor report: %s\n",
-           windowOk ? "yes" : "no", xtgettcapOk ? "yes" : "no",
-           cursorOk ? "yes" : "no");
-    printf("cell metrics: %u x %u px; grid %u x %u; exact: %s\n",
-           metrics.cell_width_px, metrics.cell_height_px, metrics.grid_cols,
-           metrics.grid_rows,
+    printf("window report: %s; XTGETTCAP: %s; cursor report: %s\n", windowOk ? "yes" : "no",
+           xtgettcapOk ? "yes" : "no", cursorOk ? "yes" : "no");
+    printf("cell metrics: %u x %u px; grid %u x %u; exact: %s\n", metrics.cell_width_px,
+           metrics.cell_height_px, metrics.grid_cols, metrics.grid_rows,
            ctx != NULL && ctx->metricsExact ? "yes" : "no");
     printf("color depth: %d\n", colorDepth);
     printf("sixel dither: %s\n", dither != 0 ? "on" : "off");
@@ -399,8 +369,7 @@ int main(int argc, char **argv)
         {
             kittyVerbose = true;
         }
-        else if (strcmp(argv[index], "--help") == 0 ||
-                 strcmp(argv[index], "-h") == 0)
+        else if (strcmp(argv[index], "--help") == 0 || strcmp(argv[index], "-h") == 0)
         {
             Cli_PrintUsage(argv[0]);
             return 0;
@@ -418,9 +387,8 @@ int main(int argc, char **argv)
         /* Match backend QuietMode(): exact "1" enables q=0 on transmit. */
         if (setenv("TERMAGE_KITTY_GRAPHICS_VERBOSE", "1", 1) != 0)
         {
-            fprintf(stderr,
-                    "probecap: warning: could not set "
-                    "TERMAGE_KITTY_GRAPHICS_VERBOSE\n");
+            fprintf(stderr, "probecap: warning: could not set "
+                            "TERMAGE_KITTY_GRAPHICS_VERBOSE\n");
         }
     }
 
@@ -469,9 +437,8 @@ int main(int argc, char **argv)
                "\"metrics_exact\":false,\"color_depth\":16,"
                "\"tmux\":false,\"screen\":false,"
                "\"override_set\":false,\"sixel_dither\":%s}\n",
-                termage_version(), Jpeg_Backend_Name(), Webp_Backend_Name(),
-                kittyVerbose ? "true" : "false",
-                dither ? "true" : "false");
+               termage_version(), Jpeg_Backend_Name(), Webp_Backend_Name(),
+               kittyVerbose ? "true" : "false", dither ? "true" : "false");
     }
 
     return 0;

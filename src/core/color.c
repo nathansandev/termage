@@ -1,22 +1,10 @@
 #include "core.h"
+#include "color.h"
 
 #include <stdint.h>
 
 /* Color depth helpers for halfblock (and other text backends).
  * ColorSpec is the portable description consumed when emitting SGR. */
-
-typedef struct ColorSpec
-{
-    uint16_t mode; /* 24, 256, or 16 — uint16 so 256 fits */
-    uint8_t r;
-    uint8_t g;
-    uint8_t b;
-    uint8_t idx; /* 256/16 palette index */
-} ColorSpec;
-
-void Color_ToSpec24(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec);
-void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec);
-void Color_ToSpec16(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec);
 
 /* VGA / xterm base 16 (indices 0..15). */
 static const uint8_t s_palette16[16][3] = {
@@ -93,7 +81,7 @@ static uint32_t Color_LumaDist(uint8_t r0, uint8_t g0, uint8_t b0, uint8_t r1,
     return 30U * dr + 59U * dg + 11U * db;
 }
 
-void Color_ToSpec24(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec)
+void Color_ToSpec24(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec)
 {
     if (spec == NULL)
     {
@@ -107,7 +95,7 @@ void Color_ToSpec24(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec)
     spec->idx = 0;
 }
 
-void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec)
+void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec)
 {
     uint32_t bestDist;
     uint8_t bestIdx;
@@ -210,7 +198,7 @@ void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec)
     spec->idx = bestIdx;
 }
 
-void Color_ToSpec16(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec)
+void Color_ToSpec16(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec)
 {
     uint8_t bestIdx = 0;
     uint32_t bestDist = UINT32_MAX;

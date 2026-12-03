@@ -4,29 +4,33 @@ Per-terminal support for termage backends. “Tested” means conformance
 scripts or manual checks against the listed version band. Empty cells mean
 not applicable.
 
-Protocol rank (auto-detect): **Kitty graphics protocol > iTerm2 > SIXEL > halfblock**.
+Detection prefers confirmed Kitty graphics or SIXEL probes, followed by
+conclusive environment candidates. The `screen`/tmux path selects halfblock;
+when no candidate resolves, the fallback is BlockFit. Dot-cell is opt-in and is
+not an automatic fallback. See [Cell renderers](renderers.md).
 
-Override with `TERMAGE_PROTOCOL=kitty|iterm2|sixel|halfblock|auto|none` or
-`termage_config.protocol_override`.
+Override with `TERMAGE_PROTOCOL=kitty|iterm2|sixel|halfblock|blockfit|dot-cell|auto`
+or `termage_config.protocol_override`. `auto` is the only value that delegates
+to detection; `none` is not a documented environment value.
 
 `kitty` is the short selector for the Kitty graphics protocol.
 
 ## Feature matrix
 
-| Terminal | Version band | Kitty graphics | iTerm2 (OSC 1337) | SIXEL | halfblock | animation notes |
-| --- | --- | --- | --- | --- | --- | --- |
-| kitty | 0.28+ | yes | — | — | yes (fallback) | Native Kitty graphics protocol animation (`a=f` / `a=a`) |
-| ghostty | 1.0+ | yes | — | — | yes | Kitty graphics protocol compatible |
-| alacritty | any | — | — | — | yes | Env match (`ALACRITTY_WINDOW_ID` / `TERM=alacritty*`) selects halfblock; only a cell-metrics query is sent on a tty |
-| wezTerm | 202402+ | yes | yes | yes | yes | Prefers Kitty graphics protocol when advertised |
-| foot | 1.14+ | — | — | yes | yes | Sixel primary |
-| xterm | 369+ | — | — | yes* | yes | `*vt340` / sixel enabled in termcap; verify `DECSDM` |
-| iTerm2 | 3.5+ | — | yes | — | yes | Original PNG/JPEG bytes; GIF and WebP inputs use generated PNG fallback |
-| mintty | 3.6+ | — | yes | yes | yes | Windows terminal under POSIX builds is out of scope; mintty on Cygwin/MSYS is best-effort |
-| Konsole | 22.12+ | yes | yes | yes | yes | Detected as supporting the Kitty graphics protocol (env: `TERM_PROGRAM=konsole` / `KONSOLE_VERSION`); SIXEL support varies by build flags |
-| tmux (outer) | 3.2+ | passthrough | passthrough | passthrough | yes | Requires `allow-passthrough on` (or equivalent) for graphics APCs/OSC |
-| VS Code integrated terminal | stable | — | yes | — | yes | Halfblock by default; explicitly select iTerm2 for OSC 1337 and enable `terminal.integrated.enableImages` |
-| Linux console (tty1) | — | — | — | — | yes | Half-block / braille only |
+| Terminal | Version band | Kitty graphics | iTerm2 (OSC 1337) | SIXEL | BlockFit | Dot-cell | halfblock | animation notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| kitty | 0.28+ | yes | — | — | yes | yes | yes | Native Kitty graphics protocol animation (`a=f` / `a=a`) |
+| ghostty | 1.0+ | yes | — | — | yes | yes | yes | Kitty graphics protocol compatible |
+| alacritty | any | — | — | — | yes | yes | yes | Env match (`ALACRITTY_WINDOW_ID` / `TERM=alacritty*`) selects halfblock; only a cell-metrics query is sent on a tty |
+| wezTerm | 202402+ | yes | yes | yes | yes | yes | yes | Prefers Kitty graphics protocol when advertised |
+| foot | 1.14+ | — | — | yes | yes | yes | yes | Sixel primary |
+| xterm | 369+ | — | — | yes* | yes | yes | yes | `*vt340` / sixel enabled in termcap; verify `DECSDM` |
+| iTerm2 | 3.5+ | — | yes | — | yes | yes | yes | Original PNG/JPEG bytes; GIF and WebP inputs use generated PNG fallback |
+| mintty | 3.6+ | — | yes | yes | yes | yes | yes | Windows terminal under POSIX builds is out of scope; mintty on Cygwin/MSYS is best-effort |
+| Konsole | 22.12+ | yes | yes | yes | yes | yes | yes | Detected as supporting the Kitty graphics protocol (env: `TERM_PROGRAM=konsole` / `KONSOLE_VERSION`); SIXEL support varies by build flags |
+| tmux (outer) | 3.2+ | passthrough | passthrough | passthrough | yes | yes | yes | Requires `allow-passthrough on` (or equivalent) for graphics APCs/OSC |
+| VS Code integrated terminal | stable | — | yes | — | yes | yes | yes | Halfblock by default; explicitly select iTerm2 for OSC 1337 and enable `terminal.integrated.enableImages` |
+| Linux console (tty1) | — | — | — | — | yes | yes | yes | Unicode glyph rendering depends on the console font |
 
 `—` = not offered by the terminal. “partial” = sequences may be stripped
 or ignored depending on settings.

@@ -4,6 +4,7 @@
 #include "detect/termios_util.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
@@ -177,9 +178,9 @@ static bool Detect_ParseCell(const char *text, uint32_t *width, uint32_t *height
     widthLength = (size_t)(separator - text);
     heightLength = strlen(separator + 1);
 
-    if (!Detect_ParseU32(text, widthLength, &parsedWidth) ||
-        !Detect_ParseU32(separator + 1, heightLength, &parsedHeight) || parsedWidth == 0u ||
-        parsedHeight == 0u)
+    if (!Detect_ParseU32(text, widthLength, &parsedWidth)
+        || !Detect_ParseU32(separator + 1, heightLength, &parsedHeight) || parsedWidth == 0u
+        || parsedHeight == 0u)
     {
         return false;
     }
@@ -195,7 +196,7 @@ static termage_protocol Detect_ParseOverride(const char *value, bool *valid)
 
     if (Detect_EqualsIgnoreCase(value, "auto"))
     {
-        /* Explicit auto: valid, but not an override — detection runs. */
+        /* Explicit auto is valid, but detection still runs. */
         return TERMAGE_PROTOCOL_NONE;
     }
 
@@ -219,9 +220,14 @@ static termage_protocol Detect_ParseOverride(const char *value, bool *valid)
         return TERMAGE_PROTOCOL_HALFBLOCK;
     }
 
-    if (Detect_EqualsIgnoreCase(value, "none"))
+    if (Detect_EqualsIgnoreCase(value, "blockfit"))
     {
-        return TERMAGE_PROTOCOL_NONE;
+        return TERMAGE_PROTOCOL_BLOCKFIT;
+    }
+
+    if (Detect_EqualsIgnoreCase(value, "dot-cell"))
+    {
+        return TERMAGE_PROTOCOL_DOT_CELL;
     }
 
     *valid = false;
@@ -235,6 +241,7 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
     const char *colorTerm = NULL;
     const char *overrideValue = NULL;
     const char *cellValue = NULL;
+    const char *settingValue = NULL;
     bool overrideValid;
     bool alacritty;
 
@@ -252,7 +259,7 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
 
         if (overrideValid)
         {
-            /* "auto" is valid but means "no override" — leave overrideSet 0
+            /* "auto" is valid but means "no override": leave overrideSet 0
              * so env scan + probes still run. */
             if (!Detect_EqualsIgnoreCase(overrideValue, "auto"))
             {
@@ -278,12 +285,111 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
         }
     }
 
+    if (Detect_EnvValue(envp, "TERMAGE_RES", &settingValue))
+    {
+        if (Detect_EqualsIgnoreCase(settingValue, "low"))
+        {
+            out->cellResolution = TERMAGE_CELL_RESOLUTION_LOW;
+            out->cellResolutionSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "medium"))
+        {
+            out->cellResolution = TERMAGE_CELL_RESOLUTION_MEDIUM;
+            out->cellResolutionSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "high"))
+        {
+            out->cellResolution = TERMAGE_CELL_RESOLUTION_HIGH;
+            out->cellResolutionSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "extra"))
+        {
+            out->cellResolution = TERMAGE_CELL_RESOLUTION_EXTRA;
+            out->cellResolutionSet = 1;
+        }
+        else
+        {
+            fprintf(stderr, "termage: invalid TERMAGE_RES value '%s'; ignoring\n", settingValue);
+        }
+    }
+
+    if (Detect_EnvValue(envp, "TERMAGE_DITHER", &settingValue))
+    {
+        if (Detect_EqualsIgnoreCase(settingValue, "off"))
+        {
+            out->cellDither = TERMAGE_CELL_DITHER_OFF;
+            out->cellDitherSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "fs"))
+        {
+            out->cellDither = TERMAGE_CELL_DITHER_FS;
+            out->cellDitherSet = 1;
+        }
+        else
+        {
+            fprintf(stderr, "termage: invalid TERMAGE_DITHER value '%s'; ignoring\n", settingValue);
+        }
+    }
+
+    if (Detect_EnvValue(envp, "TERMAGE_DEPTH", &settingValue))
+    {
+        if (Detect_Equals(settingValue, "16") || Detect_Equals(settingValue, "256")
+            || Detect_Equals(settingValue, "24"))
+        {
+            out->colorDepth = settingValue[0] == '1' ? 16 : settingValue[1] == '5' ? 256 : 24;
+            out->colorDepthSet = 1;
+        }
+        else
+        {
+            fprintf(stderr, "termage: invalid TERMAGE_DEPTH value '%s'; ignoring\n", settingValue);
+        }
+    }
+
+    if (Detect_EnvValue(envp, "TERMAGE_BLOCKFIT_GRID", &settingValue))
+    {
+        if (Detect_Equals(settingValue, "2") || Detect_Equals(settingValue, "4")
+            || Detect_Equals(settingValue, "8"))
+        {
+            out->blockfitGrid = (uint32_t)(settingValue[0] - '0');
+            out->blockfitGridSet = 1;
+        }
+        else
+        {
+            fprintf(stderr, "termage: invalid TERMAGE_BLOCKFIT_GRID value '%s'; ignoring\n",
+                    settingValue);
+        }
+    }
+
+    if (Detect_EnvValue(envp, "TERMAGE_BLOCKFIT_GLYPHS", &settingValue))
+    {
+        if (Detect_EqualsIgnoreCase(settingValue, "minimal"))
+        {
+            out->blockfitGlyphs = TERMAGE_BLOCKFIT_GLYPHS_MINIMAL;
+            out->blockfitGlyphsSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "standard"))
+        {
+            out->blockfitGlyphs = TERMAGE_BLOCKFIT_GLYPHS_STANDARD;
+            out->blockfitGlyphsSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "full"))
+        {
+            out->blockfitGlyphs = TERMAGE_BLOCKFIT_GLYPHS_FULL;
+            out->blockfitGlyphsSet = 1;
+        }
+        else
+        {
+            fprintf(stderr, "termage: invalid TERMAGE_BLOCKFIT_GLYPHS value '%s'; ignoring\n",
+                    settingValue);
+        }
+    }
+
     (void)Detect_EnvValue(envp, "TERM", &term);
     (void)Detect_EnvValue(envp, "TERM_PROGRAM", &termProgram);
     (void)Detect_EnvValue(envp, "COLORTERM", &colorTerm);
 
-    alacritty = Detect_EnvValue(envp, "ALACRITTY_WINDOW_ID", &cellValue) ||
-                Detect_StartsWith(term, "alacritty");
+    alacritty = Detect_EnvValue(envp, "ALACRITTY_WINDOW_ID", &cellValue)
+                || Detect_StartsWith(term, "alacritty");
 
     if (alacritty)
     {
@@ -291,36 +397,36 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
     }
     else
     {
-        if (Detect_EnvValue(envp, "KITTY_WINDOW_ID", &cellValue) ||
-            Detect_Equals(term, "xterm-kitty") || Detect_Contains(term, "kitty"))
+        if (Detect_EnvValue(envp, "KITTY_WINDOW_ID", &cellValue)
+            || Detect_Equals(term, "xterm-kitty") || Detect_Contains(term, "kitty"))
         {
             out->kittyGraphicsCandidate = 1;
         }
 
-        if (Detect_EnvValue(envp, "GHOSTTY_RESOURCES_PATH", &cellValue) ||
-            Detect_Equals(termProgram, "ghostty"))
+        if (Detect_EnvValue(envp, "GHOSTTY_RESOURCES_PATH", &cellValue)
+            || Detect_Equals(termProgram, "ghostty"))
         {
             out->kittyGraphicsCandidate = 1;
         }
 
-        if (Detect_EnvValue(envp, "WEZTERM_EXECUTABLE", &cellValue) ||
-            Detect_Equals(termProgram, "WezTerm"))
+        if (Detect_EnvValue(envp, "WEZTERM_EXECUTABLE", &cellValue)
+            || Detect_Equals(termProgram, "WezTerm"))
         {
             out->kittyGraphicsCandidate = 1;
             out->iterm2Candidate = 1;
             out->sixelCandidate = 1;
         }
 
-        if (Detect_EnvValue(envp, "ITERM_SESSION_ID", &cellValue) ||
-            Detect_Equals(termProgram, "iTerm.app"))
+        if (Detect_EnvValue(envp, "ITERM_SESSION_ID", &cellValue)
+            || Detect_Equals(termProgram, "iTerm.app"))
         {
             out->iterm2Candidate = 1;
         }
 
         /* Konsole speaks the Kitty graphics protocol (preferred), SIXEL, and
          * iTerm2. Rank Kitty graphics first. */
-        if (Detect_Equals(termProgram, "konsole") ||
-            Detect_EnvValue(envp, "KONSOLE_VERSION", &cellValue))
+        if (Detect_Equals(termProgram, "konsole")
+            || Detect_EnvValue(envp, "KONSOLE_VERSION", &cellValue))
         {
             out->kittyGraphicsCandidate = 1;
         }
@@ -336,14 +442,17 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
         }
     }
 
-    if (Detect_EqualsIgnoreCase(colorTerm, "truecolor") ||
-        Detect_EqualsIgnoreCase(colorTerm, "24bit"))
+    if (out->colorDepthSet == 0)
     {
-        out->colorDepth = 24;
-    }
-    else if (Detect_EndsWith(term, "-256color"))
-    {
-        out->colorDepth = 256;
+        if (Detect_EqualsIgnoreCase(colorTerm, "truecolor")
+            || Detect_EqualsIgnoreCase(colorTerm, "24bit"))
+        {
+            out->colorDepth = 24;
+        }
+        else if (Detect_EndsWith(term, "-256color"))
+        {
+            out->colorDepth = 256;
+        }
     }
 
     if (Detect_EnvValue(envp, "TMUX", &cellValue))
@@ -412,7 +521,68 @@ static termage_protocol Detect_SelectProtocol(const Context *ctx, const EnvResul
         }
     }
 
-    return TERMAGE_PROTOCOL_HALFBLOCK;
+    return TERMAGE_PROTOCOL_BLOCKFIT;
+}
+
+static void Detect_ApplyCellSettings(Context *ctx, const EnvResult *env)
+{
+    termage_cell_resolution resolution;
+
+    if (ctx == NULL || env == NULL)
+    {
+        return;
+    }
+
+    if (ctx->colorDepthHint == 0 && env->colorDepthSet != 0)
+    {
+        ctx->colorDepthHint = env->colorDepth;
+    }
+
+    if (ctx->cellResolutionExplicit || env->cellResolutionSet == 0)
+    {
+        resolution = ctx->cellResolution;
+    }
+    else
+    {
+        resolution = env->cellResolution;
+        ctx->cellResolution = resolution;
+    }
+
+    if (!ctx->blockfitGridExplicit && env->blockfitGridSet == 0)
+    {
+        if (!ctx->cellResolutionExplicit && env->cellResolutionSet != 0)
+        {
+            ctx->blockfitGrid = resolution == TERMAGE_CELL_RESOLUTION_LOW      ? 2U
+                                : resolution == TERMAGE_CELL_RESOLUTION_MEDIUM ? 4U
+                                                                               : 8U;
+        }
+    }
+    else if (!ctx->blockfitGridExplicit && env->blockfitGridSet != 0)
+    {
+        ctx->blockfitGrid = env->blockfitGrid;
+    }
+
+    if (!ctx->blockfitGlyphsExplicit && env->blockfitGlyphsSet != 0)
+    {
+        ctx->blockfitGlyphs = env->blockfitGlyphs;
+    }
+    else if (!ctx->blockfitGlyphsExplicit && env->cellResolutionSet != 0)
+    {
+        ctx->blockfitGlyphs =
+            resolution == TERMAGE_CELL_RESOLUTION_LOW      ? TERMAGE_BLOCKFIT_GLYPHS_MINIMAL
+            : resolution == TERMAGE_CELL_RESOLUTION_EXTRA ? TERMAGE_BLOCKFIT_GLYPHS_FULL
+                                                          : TERMAGE_BLOCKFIT_GLYPHS_STANDARD;
+    }
+
+    if (!ctx->cellDitherExplicit && env->cellDitherSet != 0)
+    {
+        ctx->cellDither = env->cellDither;
+    }
+    else if (!ctx->cellDitherExplicit && env->cellResolutionSet != 0)
+    {
+        ctx->cellDither = resolution == TERMAGE_CELL_RESOLUTION_EXTRA ? TERMAGE_CELL_DITHER_FS
+                                                                      : TERMAGE_CELL_DITHER_OFF;
+    }
 }
 
 termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env, int kittyGraphicsProbed,
@@ -452,8 +622,8 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env, int kittyGra
         ctx->windowGridCols = 0U;
         ctx->windowGridRows = 0U;
 
-        if (hasCellMetrics != 0 && probedMetrics.cell_width_px > 0u &&
-            probedMetrics.cell_height_px > 0u)
+        if (hasCellMetrics != 0 && probedMetrics.cell_width_px > 0u
+            && probedMetrics.cell_height_px > 0u)
         {
             ctx->metrics.cell_width_px = probedMetrics.cell_width_px;
             ctx->metrics.cell_height_px = probedMetrics.cell_height_px;
@@ -466,8 +636,8 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env, int kittyGra
             ctx->metrics.grid_rows = probedMetrics.grid_rows;
         }
 
-        if (probedWindowPixelWidth > 0U && probedWindowPixelHeight > 0U &&
-            probedWindowGridCols > 0U && probedWindowGridRows > 0U)
+        if (probedWindowPixelWidth > 0U && probedWindowPixelHeight > 0U && probedWindowGridCols > 0U
+            && probedWindowGridRows > 0U)
         {
             ctx->windowPixelWidth = probedWindowPixelWidth;
             ctx->windowPixelHeight = probedWindowPixelHeight;
@@ -493,6 +663,8 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env, int kittyGra
         ctx->metrics.cell_height_px = env->cellHeightPx;
         ctx->metricsExact = true;
     }
+
+    Detect_ApplyCellSettings(ctx, env);
 
     return protocol;
 }
@@ -532,7 +704,7 @@ static bool Detect_IsSingleProtocolTierA(const EnvResult *env)
 
     /* Tier A: env names a single conclusive protocol; still send a cell
      * query so Place_Compute gets real metrics (iterm2 / halfblock /
-     * foot-SIXEL). Kitty graphics alone is Tier B — the environment can lie
+     * foot-SIXEL). Kitty graphics alone is Tier B: the environment can lie
      * via SSH SendEnv. */
     if (protocols != 1 || env->kittyGraphicsCandidate != 0)
     {
@@ -556,7 +728,7 @@ DetectProbeMode Detect_ProbeMode(const Context *ctx, const EnvResult *env)
         return DETECT_PROBE_FULL;
     }
 
-    /* tmux scrubs outer env — treat as inconclusive and fully probe. */
+    /* tmux scrubs outer env, so treat it as inconclusive and fully probe. */
     if (env->tmux != 0)
     {
         return DETECT_PROBE_FULL;
@@ -610,8 +782,8 @@ static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env, DetectPr
         /* Tier B: verify Kitty graphics and fetch terminal geometry (and DA1
          * for SIXEL evidence). Short deadline; Kitty graphics expected so no
          * skip-wait. */
-        ctx->probeQueryMask = PROBE_QUERY_KITTY_GRAPHICS | PROBE_QUERY_DA1 | PROBE_QUERY_CELL |
-                              PROBE_QUERY_GRID | PROBE_QUERY_WINDOW;
+        ctx->probeQueryMask = PROBE_QUERY_KITTY_GRAPHICS | PROBE_QUERY_DA1 | PROBE_QUERY_CELL
+                              | PROBE_QUERY_GRID | PROBE_QUERY_WINDOW;
         ctx->probeTimeoutMs = k_kittyGraphicsEnvProbeTimeoutMs;
         ctx->probeSkipKittyGraphicsWait = 0;
     }
@@ -697,8 +869,8 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         struct winsize window;
 
         memset(&window, 0, sizeof window);
-        if (ioctl(tty_fd, TIOCGWINSZ, &window) == 0 && window.ws_col > 0 && window.ws_row > 0 &&
-            window.ws_xpixel >= window.ws_col && window.ws_ypixel >= window.ws_row)
+        if (ioctl(tty_fd, TIOCGWINSZ, &window) == 0 && window.ws_col > 0 && window.ws_row > 0
+            && window.ws_xpixel >= window.ws_col && window.ws_ypixel >= window.ws_row)
         {
             if ((ctx->probeResolvedMask & PROBE_RESOLVED_CELL) == 0 && env.cellOverrideSet == 0)
             {
@@ -708,8 +880,8 @@ termage_status termage_detect(termage_context *context, int tty_fd)
                     ((uint32_t)window.ws_ypixel + window.ws_row / 2u) / window.ws_row;
                 ctx->probeResolvedMask |= PROBE_RESOLVED_CELL;
             }
-            if ((ctx->probeResolvedMask & (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW)) !=
-                (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
+            if ((ctx->probeResolvedMask & (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
+                != (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
             {
                 ctx->windowPixelWidth = (uint32_t)window.ws_xpixel;
                 ctx->windowPixelHeight = (uint32_t)window.ws_ypixel;
@@ -794,8 +966,8 @@ termage_status termage_probe_end(termage_context *context, termage_protocol *pro
     /* A negative Kitty reply is an explicit capability answer.  Do not let a
      * stale TERM/KITTY_WINDOW_ID claim Kitty graphics after the terminal has
      * rejected the query in a host-driven probe. */
-    if ((ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0 &&
-        (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
+    if ((ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0
+        && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
     {
         env.kittyGraphicsCandidate = 0;
     }

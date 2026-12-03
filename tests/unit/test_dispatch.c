@@ -3,14 +3,14 @@
 #include <stdio.h>
 #include <string.h>
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
-            return 1;                                                          \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                       \
+            return 1;                                                                              \
+        }                                                                                          \
     } while (0)
 
 typedef struct Capture
@@ -65,10 +65,29 @@ int main(void)
     CHECK(capture.bytes == 0);
 
     /* load_png is implemented: garbage bytes -> DECODE */
-    status = termage_image_load_png(context, fakePng, sizeof fakePng - 1u,
-                                    &image);
+    status = termage_image_load_png(context, fakePng, sizeof fakePng - 1u, &image);
     CHECK(status == TERMAGE_STATUS_DECODE);
 
+    termage_image_destroy(image);
+    termage_context_destroy(context);
+
+    memset(&capture, 0, sizeof capture);
+    config.protocol_override = TERMAGE_PROTOCOL_BLOCKFIT;
+    CHECK(termage_context_create(&context, &config) == TERMAGE_STATUS_OK);
+    image = NULL;
+    CHECK(termage_image_create_rgba(context, pixel, 1, 1, 4, &image) == TERMAGE_STATUS_OK);
+    CHECK(termage_draw(context, NULL, NULL) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    {
+        termage_placement placement;
+        memset(&placement, 0, sizeof placement);
+        placement.cols = 1U;
+        placement.rows = 1U;
+        placement.halign = -1;
+        placement.valign = -1;
+        CHECK(termage_draw(context, image, &placement) == TERMAGE_STATUS_OK);
+        CHECK(termage_flush(context) == TERMAGE_STATUS_OK);
+        CHECK(capture.calls > 0);
+    }
     termage_image_destroy(image);
     termage_context_destroy(context);
     return 0;

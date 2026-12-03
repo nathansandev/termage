@@ -21,7 +21,7 @@
 #ifndef TERMAGE_H
 #define TERMAGE_H
 
-/* termage — one image codebase for terminal applications.
+/* termage, one image codebase for terminal applications.
  *
  * Public C ABI. Naming follows DStyle-C-ABI.md. Internal implementation
  * follows DStyle-C.md / DStyle-C-Ownership.md.
@@ -81,96 +81,126 @@ extern "C"
 
 #define TERMAGE_DEFAULT_PROBE_TIMEOUT_MS 200
 #define TERMAGE_MAX_IMAGE_DIMENSION 16384
-#define TERMAGE_MAX_IMAGE_PIXELS 67108864U  /* 64 MP */
+#define TERMAGE_MAX_IMAGE_PIXELS 67108864U /* 64 MP */
 /* PNG inflate + RGBA working-set ceiling (Plan 020). Checked before any
  * large decode allocation so compressed bombs cannot force multi-hundred
  * MiB scanline buffers. Equals TERMAGE_MAX_IMAGE_PIXELS * 4. */
 #define TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES (256u * 1024u * 1024u)
-#define TERMAGE_DEFAULT_BG_RGBA 0xFF000000u /* opaque black */
-#define TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW 3072    /* 4096 base64 chars per APC */
+#define TERMAGE_DEFAULT_BG_RGBA 0xFF000000u       /* opaque black */
+#define TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW 3072 /* 4096 base64 chars per APC */
 
-typedef enum termage_status
-{
-    TERMAGE_STATUS_OK = 0,
-    TERMAGE_STATUS_INVALID_ARGUMENT = 1,
-    TERMAGE_STATUS_OUT_OF_MEMORY = 2,
-    TERMAGE_STATUS_IO = 3,
-    TERMAGE_STATUS_TIMEOUT = 4,
-    TERMAGE_STATUS_UNSUPPORTED = 5,
-    TERMAGE_STATUS_DECODE = 6,
-    TERMAGE_STATUS_ENCODE = 7,
-    TERMAGE_STATUS_PROTOCOL = 8,
-    TERMAGE_STATUS_WOULD_BLOCK = 9
-} termage_status;
+    typedef enum termage_status
+    {
+        TERMAGE_STATUS_OK = 0,
+        TERMAGE_STATUS_INVALID_ARGUMENT = 1,
+        TERMAGE_STATUS_OUT_OF_MEMORY = 2,
+        TERMAGE_STATUS_IO = 3,
+        TERMAGE_STATUS_TIMEOUT = 4,
+        TERMAGE_STATUS_UNSUPPORTED = 5,
+        TERMAGE_STATUS_DECODE = 6,
+        TERMAGE_STATUS_ENCODE = 7,
+        TERMAGE_STATUS_PROTOCOL = 8,
+        TERMAGE_STATUS_WOULD_BLOCK = 9
+    } termage_status;
 
-typedef enum termage_protocol
-{
-    TERMAGE_PROTOCOL_NONE = 0,
-    TERMAGE_PROTOCOL_HALFBLOCK = 1,
-    TERMAGE_PROTOCOL_SIXEL = 2,
-    TERMAGE_PROTOCOL_ITERM2 = 3,
-    TERMAGE_PROTOCOL_KITTY_GRAPHICS = 4
-} termage_protocol;
+    typedef enum termage_protocol
+    {
+        TERMAGE_PROTOCOL_NONE = 0,
+        TERMAGE_PROTOCOL_HALFBLOCK = 1,
+        TERMAGE_PROTOCOL_SIXEL = 2,
+        TERMAGE_PROTOCOL_ITERM2 = 3,
+        TERMAGE_PROTOCOL_KITTY_GRAPHICS = 4,
+        TERMAGE_PROTOCOL_BLOCKFIT = 5,
+        TERMAGE_PROTOCOL_DOT_CELL = 6
+    } termage_protocol;
 
-/* Write callback. Return 0 on success, nonzero on error. The library calls
- * this to deliver emitted bytes; it never writes to a file descriptor it was
- * not given. */
-typedef int (*termage_write_fn)(void *user_data, const void *data, size_t size);
+    typedef enum termage_cell_resolution
+    {
+        TERMAGE_CELL_RESOLUTION_AUTO = 0,
+        TERMAGE_CELL_RESOLUTION_LOW = 1,
+        TERMAGE_CELL_RESOLUTION_MEDIUM = 2,
+        TERMAGE_CELL_RESOLUTION_HIGH = 3,
+        TERMAGE_CELL_RESOLUTION_EXTRA = 4
+    } termage_cell_resolution;
 
-typedef struct termage_config
-{
-    int write_fd;             /* -1 = none; ignored when write_fn is set */
-    termage_write_fn write_fn;
-    void *write_user_data;
-    int probe_timeout_ms;     /* 0 = TERMAGE_DEFAULT_PROBE_TIMEOUT_MS */
-    int protocol_override;    /* termage_protocol value; 0 = auto-detect */
-    int color_depth_hint;     /* 0 auto, 24, 256, 16 */
-    uint32_t background_rgba; /* alpha-composite target; 0 = default black */
-    int sixel_dither;         /* 0 off (default), 1 on */
-} termage_config;
+    typedef enum termage_cell_dither
+    {
+        TERMAGE_CELL_DITHER_INHERIT = 0,
+        TERMAGE_CELL_DITHER_OFF = 1,
+        TERMAGE_CELL_DITHER_FS = 2
+    } termage_cell_dither;
 
-typedef struct termage_cell_metrics
-{
-    uint32_t cell_width_px;
-    uint32_t cell_height_px;
-    uint32_t grid_cols;
-    uint32_t grid_rows;
-} termage_cell_metrics;
+    typedef enum termage_blockfit_glyphs
+    {
+        TERMAGE_BLOCKFIT_GLYPHS_INHERIT = 0,
+        TERMAGE_BLOCKFIT_GLYPHS_MINIMAL = 1,
+        TERMAGE_BLOCKFIT_GLYPHS_STANDARD = 2,
+        TERMAGE_BLOCKFIT_GLYPHS_FULL = 3
+    } termage_blockfit_glyphs;
 
-typedef struct termage_placement
-{
-    uint32_t cols;          /* 0 = natural size */
-    uint32_t rows;
-    int preserve_aspect;    /* nonzero default; 0 = stretch */
-    int32_t halign;         /* -1 left, 0 center, 1 right */
-    int32_t valign;         /* -1 top, 0 middle, 1 bottom */
-    int32_t z_index;        /* Kitty graphics protocol only; 0 = text layer */
-    uint32_t offset_x_px;   /* Kitty graphics protocol precise placement */
-    uint32_t offset_y_px;
-} termage_placement;
+    /* Write callback. Return 0 on success, nonzero on error. The library calls
+     * this to deliver emitted bytes; it never writes to a file descriptor it was
+     * not given. */
+    typedef int (*termage_write_fn)(void *user_data, const void *data, size_t size);
 
-typedef struct termage_context termage_context;
-typedef struct termage_image termage_image;
-typedef struct termage_animation termage_animation;
+    typedef struct termage_config
+    {
+        int write_fd; /* -1 = none; ignored when write_fn is set */
+        termage_write_fn write_fn;
+        void *write_user_data;
+        int probe_timeout_ms;                    /* 0 = TERMAGE_DEFAULT_PROBE_TIMEOUT_MS */
+        int protocol_override;                   /* termage_protocol value; 0 = auto-detect */
+        int color_depth_hint;                    /* 0 auto, 24, 256, 16 */
+        uint32_t background_rgba;                /* alpha-composite target; 0 = default black */
+        int sixel_dither;                        /* 0 off (default), 1 on */
+        termage_cell_resolution cell_resolution; /* 0 = inherit; default HIGH */
+        termage_cell_dither cell_dither;         /* 0 = inherit; OFF or FS */
+        uint32_t blockfit_grid;                  /* 0 = inherit; 2, 4, or 8 */
+        termage_blockfit_glyphs blockfit_glyphs; /* 0 = inherit */
+    } termage_config;
 
-/* Streaming frame model.  These values are additive and the native-format
- * YUV entries are reserved until a decoder and renderer fixture confirms
- * their semantics. */
-typedef enum termage_pixel_format
-{
-    TERMAGE_PIXFMT_RGB24 = 1,
-    TERMAGE_PIXFMT_RGBA32 = 2,
-    TERMAGE_PIXFMT_BGRA32 = 3,
-    TERMAGE_PIXFMT_YUV420P = 4,
-    TERMAGE_PIXFMT_NV12 = 5
-} termage_pixel_format;
+    typedef struct termage_cell_metrics
+    {
+        uint32_t cell_width_px;
+        uint32_t cell_height_px;
+        uint32_t grid_cols;
+        uint32_t grid_rows;
+    } termage_cell_metrics;
 
-typedef enum termage_animation_drop_policy
-{
-    TERMAGE_ANIMATION_DROP_OLDEST = 0,
-    TERMAGE_ANIMATION_DROP_UNTIL_DUE = 1,
-    TERMAGE_ANIMATION_BACKPRESSURE = 2
-} termage_animation_drop_policy;
+    typedef struct termage_placement
+    {
+        uint32_t cols; /* 0 = natural size */
+        uint32_t rows;
+        int preserve_aspect;  /* nonzero default; 0 = stretch */
+        int32_t halign;       /* -1 left, 0 center, 1 right */
+        int32_t valign;       /* -1 top, 0 middle, 1 bottom */
+        int32_t z_index;      /* Kitty graphics protocol only; 0 = text layer */
+        uint32_t offset_x_px; /* Kitty graphics protocol precise placement */
+        uint32_t offset_y_px;
+    } termage_placement;
+
+    typedef struct termage_context termage_context;
+    typedef struct termage_image termage_image;
+    typedef struct termage_animation termage_animation;
+
+    /* Streaming frame model.  These values are additive and the native-format
+     * YUV entries are reserved until a decoder and renderer fixture confirms
+     * their semantics. */
+    typedef enum termage_pixel_format
+    {
+        TERMAGE_PIXFMT_RGB24 = 1,
+        TERMAGE_PIXFMT_RGBA32 = 2,
+        TERMAGE_PIXFMT_BGRA32 = 3,
+        TERMAGE_PIXFMT_YUV420P = 4,
+        TERMAGE_PIXFMT_NV12 = 5
+    } termage_pixel_format;
+
+    typedef enum termage_animation_drop_policy
+    {
+        TERMAGE_ANIMATION_DROP_OLDEST = 0,
+        TERMAGE_ANIMATION_DROP_UNTIL_DUE = 1,
+        TERMAGE_ANIMATION_BACKPRESSURE = 2
+    } termage_animation_drop_policy;
 
 #define TERMAGE_FRAME_PTS_UNKNOWN UINT64_MAX
 #define TERMAGE_COLOR_INFO_VERSION 1U
@@ -186,244 +216,232 @@ typedef enum termage_animation_drop_policy
 #define TERMAGE_FRAME_SOURCE_NOT_READY 2
 #define TERMAGE_FRAME_SOURCE_WOULD_BLOCK TERMAGE_FRAME_SOURCE_NOT_READY
 
-typedef struct termage_color_info
-{
-    uint32_t struct_size;
-    uint32_t version;
-    uint32_t primaries;
-    uint32_t transfer;
-    uint32_t matrix;
-    uint32_t range;
-} termage_color_info;
+    typedef struct termage_color_info
+    {
+        uint32_t struct_size;
+        uint32_t version;
+        uint32_t primaries;
+        uint32_t transfer;
+        uint32_t matrix;
+        uint32_t range;
+    } termage_color_info;
 
-typedef struct termage_frame_view
-{
-    uint32_t struct_size;
-    uint32_t version;
-    const uint8_t *planes[4];
-    ptrdiff_t strides[4];
-    uint32_t width;
-    uint32_t height;
-    uint8_t plane_count;
-    termage_pixel_format format;
-    uint64_t pts_ns;
-    uint64_t duration_ns;
-    termage_color_info color;
-} termage_frame_view;
+    typedef struct termage_frame_view
+    {
+        uint32_t struct_size;
+        uint32_t version;
+        const uint8_t *planes[4];
+        ptrdiff_t strides[4];
+        uint32_t width;
+        uint32_t height;
+        uint8_t plane_count;
+        termage_pixel_format format;
+        uint64_t pts_ns;
+        uint64_t duration_ns;
+        termage_color_info color;
+    } termage_frame_view;
 
-typedef void (*termage_frame_release_fn)(void *userdata);
+    typedef void (*termage_frame_release_fn)(void *userdata);
 
-typedef struct termage_frame_ref
-{
-    uint32_t struct_size;
-    uint32_t version;
-    termage_frame_view view;
-    termage_frame_release_fn release;
-    void *release_userdata;
-} termage_frame_ref;
+    typedef struct termage_frame_ref
+    {
+        uint32_t struct_size;
+        uint32_t version;
+        termage_frame_view view;
+        termage_frame_release_fn release;
+        void *release_userdata;
+    } termage_frame_ref;
 
-typedef struct termage_frame_source_ops
-{
-    uint32_t struct_size;
-    uint32_t version;
-    /* Return 1 with a frame, 0 at end of stream,
-     * TERMAGE_FRAME_SOURCE_NOT_READY when a live nonblocking source has no
-     * frame yet, or a negative value on error. */
-    int (*next_frame)(void *userdata, termage_frame_ref *out);
-    int (*seek)(void *userdata, uint64_t pts_ns);
-    void (*close)(void *userdata);
-    void (*cancel)(void *userdata);
-} termage_frame_source_ops;
+    typedef struct termage_frame_source_ops
+    {
+        uint32_t struct_size;
+        uint32_t version;
+        /* Return 1 with a frame, 0 at end of stream,
+         * TERMAGE_FRAME_SOURCE_NOT_READY when a live nonblocking source has no
+         * frame yet, or a negative value on error. */
+        int (*next_frame)(void *userdata, termage_frame_ref *out);
+        int (*seek)(void *userdata, uint64_t pts_ns);
+        void (*close)(void *userdata);
+        void (*cancel)(void *userdata);
+    } termage_frame_source_ops;
 
-typedef struct termage_animation_options
-{
-    uint32_t struct_size;
-    uint32_t version;
-    uint32_t queue_depth;
-    uint32_t working_set_bytes;
-    termage_animation_drop_policy drop_policy;
-    uint64_t max_lateness_ns;
-    uint32_t prepared_queue_depth;
-    uint32_t reserved;
-} termage_animation_options;
+    typedef struct termage_animation_options
+    {
+        uint32_t struct_size;
+        uint32_t version;
+        uint32_t queue_depth;
+        uint32_t working_set_bytes;
+        termage_animation_drop_policy drop_policy;
+        uint64_t max_lateness_ns;
+        uint32_t prepared_queue_depth;
+        uint32_t reserved;
+    } termage_animation_options;
 
-#define TERMAGE_FRAME_VIEW_INIT \
-    { (uint32_t)sizeof(termage_frame_view), TERMAGE_FRAME_VIEW_VERSION, \
-      { NULL, NULL, NULL, NULL }, { 0, 0, 0, 0 }, 0U, 0U, 0U, \
-      (termage_pixel_format)0, 0U, 0U, \
-      { 0 } }
-#define TERMAGE_FRAME_REF_INIT \
-    { (uint32_t)sizeof(termage_frame_ref), TERMAGE_FRAME_REF_VERSION, \
-      { 0 }, NULL, NULL }
-#define TERMAGE_FRAME_SOURCE_OPS_INIT \
-    { (uint32_t)sizeof(termage_frame_source_ops), \
-      TERMAGE_FRAME_SOURCE_OPS_VERSION }
-#define TERMAGE_ANIMATION_OPTIONS_INIT \
-    { (uint32_t)sizeof(termage_animation_options), \
-      TERMAGE_ANIMATION_OPTIONS_VERSION, \
-      TERMAGE_ANIMATION_DEFAULT_QUEUE_DEPTH, \
-      TERMAGE_ANIMATION_DEFAULT_WORKING_SET_BYTES, \
-      TERMAGE_ANIMATION_DROP_OLDEST, 0, 1, 0 }
+#define TERMAGE_FRAME_VIEW_INIT                                                                    \
+    {(uint32_t)sizeof(termage_frame_view),                                                         \
+     TERMAGE_FRAME_VIEW_VERSION,                                                                   \
+     {NULL, NULL, NULL, NULL},                                                                     \
+     {0, 0, 0, 0},                                                                                 \
+     0U,                                                                                           \
+     0U,                                                                                           \
+     0U,                                                                                           \
+     (termage_pixel_format)0,                                                                      \
+     0U,                                                                                           \
+     0U,                                                                                           \
+     {0}}
+#define TERMAGE_FRAME_REF_INIT                                                                     \
+    {(uint32_t)sizeof(termage_frame_ref), TERMAGE_FRAME_REF_VERSION, {0}, NULL, NULL}
+#define TERMAGE_FRAME_SOURCE_OPS_INIT                                                              \
+    {(uint32_t)sizeof(termage_frame_source_ops), TERMAGE_FRAME_SOURCE_OPS_VERSION}
+#define TERMAGE_ANIMATION_OPTIONS_INIT                                                             \
+    {(uint32_t)sizeof(termage_animation_options),                                                  \
+     TERMAGE_ANIMATION_OPTIONS_VERSION,                                                            \
+     TERMAGE_ANIMATION_DEFAULT_QUEUE_DEPTH,                                                        \
+     TERMAGE_ANIMATION_DEFAULT_WORKING_SET_BYTES,                                                  \
+     TERMAGE_ANIMATION_DROP_OLDEST,                                                                \
+     0,                                                                                            \
+     1,                                                                                            \
+     0}
 
-/* Version and status introspection. Returned strings are static. */
-const char *termage_version(void);
-const char *termage_status_string(termage_status status);
+    /* Version and status introspection. Returned strings are static. */
+    const char *termage_version(void);
+    const char *termage_status_string(termage_status status);
 
-/* Context lifecycle. config may be NULL for defaults. On failure *context is
- * left NULL. termage_context_destroy is safe on NULL and on a context whose
- * create failed. */
-termage_status termage_context_create(termage_context **context,
-                                      const termage_config *config);
-void termage_context_destroy(termage_context *context);
-termage_status termage_context_get_protocol(const termage_context *context,
-                                            termage_protocol *protocol);
-termage_status termage_context_get_cell_metrics(const termage_context *context,
-                                                termage_cell_metrics *metrics);
+    /* Context lifecycle. config may be NULL for defaults. On failure *context is
+     * left NULL. termage_context_destroy is safe on NULL and on a context whose
+     * create failed. */
+    termage_status termage_context_create(termage_context **context, const termage_config *config);
+    void termage_context_destroy(termage_context *context);
+    termage_status termage_context_get_protocol(const termage_context *context,
+                                                termage_protocol *protocol);
+    termage_status termage_context_get_cell_metrics(const termage_context *context,
+                                                    termage_cell_metrics *metrics);
 
-/* Detection. termage_detect probes the given tty fd directly (saves/restores
- * terminal state). Alternatively a host event loop that owns the tty can use
- * probe_begin / probe_feed / probe_end: begin emits the queries, feed
- * forwards terminal responses, end resolves and caches. */
-termage_status termage_detect(termage_context *context, int tty_fd);
-termage_status termage_probe_begin(termage_context *context);
-termage_status termage_probe_feed(termage_context *context,
-                                  const void *data, size_t size);
-termage_status termage_probe_end(termage_context *context,
-                                  termage_protocol *protocol);
-/* Read bytes received during probing that were not recognized as capability
- * replies. This is the lossless hand-off for hosts that feed a mixed tty
- * stream (responses plus keystrokes) to termage_probe_feed. Bytes are copied
- * in FIFO order and consumed; *size is the number copied. A zero-capacity
- * call is a non-consuming no-op. Call after probe_end as well: bytes from a
- * partial escape/string at the end of the stream are returned here. */
-termage_status termage_probe_read_passthrough(termage_context *context,
-                                              void *data, size_t capacity,
-                                              size_t *size);
+    /* Detection. termage_detect probes the given tty fd directly (saves/restores
+     * terminal state). Alternatively a host event loop that owns the tty can use
+     * probe_begin / probe_feed / probe_end: begin emits the queries, feed
+     * forwards terminal responses, end resolves and caches. */
+    termage_status termage_detect(termage_context *context, int tty_fd);
+    termage_status termage_probe_begin(termage_context *context);
+    termage_status termage_probe_feed(termage_context *context, const void *data, size_t size);
+    termage_status termage_probe_end(termage_context *context, termage_protocol *protocol);
+    /* Read bytes received during probing that were not recognized as capability
+     * replies. This is the lossless hand-off for hosts that feed a mixed tty
+     * stream (responses plus keystrokes) to termage_probe_feed. Bytes are copied
+     * in FIFO order and consumed; *size is the number copied. A zero-capacity
+     * call is a non-consuming no-op. Call after probe_end as well: bytes from a
+     * partial escape/string at the end of the stream are returned here. */
+    termage_status termage_probe_read_passthrough(termage_context *context, void *data,
+                                                  size_t capacity, size_t *size);
 
-/* Image loading. *image is caller-owned; destroy with termage_image_destroy.
- * The sniffing loaders (termage_image_load / termage_image_load_file) detect
- * the format from magic bytes. Explicit loaders return
- * TERMAGE_STATUS_DECODE on a format mismatch. */
-termage_status termage_image_load(termage_context *context,
-                                  const void *data, size_t size,
-                                  termage_image **image);
-termage_status termage_image_load_file(termage_context *context,
-                                       const char *path,
-                                       termage_image **image);
-termage_status termage_image_load_png(termage_context *context,
-                                      const void *data, size_t size,
+    /* Image loading. *image is caller-owned; destroy with termage_image_destroy.
+     * The sniffing loaders (termage_image_load / termage_image_load_file) detect
+     * the format from magic bytes. Explicit loaders return
+     * TERMAGE_STATUS_DECODE on a format mismatch. */
+    termage_status termage_image_load(termage_context *context, const void *data, size_t size,
                                       termage_image **image);
-termage_status termage_image_load_png_file(termage_context *context,
-                                           const char *path,
+    termage_status termage_image_load_file(termage_context *context, const char *path,
                                            termage_image **image);
-termage_status termage_image_load_jpeg(termage_context *context,
-                                       const void *data, size_t size,
-                                       termage_image **image);
-termage_status termage_image_load_webp(termage_context *context,
-                                       const void *data, size_t size,
-                                       termage_image **image);
-termage_status termage_image_load_gif(termage_context *context,
-                                      const void *data, size_t size,
-                                      termage_image **image);
-termage_status termage_image_create_rgba(termage_context *context,
-                                         const uint8_t *rgba,
-                                         uint32_t width, uint32_t height,
-                                         uint32_t stride,
-                                         termage_image **image);
-termage_status termage_image_get_size(const termage_image *image,
-                                      uint32_t *width, uint32_t *height);
-void termage_image_destroy(termage_image *image);
+    termage_status termage_image_load_png(termage_context *context, const void *data, size_t size,
+                                          termage_image **image);
+    termage_status termage_image_load_png_file(termage_context *context, const char *path,
+                                               termage_image **image);
+    termage_status termage_image_load_jpeg(termage_context *context, const void *data, size_t size,
+                                           termage_image **image);
+    termage_status termage_image_load_webp(termage_context *context, const void *data, size_t size,
+                                           termage_image **image);
+    termage_status termage_image_load_gif(termage_context *context, const void *data, size_t size,
+                                          termage_image **image);
+    termage_status termage_image_create_rgba(termage_context *context, const uint8_t *rgba,
+                                             uint32_t width, uint32_t height, uint32_t stride,
+                                             termage_image **image);
+    termage_status termage_image_get_size(const termage_image *image, uint32_t *width,
+                                          uint32_t *height);
+    void termage_image_destroy(termage_image *image);
 
-/* Drawing. placement may be NULL for defaults (natural size, aspect
- * preserved, centered). The terminal must be detected; otherwise
- * TERMAGE_STATUS_UNSUPPORTED. termage_flush pushes buffered output to the
- * configured sink. */
-termage_status termage_draw(termage_context *context,
-                            const termage_image *image,
-                            const termage_placement *placement);
-termage_status termage_clear_screen(termage_context *context);
-termage_status termage_clear_region(termage_context *context,
-                                    uint32_t col, uint32_t row,
-                                    uint32_t cols, uint32_t rows);
-termage_status termage_flush(termage_context *context);
+    /* Drawing. placement may be NULL for defaults (natural size, aspect
+     * preserved, centered). The terminal must be detected; otherwise
+     * TERMAGE_STATUS_UNSUPPORTED. termage_flush pushes buffered output to the
+     * configured sink. */
+    termage_status termage_draw(termage_context *context, const termage_image *image,
+                                const termage_placement *placement);
+    termage_status termage_clear_screen(termage_context *context);
+    termage_status termage_clear_region(termage_context *context, uint32_t col, uint32_t row,
+                                        uint32_t cols, uint32_t rows);
+    termage_status termage_flush(termage_context *context);
 
-/* Animation (additive ABI).
- *
- * Ownership: create/load return a caller-owned handle bound to a context.
- * Destroy is safe on NULL. Frames are copied on feed/load; the caller keeps
- * input bytes. Animations must not outlive their context.
- *
- * Playback model:
- *   - Kitty graphics protocol: play transmits every frame once and starts
- *     terminal-driven animation (a=f / a=a). tick is a no-op while terminal-
- *     driven; stop
- *     halts the terminal animation; destroy deletes the image id.
- *   - SIXEL / half-block / iTerm2: host-driven. play draws frame 0 and
- *     returns the next due time (ms, same clock domain as now_ms). The host
- *     calls tick when the clock reaches next_due_ms. Late ticks skip frames
- *     (never queue unbounded) and redraw at most once per tick.
- *
- * loop_count: 0 = infinite. delay_ms of 0 on a fed frame is stored as 100 ms
- * (browser-compatible GIF default) so host loops always make progress.
- *
- * Streaming frames use a bounded queue (default depth 3). push_frame_copy
- * copies the supplied planes before returning. push_frame_ref transfers the
- * supplied reference; its release callback is invoked exactly once, on the
- * calling thread, after the frame leaves the queue and renderer. Source
- * callbacks are nonblocking and are driven by play/tick; stop is
- * cancellation. A source may return TERMAGE_FRAME_SOURCE_NOT_READY when no
- * frame is available yet. play returns WOULD_BLOCK without closing the source
- * or stream (the caller retries play); tick returns WOULD_BLOCK while playback
- * remains active. Both provide a retry deadline at least 1 ms in the future.
- * A live drained queue has the same producer-wait contract; playback remains
- * active until end_stream or an error.
- */
-termage_status termage_animation_create(termage_context *context,
-                                        termage_animation **animation);
-void termage_animation_destroy(termage_animation *animation);
+    /* Animation (additive ABI).
+     *
+     * Ownership: create/load return a caller-owned handle bound to a context.
+     * Destroy is safe on NULL. Frames are copied on feed/load; the caller keeps
+     * input bytes. Animations must not outlive their context.
+     *
+     * Playback model:
+     *   - Kitty graphics protocol: play transmits every frame once and starts
+     *     terminal-driven animation (a=f / a=a). tick is a no-op while terminal-
+     *     driven; stop
+     *     halts the terminal animation; destroy deletes the image id.
+     *   - SIXEL / half-block / iTerm2: host-driven. play draws frame 0 and
+     *     returns the next due time (ms, same clock domain as now_ms). The host
+     *     calls tick when the clock reaches next_due_ms. Late ticks skip frames
+     *     (never queue unbounded) and redraw at most once per tick.
+     *
+     * loop_count: 0 = infinite. delay_ms of 0 on a fed frame is stored as 100 ms
+     * (browser-compatible GIF default) so host loops always make progress.
+     *
+     * Streaming frames use a bounded queue (default depth 3). push_frame_copy
+     * copies the supplied planes before returning. push_frame_ref transfers the
+     * supplied reference; its release callback is invoked exactly once, on the
+     * calling thread, after the frame leaves the queue and renderer. Source
+     * callbacks are nonblocking and are driven by play/tick; stop is
+     * cancellation. A source may return TERMAGE_FRAME_SOURCE_NOT_READY when no
+     * frame is available yet. play returns WOULD_BLOCK without closing the source
+     * or stream (the caller retries play); tick returns WOULD_BLOCK while playback
+     * remains active. Both provide a retry deadline at least 1 ms in the future.
+     * A live drained queue has the same producer-wait contract; playback remains
+     * active until end_stream or an error.
+     */
+    termage_status termage_animation_create(termage_context *context,
+                                            termage_animation **animation);
+    void termage_animation_destroy(termage_animation *animation);
 
-termage_status termage_animation_feed_frame(termage_animation *animation,
-                                            const uint8_t *rgba,
-                                            uint32_t width, uint32_t height,
-                                             uint32_t stride,
-                                             uint32_t delay_ms);
-termage_status termage_animation_push_frame_copy(
-    termage_animation *animation, const termage_frame_view *view,
-    uint64_t pts_ns, uint64_t duration_ns);
-termage_status termage_animation_push_frame_ref(termage_animation *animation,
-                                                termage_frame_ref *owned_ref);
-termage_status termage_animation_set_source(
-    termage_animation *animation, const termage_frame_source_ops *ops,
-    void *userdata);
-termage_status termage_animation_end_stream(termage_animation *animation);
-termage_status termage_animation_set_options(
-    termage_animation *animation, const termage_animation_options *options);
-termage_status termage_animation_set_loop(termage_animation *animation,
-                                          uint32_t loop_count);
+    termage_status termage_animation_feed_frame(termage_animation *animation, const uint8_t *rgba,
+                                                uint32_t width, uint32_t height, uint32_t stride,
+                                                uint32_t delay_ms);
+    termage_status termage_animation_push_frame_copy(termage_animation *animation,
+                                                     const termage_frame_view *view,
+                                                     uint64_t pts_ns, uint64_t duration_ns);
+    termage_status termage_animation_push_frame_ref(termage_animation *animation,
+                                                    termage_frame_ref *owned_ref);
+    termage_status termage_animation_set_source(termage_animation *animation,
+                                                const termage_frame_source_ops *ops,
+                                                void *userdata);
+    termage_status termage_animation_end_stream(termage_animation *animation);
+    termage_status termage_animation_set_options(termage_animation *animation,
+                                                 const termage_animation_options *options);
+    termage_status termage_animation_set_loop(termage_animation *animation, uint32_t loop_count);
 
-termage_status termage_animation_load_gif(termage_context *context,
-                                          const void *data, size_t size,
-                                          termage_animation **animation);
-termage_status termage_animation_load_webp(termage_context *context,
-                                           const void *data, size_t size,
-                                           termage_animation **animation);
+    termage_status termage_animation_load_gif(termage_context *context, const void *data,
+                                              size_t size, termage_animation **animation);
+    termage_status termage_animation_load_webp(termage_context *context, const void *data,
+                                               size_t size, termage_animation **animation);
 
-termage_status termage_animation_get_frame_count(
-    const termage_animation *animation, uint32_t *count);
-termage_status termage_animation_get_size(const termage_animation *animation,
-                                          uint32_t *width, uint32_t *height);
-termage_status termage_animation_get_frame_delay(
-    const termage_animation *animation, uint32_t index, uint32_t *delay_ms);
-termage_status termage_animation_get_frame_pixels(
-    const termage_animation *animation, uint32_t index, const uint8_t **rgba,
-    uint32_t *stride);
+    termage_status termage_animation_get_frame_count(const termage_animation *animation,
+                                                     uint32_t *count);
+    termage_status termage_animation_get_size(const termage_animation *animation, uint32_t *width,
+                                              uint32_t *height);
+    termage_status termage_animation_get_frame_delay(const termage_animation *animation,
+                                                     uint32_t index, uint32_t *delay_ms);
+    termage_status termage_animation_get_frame_pixels(const termage_animation *animation,
+                                                      uint32_t index, const uint8_t **rgba,
+                                                      uint32_t *stride);
 
-termage_status termage_animation_play(termage_animation *animation,
-                                      const termage_placement *placement,
-                                      uint64_t now_ms, uint64_t *next_due_ms);
-termage_status termage_animation_tick(termage_animation *animation,
-                                      uint64_t now_ms, uint64_t *next_due_ms);
-termage_status termage_animation_stop(termage_animation *animation);
+    termage_status termage_animation_play(termage_animation *animation,
+                                          const termage_placement *placement, uint64_t now_ms,
+                                          uint64_t *next_due_ms);
+    termage_status termage_animation_tick(termage_animation *animation, uint64_t now_ms,
+                                          uint64_t *next_due_ms);
+    termage_status termage_animation_stop(termage_animation *animation);
 
 #ifdef __cplusplus
 }
@@ -468,367 +486,389 @@ extern "C"
 {
 #endif
 
-/* ----------------------------- byte buffer ----------------------------- */
+    /* ----------------------------- byte buffer ----------------------------- */
 
-typedef struct Buffer
-{
-    uint8_t *data;
-    size_t capacity;
-    size_t count;
-    size_t limit;
-} Buffer;
+    typedef struct Buffer
+    {
+        uint8_t *data;
+        size_t capacity;
+        size_t count;
+        size_t limit;
+    } Buffer;
 
-bool Buffer_Init(Buffer *buffer, size_t capacity);
-bool Buffer_InitLimited(Buffer *buffer, size_t capacity, size_t limit);
-void Buffer_Destroy(Buffer *buffer);
-bool Buffer_SetLimit(Buffer *buffer, size_t limit);
-bool Buffer_Reserve(Buffer *buffer, size_t additional);
-bool Buffer_Append(Buffer *buffer, const void *data, size_t size);
-bool Buffer_AppendByte(Buffer *buffer, uint8_t byte);
-bool Buffer_AppendCString(Buffer *buffer, const char *text);
-bool Buffer_AppendU32(Buffer *buffer, uint32_t value);
-void Buffer_Clear(Buffer *buffer);
+    bool Buffer_Init(Buffer *buffer, size_t capacity);
+    bool Buffer_InitLimited(Buffer *buffer, size_t capacity, size_t limit);
+    void Buffer_Destroy(Buffer *buffer);
+    bool Buffer_SetLimit(Buffer *buffer, size_t limit);
+    bool Buffer_Reserve(Buffer *buffer, size_t additional);
+    bool Buffer_Append(Buffer *buffer, const void *data, size_t size);
+    bool Buffer_AppendByte(Buffer *buffer, uint8_t byte);
+    bool Buffer_AppendCString(Buffer *buffer, const char *text);
+    bool Buffer_AppendU32(Buffer *buffer, uint32_t value);
+    void Buffer_Clear(Buffer *buffer);
 
-typedef struct termage_cell
-{
-    uint32_t fg;
-    uint32_t bg;
-} termage_cell;
+    typedef struct termage_cell
+    {
+        uint32_t fg;
+        uint32_t bg;
+    } termage_cell;
 
-typedef struct QuantizeWorkspace
-{
-    void *histogram;
-    size_t histogramBytes;
-    int32_t *errors;
-    size_t errorCount;
-} QuantizeWorkspace;
+    typedef struct QuantizeWorkspace
+    {
+        void *histogram;
+        size_t histogramBytes;
+        int32_t *errors;
+        size_t errorCount;
+    } QuantizeWorkspace;
 
-typedef struct QuantizeResult
-{
-    uint8_t palette[256][3];
-    int paletteCount;
-    uint8_t *indices;
-} QuantizeResult;
+    typedef struct QuantizeResult
+    {
+        uint8_t palette[256][3];
+        int paletteCount;
+        uint8_t *indices;
+    } QuantizeResult;
 
-typedef enum SixelPolicy
-{
-    SixelPolicy_Auto = -1,
-    SixelPolicy_Fast = 0,
-    SixelPolicy_Balanced = 1,
-    SixelPolicy_Quality = 2
-} SixelPolicy;
+    typedef enum SixelPolicy
+    {
+        SixelPolicy_Auto = -1,
+        SixelPolicy_Fast = 0,
+        SixelPolicy_Balanced = 1,
+        SixelPolicy_Quality = 2
+    } SixelPolicy;
 
-/* ------------------------------- image -------------------------------- */
+    /* ------------------------------- image -------------------------------- */
 
-/* Internal source format metadata.  This is deliberately not part of the
- * public ABI: it lets protocol backends choose a lossless transport without
- * exposing decoder details to callers. */
-typedef enum ImageFormat
-{
-    ImageFormat_Unknown = 0,
-    ImageFormat_Png,
-    ImageFormat_Jpeg,
-    ImageFormat_Webp,
-    ImageFormat_Gif,
-    ImageFormat_Qoi,
-    ImageFormat_Svg
-} ImageFormat;
+    /* Internal source format metadata.  This is deliberately not part of the
+     * public ABI: it lets protocol backends choose a lossless transport without
+     * exposing decoder details to callers. */
+    typedef enum ImageFormat
+    {
+        ImageFormat_Unknown = 0,
+        ImageFormat_Png,
+        ImageFormat_Jpeg,
+        ImageFormat_Webp,
+        ImageFormat_Gif,
+        ImageFormat_Qoi,
+        ImageFormat_Svg
+    } ImageFormat;
 
-typedef struct KittyGraphicsLiveId KittyGraphicsLiveId;
-typedef struct SvgRuntime SvgRuntime;
+    typedef struct KittyGraphicsLiveId KittyGraphicsLiveId;
+    typedef struct SvgRuntime SvgRuntime;
 
-typedef struct Image
-{
-    uint8_t *pixels; /* owned: RGBA8, width*4 rows of stride bytes */
-    uint32_t width;
-    uint32_t height;
-    uint32_t stride;
-    uint32_t kittyGraphicsId; /* most recently used Kitty id; 0 = none */
-    uint8_t *sourceBytes; /* owned encoded input; NULL for pixel-created images */
-    size_t sourceSize;
-    ImageFormat sourceFormat;
-    char *sourcePath; /* owned duplicate for file-loaded images; nullable */
-    char *sourceAbsolutePath; /* canonical load-time path; nullable */
-    struct stat sourceFileStat; /* metadata for the bytes loaded from sourcePath */
-    bool sourceFileStatValid;
-    /* Entries remain owned by their Context.  Image destruction detaches the
-     * back-links but deliberately leaves the terminal id live until that
-     * Context performs its per-id cleanup. */
-    KittyGraphicsLiveId *kittyGraphicsBindings;
-    bool isOpaque;    /* every alpha byte == 255 (allows RGB fast paths) */
-    /* Additive animation metadata. Static images keep
-     * frameCount == 1 and delayMs == 0. Multi-frame payloads live on
-     * Animation; these fields mirror the first-frame view only. */
-    uint32_t frameCount;
-    uint32_t delayMs;
-} Image;
+    typedef struct Image
+    {
+        uint8_t *pixels; /* owned: RGBA8, width*4 rows of stride bytes */
+        uint32_t width;
+        uint32_t height;
+        uint32_t stride;
+        uint32_t kittyGraphicsId; /* most recently used Kitty id; 0 = none */
+        uint8_t *sourceBytes;     /* owned encoded input; NULL for pixel-created images */
+        size_t sourceSize;
+        ImageFormat sourceFormat;
+        char *sourcePath;           /* owned duplicate for file-loaded images; nullable */
+        char *sourceAbsolutePath;   /* canonical load-time path; nullable */
+        struct stat sourceFileStat; /* metadata for the bytes loaded from sourcePath */
+        bool sourceFileStatValid;
+        /* Entries remain owned by their Context.  Image destruction detaches the
+         * back-links but deliberately leaves the terminal id live until that
+         * Context performs its per-id cleanup. */
+        KittyGraphicsLiveId *kittyGraphicsBindings;
+        bool isOpaque; /* every alpha byte == 255 (allows RGB fast paths) */
+        /* Additive animation metadata. Static images keep
+         * frameCount == 1 and delayMs == 0. Multi-frame payloads live on
+         * Animation; these fields mirror the first-frame view only. */
+        uint32_t frameCount;
+        uint32_t delayMs;
+    } Image;
 
-termage_status Image_CheckLimits(uint32_t width, uint32_t height,
-                                 uint32_t stride);
-/* Copies caller pixels. */
-termage_status Image_CreateRgba(Image **out, const uint8_t *pixels,
-                                uint32_t width, uint32_t height,
-                                uint32_t stride);
-/* Takes ownership of pixels (decoder path). */
-termage_status Image_CreateOwned(Image **out, uint8_t *pixels,
-                                 uint32_t width, uint32_t height,
-                                 uint32_t stride, bool isOpaque);
-termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes,
-                                      size_t size, ImageFormat format);
-void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size,
-                             ImageFormat format, char *pathOwned);
-void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
-                                    const struct stat *fileStat);
-char *Image_DuplicatePath(const char *path);
-void Image_Destroy(Image *image);
+    termage_status Image_CheckLimits(uint32_t width, uint32_t height, uint32_t stride);
+    /* Copies caller pixels. */
+    termage_status Image_CreateRgba(Image **out, const uint8_t *pixels, uint32_t width,
+                                    uint32_t height, uint32_t stride);
+    /* Takes ownership of pixels (decoder path). */
+    termage_status Image_CreateOwned(Image **out, uint8_t *pixels, uint32_t width, uint32_t height,
+                                     uint32_t stride, bool isOpaque);
+    termage_status Image_AttachSourceCopy(Image *image, const uint8_t *bytes, size_t size,
+                                          ImageFormat format);
+    void Image_AttachSourceOwned(Image *image, uint8_t *bytes, size_t size, ImageFormat format,
+                                 char *pathOwned);
+    void Image_AttachSourceFileMetadata(Image *image, char *absolutePathOwned,
+                                        const struct stat *fileStat);
+    char *Image_DuplicatePath(const char *path);
+    void Image_Destroy(Image *image);
 
-/* ---------------------------- backend vtable --------------------------- */
+    /* ---------------------------- backend vtable --------------------------- */
 
-struct Context; /* defined below */
+    struct Context; /* defined below */
 
-typedef struct BackendCapabilities
-{
-    bool kittyGraphicsBasic;
-    bool kittyGraphicsAnimation;
-    bool kittyGraphicsPartialFrames;
-    bool kittyGraphicsFileTransport;
-    bool sixel;
-    bool iterm2Inline;
-    bool iterm2Multipart;
-    bool truecolor;
-    bool synchronizedOutput;
-    /* Plan 130 Kitty premium flags (internal; not public ABI). */
-    bool kittyComposition;   /* frame composition a=c (0.22.0+) */
-    bool kittyPlacementIds;  /* placement ids p= (0.19.3+) */
-    bool kittySharedMemory;  /* shared-memory transport t=s (kept off) */
-    bool kittyZlib;          /* zlib compression o=z */
-} BackendCapabilities;
+    typedef struct BackendCapabilities
+    {
+        bool kittyGraphicsBasic;
+        bool kittyGraphicsAnimation;
+        bool kittyGraphicsPartialFrames;
+        bool kittyGraphicsFileTransport;
+        bool sixel;
+        bool iterm2Inline;
+        bool iterm2Multipart;
+        bool truecolor;
+        bool synchronizedOutput;
+        /* Plan 130 Kitty premium flags (internal; not public ABI). */
+        bool kittyComposition;  /* frame composition a=c (0.22.0+) */
+        bool kittyPlacementIds; /* placement ids p= (0.19.3+) */
+        bool kittySharedMemory; /* shared-memory transport t=s (kept off) */
+        bool kittyZlib;         /* zlib compression o=z */
+        bool cellText;
+    } BackendCapabilities;
 
-typedef struct BackendVTable
-{
-    termage_protocol protocol;
-    termage_status (*Draw)(struct Context *context, const Image *image,
-                           const termage_placement *placement);
-    termage_status (*ClearScreen)(struct Context *context);
-    termage_status (*ClearRegion)(struct Context *context, uint32_t col,
-                                  uint32_t row, uint32_t cols, uint32_t rows);
-    termage_status (*DeleteAll)(struct Context *context);
-    BackendCapabilities capabilities;
-    /* Optional preparation hook for state which must be captured before the
-     * first frame. It is deliberately backend-owned; the scheduler does not
-     * identify protocols to implement cursor-sensitive preparation. */
-    termage_status (*PrepareSession)(struct Context *context);
-    void (*StopSession)(struct Context *context);
-} BackendVTable;
+    typedef struct BackendVTable
+    {
+        termage_protocol protocol;
+        termage_status (*Draw)(struct Context *context, const Image *image,
+                               const termage_placement *placement);
+        termage_status (*ClearScreen)(struct Context *context);
+        termage_status (*ClearRegion)(struct Context *context, uint32_t col, uint32_t row,
+                                      uint32_t cols, uint32_t rows);
+        termage_status (*DeleteAll)(struct Context *context);
+        BackendCapabilities capabilities;
+        /* Optional preparation hook for state which must be captured before the
+         * first frame. It is deliberately backend-owned; the scheduler does not
+         * identify protocols to implement cursor-sensitive preparation. */
+        termage_status (*PrepareSession)(struct Context *context);
+        void (*StopSession)(struct Context *context);
+    } BackendVTable;
 
 #define TERMAGE_WRITER_MAX_PACKET_BYTES (8U * 1024U * 1024U)
 #define TERMAGE_WRITER_PENDING_PACKET_BYTES 0U
 #define TERMAGE_MAX_SOURCE_BYTES (512U * 1024U * 1024U)
 
-static inline bool Termage_SizeMul(size_t left, size_t right, size_t *out)
-{
-    if (out == NULL || (right != 0U && left > SIZE_MAX / right))
+    static inline bool Termage_SizeMul(size_t left, size_t right, size_t *out)
     {
-        return false;
+        if (out == NULL || (right != 0U && left > SIZE_MAX / right))
+        {
+            return false;
+        }
+
+        *out = left * right;
+        return true;
     }
 
-    *out = left * right;
-    return true;
-}
+    /* ------------------------------- context ------------------------------- */
 
-/* ------------------------------- context ------------------------------- */
+    typedef struct Context
+    {
+        /* configuration (copied from termage_config at create) */
+        int writeFd;
+        termage_write_fn writeFn;
+        void *writeUserData;
+        int probeTimeoutMs;
+        int protocolOverride; /* termage_protocol or 0 */
+        int colorDepthHint;   /* 0 auto, 24, 256, 16 */
+        uint32_t backgroundRgba;
+        int sixelDither;
+        termage_cell_resolution cellResolution;
+        termage_cell_dither cellDither;
+        uint32_t blockfitGrid;
+        termage_blockfit_glyphs blockfitGlyphs;
+        bool cellResolutionExplicit;
+        bool cellDitherExplicit;
+        bool blockfitGridExplicit;
+        bool blockfitGlyphsExplicit;
 
-typedef struct Context
-{
-    /* configuration (copied from termage_config at create) */
-    int writeFd;
-    termage_write_fn writeFn;
-    void *writeUserData;
-    int probeTimeoutMs;
-    int protocolOverride; /* termage_protocol or 0 */
-    int colorDepthHint;   /* 0 auto, 24, 256, 16 */
-    uint32_t backgroundRgba;
-    int sixelDither;
+        /* resolved state */
+        termage_protocol protocol; /* TERMAGE_PROTOCOL_NONE until resolved */
+        bool protocolResolved;
+        termage_cell_metrics metrics;
+        bool metricsExact;
+        uint32_t windowPixelWidth;
+        uint32_t windowPixelHeight;
+        uint32_t windowGridCols;
+        uint32_t windowGridRows;
+        bool windowGeometryExact;
+        BackendCapabilities capabilities;
 
-    /* resolved state */
-    termage_protocol protocol; /* TERMAGE_PROTOCOL_NONE until resolved */
-    bool protocolResolved;
-    termage_cell_metrics metrics;
-    bool metricsExact;
-    BackendCapabilities capabilities;
+        const BackendVTable *backend;
 
-    const BackendVTable *backend;
+        /* emit scratch; flushed by termage_flush / draw */
+        Buffer emitBuffer;
 
-    /* emit scratch; flushed by termage_flush / draw */
-    Buffer emitBuffer;
+        /* Bytes read while probing that were not recognized as probe replies.
+         * Keeping this separate from emitBuffer lets host-driven probing consume
+         * a mixed tty stream without losing keystrokes or malformed replies. */
+        Buffer probePassthrough;
 
-    /* Bytes read while probing that were not recognized as probe replies.
-     * Keeping this separate from emitBuffer lets host-driven probing consume
-     * a mixed tty stream without losing keystrokes or malformed replies. */
-    Buffer probePassthrough;
+        /* Kitty graphics image-id registry.  Entries are owned by this Context;
+         * teardown deletes only these ids, never the terminal's global image set.
+         * nextKittyGraphicsId is the next value to hand out; ids are monotonically
+         * increasing from 1 and never reused within this context. */
+        uint32_t nextKittyGraphicsId;
+        KittyGraphicsLiveId *kittyGraphicsLiveIds;
+        size_t kittyGraphicsLiveCount;
 
-    /* Kitty graphics image-id registry.  Entries are owned by this Context;
-     * teardown deletes only these ids, never the terminal's global image set.
-     * nextKittyGraphicsId is the next value to hand out; ids are monotonically
-     * increasing from 1 and never reused within this context. */
-    uint32_t nextKittyGraphicsId;
-    KittyGraphicsLiveId *kittyGraphicsLiveIds;
-    size_t kittyGraphicsLiveCount;
+        /* probe state (filled by detection) */
+        struct RespParser *probeParser;
+        /* Reused by the SIXEL cursor query.  Keep it separate from probeParser:
+         * probing and drawing can have independent parser streams. */
+        struct RespParser *sixelParser;
+        int probeActive;
+        int probeResolvedMask;
+        /* 1 while waiting for the Kitty animation (a=f) probe reply after a
+         * successful still-image (a=q) answer. Distinguished by probe state, not
+         * by the shared Gi=31; response prefix. */
+        int probeKittyAnimWaiting;
+        bool tmuxWrap;
 
-    /* probe state (filled by detection) */
-    struct RespParser *probeParser;
-    /* Reused by the SIXEL cursor query.  Keep it separate from probeParser:
-     * probing and drawing can have independent parser streams. */
-    struct RespParser *sixelParser;
-    int probeActive;
-    int probeResolvedMask;
-    /* 1 while waiting for the Kitty animation (a=f) probe reply after a
-     * successful still-image (a=q) answer. Distinguished by probe state, not
-     * by the shared Gi=31; response prefix. */
-    int probeKittyAnimWaiting;
-    bool tmuxWrap;
+        /* Optional SVG runtime. The slot is opaque here so the core/context ABI
+         * never depends on librsvg, cairo, or GLib layouts. It is loaded lazily
+         * by the SVG decoder. Context destruction releases its snapshot; the
+         * process-pinned runtime libraries remain loaded for safe reuse. */
+        SvgRuntime *svgRuntime;
 
-    /* Optional SVG runtime. The slot is opaque here so the core/context ABI
-     * never depends on librsvg, cairo, or GLib layouts. It is loaded lazily
-     * by the SVG decoder. Context destruction releases its snapshot; the
-     * process-pinned runtime libraries remain loaded for safe reuse. */
-    SvgRuntime *svgRuntime;
+        /* Probe policy for the next Probe_Begin/Run (set by detect; not cleared
+         * by Probe_Discard). probeQueryMask 0 = send every query; otherwise a
+         * PROBE_QUERY_* bitmask (Tier A: CELL|GRID|WINDOW; Tier B also includes
+         * KITTY_GRAPHICS|DA1).
+         * probeSkipKittyGraphicsWait allows completion on DA1+cell, or on a DA1 sixel
+         * capability bit, when the environment rules out Kitty graphics
+         * (adaptive full-probe exit). */
+        int probeQueryMask;
+        int probeSkipKittyGraphicsWait;
 
-    /* Probe policy for the next Probe_Begin/Run (set by detect; not cleared
-     * by Probe_Discard). probeQueryMask 0 = send every query; otherwise a
-     * PROBE_QUERY_* bitmask (Tier A: CELL; Tier B: KITTY_GRAPHICS|DA1|CELL).
-     * probeSkipKittyGraphicsWait allows completion on DA1+cell, or on a DA1 sixel
-     * capability bit, when the environment rules out Kitty graphics
-     * (adaptive full-probe exit). */
-    int probeQueryMask;
-    int probeSkipKittyGraphicsWait;
+        /* Session-only cursor state. One-shot drawing never consults these
+         * fields, which keeps its byte stream and conservative cursor policy
+         * unchanged. */
+        bool rendererSessionActive;
+        bool rendererSubmitting;
+        bool rendererTargetValid;
+        bool rendererTargetExactStretch;
+        uint32_t rendererTargetPixelWidth;
+        uint32_t rendererTargetPixelHeight;
+        uint32_t rendererTargetCellCol;
+        uint32_t rendererTargetCellRow;
+        uint32_t rendererTargetCellCols;
+        uint32_t rendererTargetCellRows;
+        bool sixelCursorValid;
+        uint32_t sixelCursorRow;
+        uint32_t sixelCursorCol;
+        uint32_t sixelGridRows;
+        bool sixelCompensationApplied;
 
-    /* Session-only cursor state. One-shot drawing never consults these
-     * fields, which keeps its byte stream and conservative cursor policy
-     * unchanged. */
-    bool rendererSessionActive;
-    bool rendererSubmitting;
-    bool rendererTargetValid;
-    uint32_t rendererTargetPixelWidth;
-    uint32_t rendererTargetPixelHeight;
-    uint32_t rendererTargetCellCol;
-    uint32_t rendererTargetCellRow;
-    uint32_t rendererTargetCellCols;
-    uint32_t rendererTargetCellRows;
-    bool sixelCursorValid;
-    uint32_t sixelCursorRow;
-    uint32_t sixelCursorCol;
-    uint32_t sixelGridRows;
-    bool sixelCompensationApplied;
+        /* Prepared half-block session state. */
+        termage_cell *halfblockCurrentCells;
+        termage_cell *halfblockPreviousCells;
+        size_t halfblockCellCount;
+        Buffer halfblockScaled;
+        Buffer halfblockFrame;
+        uint32_t halfblockSampleWidth;
+        uint32_t halfblockSampleHeight;
+        uint8_t *halfblock256Lookup;
+        bool halfblock256LookupReady;
+        bool halfblockSessionPrepared;
+        bool halfblockPreviousValid;
+        uint64_t halfblockSparseFrames;
+        uint64_t halfblockDenseFrames;
+        uint64_t halfblockStableFrames;
+        uint64_t halfblockChangedCells;
+        size_t halfblockLastOutputBytes;
 
-    /* Prepared half-block session state. */
-    termage_cell *halfblockCurrentCells;
-    termage_cell *halfblockPreviousCells;
-    size_t halfblockCellCount;
-    Buffer halfblockScaled;
-    Buffer halfblockFrame;
-    uint32_t halfblockSampleWidth;
-    uint32_t halfblockSampleHeight;
-    uint8_t *halfblock256Lookup;
-    bool halfblock256LookupReady;
-    bool halfblockSessionPrepared;
-    bool halfblockPreviousValid;
-    uint64_t halfblockSparseFrames;
-    uint64_t halfblockDenseFrames;
-    uint64_t halfblockStableFrames;
-    uint64_t halfblockChangedCells;
-    size_t halfblockLastOutputBytes;
+        /* Prepared SIXEL workspace and session metrics. */
+        Buffer sixelScaled;
+        Buffer sixelIndices;
+        Buffer sixelPayload;
+        Buffer sixelPrefix;
+        Buffer sixelLine;
+        QuantizeWorkspace sixelQuantizer;
+        QuantizeResult sixelQuant;
+        uint32_t sixelTargetWidth;
+        uint32_t sixelTargetHeight;
+        uint32_t sixelContentHeight;
+        SixelPolicy sixelPolicy;
+        bool sixelSessionPrepared;
+        uint64_t sixelFrameCount;
+        size_t sixelLastOutputBytes;
+        int sixelLastPaletteCount;
 
-    /* Prepared SIXEL workspace and session metrics. */
-    Buffer sixelScaled;
-    Buffer sixelIndices;
-    Buffer sixelPayload;
-    Buffer sixelPrefix;
-    Buffer sixelLine;
-    QuantizeWorkspace sixelQuantizer;
-    QuantizeResult sixelQuant;
-    uint32_t sixelTargetWidth;
-    uint32_t sixelTargetHeight;
-    SixelPolicy sixelPolicy;
-    bool sixelSessionPrepared;
-    uint64_t sixelFrameCount;
-    size_t sixelLastOutputBytes;
-    int sixelLastPaletteCount;
+        /* Prepared iTerm2 workspace and finite-source passthrough state. */
+        Buffer iterm2Scaled;
+        Buffer iterm2Png;
+        Buffer iterm2Base64;
+        Buffer iterm2Osc;
+        int iterm2PngCompressionLevel;
+        bool iterm2SessionPrepared;
+        bool iterm2GifPassthrough;
+        bool iterm2GifSubmitted;
+        uint64_t iterm2FrameCount;
+        size_t iterm2LastPngBytes;
+        size_t iterm2LastOutputBytes;
 
-    /* Prepared iTerm2 workspace and finite-source passthrough state. */
-    Buffer iterm2Scaled;
-    Buffer iterm2Png;
-    Buffer iterm2Base64;
-    Buffer iterm2Osc;
-    int iterm2PngCompressionLevel;
-    bool iterm2SessionPrepared;
-    bool iterm2GifPassthrough;
-    bool iterm2GifSubmitted;
-    uint64_t iterm2FrameCount;
-    size_t iterm2LastPngBytes;
-    size_t iterm2LastOutputBytes;
+        termage_cell *blockfitCurrentCells;
+        termage_cell *blockfitPreviousCells;
+        size_t blockfitCellCount;
+        Buffer blockfitScaled;
+        Buffer blockfitFrame;
+        uint32_t blockfitSampleWidth;
+        uint32_t blockfitSampleHeight;
+        bool blockfitSessionPrepared;
+        bool blockfitPreviousValid;
 
-    /* Retained bytes associated with a finite animation session. The source
-     * remains owned by Animation while the renderer is active. */
-    const uint8_t *rendererSourceBytes;
-    size_t rendererSourceSize;
-    ImageFormat rendererSourceFormat;
-    uint32_t rendererSourceWidth;
-    uint32_t rendererSourceHeight;
-    bool rendererSourceFinite;
+        /* Retained bytes associated with a finite animation session. The source
+         * remains owned by Animation while the renderer is active. */
+        const uint8_t *rendererSourceBytes;
+        size_t rendererSourceSize;
+        ImageFormat rendererSourceFormat;
+        uint32_t rendererSourceWidth;
+        uint32_t rendererSourceHeight;
+        bool rendererSourceFinite;
 
-    /* Synchronous writer metrics. pendingPacketBytes is intentionally zero:
-     * the initial writer has no asynchronous queue. */
-    uint64_t writerBytesWritten;
-    uint64_t writerWriteDurationNs;
-    size_t writerPacketCount;
-    size_t writerPendingPacketBytes;
-    /* Exact suffix of a partially written tmux packet. */
-    Buffer writerWrappedPending;
-    bool writerSynchronizedOpen;
-} Context;
+        /* Synchronous writer metrics. pendingPacketBytes is intentionally zero:
+         * the initial writer has no asynchronous queue. */
+        uint64_t writerBytesWritten;
+        uint64_t writerWriteDurationNs;
+        size_t writerPacketCount;
+        size_t writerPendingPacketBytes;
+        /* Exact suffix of a partially written tmux packet. */
+        Buffer writerWrappedPending;
+        bool writerSynchronizedOpen;
+    } Context;
 
-struct KittyGraphicsLiveId
-{
-    uint32_t id;
-    Context *context;
-    Image *image; /* nullable for Kitty animation ids */
-    KittyGraphicsLiveId *nextContext;
-    KittyGraphicsLiveId *nextImage;
-};
+    struct KittyGraphicsLiveId
+    {
+        uint32_t id;
+        Context *context;
+        Image *image; /* nullable for Kitty animation ids */
+        KittyGraphicsLiveId *nextContext;
+        KittyGraphicsLiveId *nextImage;
+    };
 
-termage_status Context_Init(Context *context, const termage_config *config);
-void Context_Deinit(Context *context);
-termage_status Context_Emit(Context *context, const void *data, size_t size);
-termage_status Context_Flush(Context *context);
-termage_status Context_ResolveBackend(Context *context);
-/* Copy backend->capabilities onto the context, then gate Kitty animation on
- * a positive PROBE_RESOLVED_KITTY_ANIMATION bit when any Kitty probe bit is
- * present. */
-void Context_ApplyBackendCapabilities(Context *context);
-const BackendVTable *Backend_Get(termage_protocol protocol);
-uint32_t Context_KittyGraphics_AllocateId(Context *context);
-bool Context_KittyGraphics_HasId(const Context *context, uint32_t id);
-uint32_t Context_KittyGraphics_FindImageId(const Context *context,
-                                           const Image *image);
-termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id,
-                                                 Image *image);
-void Context_KittyGraphics_UnregisterId(Context *context, uint32_t id);
-void Context_KittyGraphics_DetachImage(Image *image);
-void Context_KittyGraphics_ClearIds(Context *context);
-termage_status KittyGraphics_DestroyImage(Context *context, Image *image);
+    termage_status Context_Init(Context *context, const termage_config *config);
+    void Context_Deinit(Context *context);
+    termage_status Context_Emit(Context *context, const void *data, size_t size);
+    termage_status Context_Flush(Context *context);
+    termage_status Context_ResolveBackend(Context *context);
+    /* Copy backend->capabilities onto the context, then gate Kitty animation on
+     * a positive PROBE_RESOLVED_KITTY_ANIMATION bit when any Kitty probe bit is
+     * present. */
+    void Context_ApplyBackendCapabilities(Context *context);
+    const BackendVTable *Backend_Get(termage_protocol protocol);
+    uint32_t Context_KittyGraphics_AllocateId(Context *context);
+    bool Context_KittyGraphics_HasId(const Context *context, uint32_t id);
+    uint32_t Context_KittyGraphics_FindImageId(const Context *context, const Image *image);
+    termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id, Image *image);
+    void Context_KittyGraphics_UnregisterId(Context *context, uint32_t id);
+    void Context_KittyGraphics_DetachImage(Image *image);
+    void Context_KittyGraphics_ClearIds(Context *context);
+    termage_status KittyGraphics_DestroyImage(Context *context, Image *image);
 
-/* Private serialized writer. The public write callback remains an
- * all-or-nothing operation; session packets are never retried after an
- * ambiguous callback error. */
-termage_status Writer_Flush(Context *context);
-termage_status Writer_FlushSession(Context *context);
-termage_status Writer_BeginPacket(Context *context, size_t estimate);
-termage_status Writer_EndPacket(Context *context, size_t start);
-termage_status Writer_EmitCursorSave(Context *context);
-termage_status Writer_EmitCursorRestore(Context *context);
-termage_status Writer_BeginSynchronized(Context *context);
-termage_status Writer_EndSynchronized(Context *context);
+    /* Private serialized writer. The public write callback remains an
+     * all-or-nothing operation; session packets are never retried after an
+     * ambiguous callback error. */
+    termage_status Writer_Flush(Context *context);
+    termage_status Writer_FlushSession(Context *context);
+    termage_status Writer_BeginPacket(Context *context, size_t estimate);
+    termage_status Writer_EndPacket(Context *context, size_t start);
+    termage_status Writer_EmitCursorSave(Context *context);
+    termage_status Writer_EmitCursorRestore(Context *context);
+    termage_status Writer_BeginSynchronized(Context *context);
+    termage_status Writer_EndSynchronized(Context *context);
 
 /* ---------------------------- animation ------------------------------- */
 
@@ -847,249 +887,296 @@ termage_status Writer_EndSynchronized(Context *context);
 #define TERMAGE_KITTY_PARTIAL_THRESHOLD 0.9
 #define TERMAGE_KITTY_PARTIAL_CPU_PENALTY 64U
 
-typedef struct AnimFrame
-{
-    uint8_t *pixels; /* owned: tightly packed RGBA8, width * 4 stride */
-    uint32_t delayMs;
-    uint64_t ptsNs;
-    uint64_t durationNs;
-    /* Optional source rectangle from the container (GIF image descriptor,
-     * WebP frame rect). (0,0,0,0) means unknown / full canvas. */
-    uint32_t sourceX;
-    uint32_t sourceY;
-    uint32_t sourceW;
-    uint32_t sourceH;
-    uint8_t disposal; /* 0 = unknown/default */
-    uint8_t blend; /* 0 = unknown/default */
-} AnimFrame;
+    typedef struct AnimFrame
+    {
+        uint8_t *pixels; /* owned: tightly packed RGBA8, width * 4 stride */
+        uint32_t delayMs;
+        uint64_t ptsNs;
+        uint64_t durationNs;
+        /* Optional source rectangle from the container (GIF image descriptor,
+         * WebP frame rect). (0,0,0,0) means unknown / full canvas. */
+        uint32_t sourceX;
+        uint32_t sourceY;
+        uint32_t sourceW;
+        uint32_t sourceH;
+        uint8_t disposal; /* 0 = unknown/default */
+        uint8_t blend;    /* 0 = unknown/default */
+    } AnimFrame;
 
-typedef struct KittyAnimDirtyRect
-{
-    uint32_t x;
-    uint32_t y;
-    uint32_t w;
-    uint32_t h;
-    uint32_t changedPixels;
-} KittyAnimDirtyRect;
+    typedef struct KittyAnimDirtyRect
+    {
+        uint32_t x;
+        uint32_t y;
+        uint32_t w;
+        uint32_t h;
+        uint32_t changedPixels;
+    } KittyAnimDirtyRect;
 
-typedef struct AnimationFrameRef AnimationFrameRef;
+    typedef struct AnimationFrameRef AnimationFrameRef;
 
-struct AnimationFrameRef
-{
-    uint32_t refCount;
-    termage_frame_view view;
-    termage_frame_release_fn release;
-    void *releaseUserData;
-    uint8_t *ownedPlanes[4];
-    uint64_t accountedBytes;
-    struct Animation *owner;
-    bool releaseCalled;
-};
+    struct AnimationFrameRef
+    {
+        uint32_t refCount;
+        termage_frame_view view;
+        termage_frame_release_fn release;
+        void *releaseUserData;
+        uint8_t *ownedPlanes[4];
+        uint64_t accountedBytes;
+        struct Animation *owner;
+        bool releaseCalled;
+    };
 
-typedef struct Animation
-{
-    Context *context; /* non-owning borrow of the bound context */
-    uint32_t width;
-    uint32_t height;
-    AnimFrame *frames;
-    uint32_t frameCount;
-    uint32_t frameCapacity;
-    uint32_t loopCount; /* 0 = infinite */
+    typedef struct Animation
+    {
+        Context *context; /* non-owning borrow of the bound context */
+        uint32_t width;
+        uint32_t height;
+        AnimFrame *frames;
+        uint32_t frameCount;
+        uint32_t frameCapacity;
+        uint32_t loopCount; /* 0 = infinite */
 
-    /* Optional retained finite-source bytes used only by a backend that has a
-     * validated transport for the source format. */
-    uint8_t *sourceBytes;
-    size_t sourceSize;
-    ImageFormat sourceFormat;
+        /* Optional retained finite-source bytes used only by a backend that has a
+         * validated transport for the source format. */
+        uint8_t *sourceBytes;
+        size_t sourceSize;
+        ImageFormat sourceFormat;
 
-    /* Cumulative bytes of frame pixel storage (every frame is a full-canvas
-     * RGBA copy). Tracked so Animation_FeedFrame can reject a hostile
-     * multi-frame payload once the total would exceed
-     * TERMAGE_ANIMATION_MAX_TOTAL_BYTES (see anim.c). */
-    uint64_t totalBytes;
+        /* Cumulative bytes of frame pixel storage (every frame is a full-canvas
+         * RGBA copy). Tracked so Animation_FeedFrame can reject a hostile
+         * multi-frame payload once the total would exceed
+         * TERMAGE_ANIMATION_MAX_TOTAL_BYTES (see anim.c). */
+        uint64_t totalBytes;
 
-    /* Playback state (host-driven or Kitty graphics protocol terminal-driven). */
-    bool playing;
-    bool terminalDriven;
-    uint32_t currentIndex;
-    uint64_t nextDueMs;
-    uint32_t loopsCompleted;
-    uint32_t redrawCount; /* host-path redraws (tests / diagnostics) */
-    uint32_t kittyGraphicsImageId;
-    termage_placement placement;
-    bool hasPlacement;
-    struct AnimationRenderer *renderer;
+        /* Playback state (host-driven or Kitty graphics protocol terminal-driven). */
+        bool playing;
+        bool terminalDriven;
+        uint32_t currentIndex;
+        uint64_t nextDueMs;
+        uint32_t loopsCompleted;
+        uint32_t redrawCount; /* host-path redraws (tests / diagnostics) */
+        uint32_t kittyGraphicsImageId;
+        termage_placement placement;
+        bool hasPlacement;
+        struct AnimationRenderer *renderer;
 
-    /* Streaming state. The queue owns one reference per entry; the current
-     * prepared frame owns one reference until the renderer is done reading. */
-    bool streaming;
-    bool streamEnded;
-    bool streamCancelled;
-    bool streamError;
-    bool streamHavePts;
-    uint64_t streamLastPtsNs;
-    uint64_t streamLastDurationNs;
-    uint64_t streamOriginPtsNs;
-    uint64_t streamOriginNowNs;
-    uint64_t streamNextDueNs;
-    uint64_t streamLastNowNs;
-    uint64_t streamWorkingBytes;
-    uint64_t streamPeakWorkingBytes;
-    AnimationFrameRef **streamQueue;
-    uint32_t streamQueueDepth;
-    uint32_t streamQueueCount;
-    uint32_t streamQueueHead;
-    AnimationFrameRef *streamCurrent;
-    uint8_t *streamRenderPixels;
-    size_t streamRenderBytes;
-    termage_animation_options streamOptions;
-    termage_frame_source_ops sourceOps;
-    void *sourceUserData;
-    bool sourceConfigured;
-    bool sourceClosed;
-} Animation;
+        /* Streaming state. The queue owns one reference per entry; the current
+         * prepared frame owns one reference until the renderer is done reading. */
+        bool streaming;
+        bool streamEnded;
+        bool streamCancelled;
+        bool streamError;
+        bool streamHavePts;
+        uint64_t streamLastPtsNs;
+        uint64_t streamLastDurationNs;
+        uint64_t streamOriginPtsNs;
+        uint64_t streamOriginNowNs;
+        uint64_t streamNextDueNs;
+        uint64_t streamLastNowNs;
+        uint64_t streamWorkingBytes;
+        uint64_t streamPeakWorkingBytes;
+        AnimationFrameRef **streamQueue;
+        uint32_t streamQueueDepth;
+        uint32_t streamQueueCount;
+        uint32_t streamQueueHead;
+        AnimationFrameRef *streamCurrent;
+        uint8_t *streamRenderPixels;
+        size_t streamRenderBytes;
+        termage_animation_options streamOptions;
+        termage_frame_source_ops sourceOps;
+        void *sourceUserData;
+        bool sourceConfigured;
+        bool sourceClosed;
+    } Animation;
 
-typedef struct AnimationRenderer
-{
-    Context *context; /* borrowed */
-    const BackendVTable *backend; /* borrowed */
-    termage_placement placement;
-    uint32_t targetPixelWidth;
-    uint32_t targetPixelHeight;
-    uint32_t targetCellCol;
-    uint32_t targetCellRow;
-    uint32_t targetCellCols;
-    uint32_t targetCellRows;
-    Buffer scratch; /* reused packet stream for Kitty anim transmit */
-    Buffer payloadBuf; /* packed RGB24/RGBA32 frame payload */
-    Buffer compressedBuf; /* optional zlib (o=z) working buffer */
-    Buffer b64Buf; /* per-chunk Base64 encode scratch */
-    Buffer previousFrame; /* last live-submitted RGBA8 canvas (dirty analyzer) */
-    uint32_t previousWidth;
-    uint32_t previousHeight;
-    Image *sessionImage; /* heap-owned; stable while a backend session draws */
-    uint32_t kittyImageId; /* 0 = unallocated; session-owned Kitty identity */
-    bool prepared;
-    bool originCaptured;
-    bool terminalDriven;
+    typedef struct AnimationRenderer
+    {
+        Context *context;             /* borrowed */
+        const BackendVTable *backend; /* borrowed */
+        termage_placement placement;
+        uint32_t targetPixelWidth;
+        uint32_t targetPixelHeight;
+        uint32_t targetCellCol;
+        uint32_t targetCellRow;
+        uint32_t targetCellCols;
+        uint32_t targetCellRows;
+        Buffer scratch;       /* reused packet stream for Kitty anim transmit */
+        Buffer payloadBuf;    /* packed RGB24/RGBA32 frame payload */
+        Buffer compressedBuf; /* optional zlib (o=z) working buffer */
+        Buffer b64Buf;        /* per-chunk Base64 encode scratch */
+        Buffer previousFrame; /* last live-submitted RGBA8 canvas (dirty analyzer) */
+        uint32_t previousWidth;
+        uint32_t previousHeight;
+        Image *sessionImage;   /* heap-owned; stable while a backend session draws */
+        uint32_t kittyImageId; /* 0 = unallocated; session-owned Kitty identity */
+        bool prepared;
+        bool originCaptured;
+        bool terminalDriven;
 
-    /* Strategy D: host-paced double-buffer fallback for basic Kitty without
-     * validated animation/edit, including streaming frames. Two image
-     * identities (and optional placement ids) alternate; never issues a=f /
-     * a=a. Internal only, no public ABI. */
-    bool kittyDbPrepared;
-    uint8_t kittyDbActive; /* 0 or 1 when a slot is visible; 0xFF = none */
-    uint32_t kittyDbImageIds[2];
-    uint32_t kittyDbPlacementIds[2]; /* 0 when kittyPlacementIds is false */
-    bool kittyDbSlotLive[2]; /* terminal still holds this slot's image */
-} AnimationRenderer;
+        /* Strategy D: host-paced double-buffer fallback for basic Kitty without
+         * validated animation/edit, including streaming frames. Two image
+         * identities (and optional placement ids) alternate; never issues a=f /
+         * a=a. Internal only, no public ABI. */
+        bool kittyDbPrepared;
+        uint8_t kittyDbActive; /* 0 or 1 when a slot is visible; 0xFF = none */
+        uint32_t kittyDbImageIds[2];
+        uint32_t kittyDbPlacementIds[2]; /* 0 when kittyPlacementIds is false */
+        bool kittyDbSlotLive[2];         /* terminal still holds this slot's image */
+    } AnimationRenderer;
 
-termage_status AnimationRenderer_Prepare(Animation *animation);
-termage_status AnimationRenderer_Submit(Animation *animation);
-termage_status AnimationRenderer_Stop(Animation *animation);
-void AnimationRenderer_Destroy(Animation *animation);
-termage_status AnimationRenderer_ReprepareResize(Animation *animation);
+    termage_status AnimationRenderer_Prepare(Animation *animation);
+    termage_status AnimationRenderer_Submit(Animation *animation);
+    termage_status AnimationRenderer_Stop(Animation *animation);
+    void AnimationRenderer_Destroy(Animation *animation);
+    termage_status AnimationRenderer_ReprepareResize(Animation *animation);
 
-termage_status Animation_Create(Context *context, Animation **out);
-void Animation_Destroy(Animation *animation);
-termage_status Animation_AttachSourceCopy(Animation *animation,
-                                          const uint8_t *bytes, size_t size,
-                                          ImageFormat format);
-termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba,
-                                   uint32_t width, uint32_t height,
-                                   uint32_t stride, uint32_t delayMs);
-/* Internal: attach container source-rect metadata to the last fed frame.
- * (0,0,0,0) source dimensions mean unknown / full canvas. Does not change
- * the public termage_animation_feed_frame ABI. */
-termage_status Animation_SetLastFrameSource(Animation *animation,
-                                            uint32_t sourceX, uint32_t sourceY,
-                                            uint32_t sourceW, uint32_t sourceH,
-                                            uint8_t disposal, uint8_t blend);
-termage_status Animation_PushFrameCopy(Animation *animation,
-                                       const termage_frame_view *view,
-                                       uint64_t ptsNs, uint64_t durationNs);
-termage_status Animation_PushFrameRef(Animation *animation,
-                                      termage_frame_ref *ownedRef);
-termage_status Animation_SetSource(Animation *animation,
-                                   const termage_frame_source_ops *ops,
-                                   void *userData);
-termage_status Animation_EndStream(Animation *animation);
-termage_status Animation_SetOptions(Animation *animation,
-                                    const termage_animation_options *options);
-termage_status Animation_StreamPump(Animation *animation);
-termage_status Animation_StreamPlay(Animation *animation, uint64_t nowMs,
-                                    uint64_t *nextDueMs);
-termage_status Animation_StreamTick(Animation *animation, uint64_t nowMs,
-                                    uint64_t *nextDueMs);
-termage_status Animation_StreamStop(Animation *animation);
-termage_status Animation_StreamPrepareImage(Animation *animation,
-                                            Image *image);
-void Animation_StreamReleaseCurrent(Animation *animation);
-void Animation_StreamDestroy(Animation *animation);
-bool Animation_HasStreamingFrames(const Animation *animation);
-termage_status Animation_SetLoop(Animation *animation, uint32_t loopCount);
-termage_status Animation_Play(Animation *animation,
-                              const termage_placement *placement,
-                              uint64_t nowMs, uint64_t *nextDueMs);
-termage_status Animation_Tick(Animation *animation, uint64_t nowMs,
-                              uint64_t *nextDueMs);
-termage_status Animation_Stop(Animation *animation);
+    termage_status Animation_Create(Context *context, Animation **out);
+    void Animation_Destroy(Animation *animation);
+    termage_status Animation_AttachSourceCopy(Animation *animation, const uint8_t *bytes,
+                                              size_t size, ImageFormat format);
+    termage_status Animation_FeedFrame(Animation *animation, const uint8_t *rgba, uint32_t width,
+                                       uint32_t height, uint32_t stride, uint32_t delayMs);
+    /* Internal: attach container source-rect metadata to the last fed frame.
+     * (0,0,0,0) source dimensions mean unknown / full canvas. Does not change
+     * the public termage_animation_feed_frame ABI. */
+    termage_status Animation_SetLastFrameSource(Animation *animation, uint32_t sourceX,
+                                                uint32_t sourceY, uint32_t sourceW,
+                                                uint32_t sourceH, uint8_t disposal, uint8_t blend);
+    termage_status Animation_PushFrameCopy(Animation *animation, const termage_frame_view *view,
+                                           uint64_t ptsNs, uint64_t durationNs);
+    termage_status Animation_PushFrameRef(Animation *animation, termage_frame_ref *ownedRef);
+    termage_status Animation_SetSource(Animation *animation, const termage_frame_source_ops *ops,
+                                       void *userData);
+    termage_status Animation_EndStream(Animation *animation);
+    termage_status Animation_SetOptions(Animation *animation,
+                                        const termage_animation_options *options);
+    termage_status Animation_StreamPump(Animation *animation);
+    termage_status Animation_StreamPlay(Animation *animation, uint64_t nowMs, uint64_t *nextDueMs);
+    termage_status Animation_StreamTick(Animation *animation, uint64_t nowMs, uint64_t *nextDueMs);
+    termage_status Animation_StreamStop(Animation *animation);
+    termage_status Animation_StreamPrepareImage(Animation *animation, Image *image);
+    void Animation_StreamReleaseCurrent(Animation *animation);
+    void Animation_StreamDestroy(Animation *animation);
+    bool Animation_HasStreamingFrames(const Animation *animation);
+    termage_status Animation_SetLoop(Animation *animation, uint32_t loopCount);
+    termage_status Animation_Play(Animation *animation, const termage_placement *placement,
+                                  uint64_t nowMs, uint64_t *nextDueMs);
+    termage_status Animation_Tick(Animation *animation, uint64_t nowMs, uint64_t *nextDueMs);
+    termage_status Animation_Stop(Animation *animation);
 
-/* Kitty graphics protocol animation transmit + control
- * (src/backends/kitty_graphics_anim.c). Finite preload uses the prepared
- * renderer session identity (kittyImageId + placement). Live streaming
- * edits the root frame in place without a=a control commands. */
-termage_status KittyGraphicsAnim_Play(Animation *animation);
-termage_status KittyGraphicsAnim_Stop(Context *context, Animation *animation);
-termage_status KittyGraphicsAnim_DeleteImage(Context *context, uint32_t imageId);
-termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation);
-termage_status KittyGraphicsAnim_LivePrepare(Animation *animation);
-termage_status KittyGraphicsAnim_LiveSubmit(Animation *animation);
+    /* Kitty graphics protocol animation transmit + control
+     * (src/backends/kitty_graphics_anim.c). Finite preload uses the prepared
+     * renderer session identity (kittyImageId + placement). Live streaming
+     * edits the root frame in place without a=a control commands. */
+    termage_status KittyGraphicsAnim_Play(Animation *animation);
+    termage_status KittyGraphicsAnim_Stop(Context *context, Animation *animation);
+    termage_status KittyGraphicsAnim_DeleteImage(Context *context, uint32_t imageId);
+    termage_status KittyGraphicsAnim_Destroy(Context *context, Animation *animation);
+    termage_status KittyGraphicsAnim_LivePrepare(Animation *animation);
+    termage_status KittyGraphicsAnim_LiveSubmit(Animation *animation);
 
-/* Strategy D: synchronized (or conservative) double-buffer host-paced
- * fallback for finite and streaming basic-only Kitty sessions. Prepare may
- * soft-fail (returns non-OK) so the caller keeps the single-image
- * AnimationRenderer_Submit path. Never enables t=s or file transport. */
-termage_status KittyGraphicsAnim_DoubleBufferPrepare(Animation *animation);
-termage_status KittyGraphicsAnim_DoubleBufferSubmit(Animation *animation);
-termage_status KittyGraphicsAnim_DoubleBufferStop(Animation *animation);
+    /* Strategy D: synchronized (or conservative) double-buffer host-paced
+     * fallback for finite and streaming basic-only Kitty sessions. Prepare may
+     * soft-fail (returns non-OK) so the caller keeps the single-image
+     * AnimationRenderer_Submit path. Never enables t=s or file transport. */
+    termage_status KittyGraphicsAnim_DoubleBufferPrepare(Animation *animation);
+    termage_status KittyGraphicsAnim_DoubleBufferSubmit(Animation *animation);
+    termage_status KittyGraphicsAnim_DoubleBufferStop(Animation *animation);
 
-/* Test-only: next N double-buffer uploads fail before encoding so the old
- * visible slot is retained. Production callers must leave this at zero. */
-void KittyGraphicsAnim_DoubleBufferDebugFailUploads(uint32_t count);
+    /* Test-only: next N double-buffer uploads fail before encoding so the old
+     * visible slot is retained. Production callers must leave this at zero. */
+    void KittyGraphicsAnim_DoubleBufferDebugFailUploads(uint32_t count);
 
-/* Dirty-rectangle analyzer: bounding box of RGBA8 pixels that differ between
- * two consecutive full canvases. O(width*height), no allocation. An empty
- * rect (w==0 || h==0) means the frames are identical. */
-void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba,
-                                        const uint8_t *currRgba, uint32_t width,
-                                        uint32_t height,
-                                        KittyAnimDirtyRect *outRect);
+    /* Dirty-rectangle analyzer: bounding box of RGBA8 pixels that differ between
+     * two consecutive full canvases. O(width*height), no allocation. An empty
+     * rect (w==0 || h==0) means the frames are identical. */
+    void KittyGraphicsAnim_AnalyzeDirtyRect(const uint8_t *prevRgba, const uint8_t *currRgba,
+                                            uint32_t width, uint32_t height,
+                                            KittyAnimDirtyRect *outRect);
 
-/* Pure cost comparison used by the partial-frame heuristic:
- * partialSize < fullSize * TERMAGE_KITTY_PARTIAL_THRESHOLD
- *                - TERMAGE_KITTY_PARTIAL_CPU_PENALTY. */
-bool KittyGraphicsAnim_PartialIsCheaper(size_t partialSize, size_t fullSize);
+    /* Pure cost comparison used by the partial-frame heuristic:
+     * partialSize < fullSize * TERMAGE_KITTY_PARTIAL_THRESHOLD
+     *                - TERMAGE_KITTY_PARTIAL_CPU_PENALTY. */
+    bool KittyGraphicsAnim_PartialIsCheaper(size_t partialSize, size_t fullSize);
 
-/* ------------------------------ helpers -------------------------------- */
+    /* ------------------------------ helpers -------------------------------- */
 
-const char *StatusString(termage_status status);
+    const char *StatusString(termage_status status);
 
-/* ------------------ backend registration (one per backend) --------------
- * Each backend module implements its own GetVTable; the registry in
- * src/backends/registry.c wires it up once the module exists. */
-const BackendVTable *Halfblock_GetVTable(void);
-const BackendVTable *Sixel_GetVTable(void);
-termage_status Sixel_PrepareSession(Context *context);
-void Sixel_StopSession(Context *context);
-const BackendVTable *Iterm2_GetVTable(void);
-const BackendVTable *KittyGraphics_GetVTable(void);
+    /* ------------------ backend registration (one per backend) --------------
+     * Each backend module implements its own GetVTable; the registry in
+     * src/backends/registry.c wires it up once the module exists. */
+    const BackendVTable *Halfblock_GetVTable(void);
+    const BackendVTable *Blockfit_GetVTable(void);
+    const BackendVTable *Sixel_GetVTable(void);
+    termage_status Sixel_PrepareSession(Context *context);
+    void Sixel_StopSession(Context *context);
+    const BackendVTable *Iterm2_GetVTable(void);
+    const BackendVTable *KittyGraphics_GetVTable(void);
 
 #ifdef __cplusplus
 }
 #endif
 
 #endif /* TERMAGE_INTERNAL_H */
+
+/* ---- src/backends/blockfit.h ---- */
+#ifndef TERMAGE_BLOCKFIT_H
+#define TERMAGE_BLOCKFIT_H
+
+
+typedef struct BlockfitGlyph
+{
+    uint32_t codepoint;
+    uint64_t mask;
+    uint8_t coverage;
+} BlockfitGlyph;
+
+size_t Blockfit_GetCandidates(termage_blockfit_glyphs set, const BlockfitGlyph **out);
+const BackendVTable *Blockfit_GetVTable(void);
+
+#endif
+
+/* ---- src/core/color.h ---- */
+#ifndef TERMAGE_CORE_COLOR_H
+#define TERMAGE_CORE_COLOR_H
+
+
+typedef struct TermageColorSpec
+{
+    uint16_t mode;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+    uint8_t idx;
+} TermageColorSpec;
+
+void Color_ToSpec24(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec);
+void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec);
+void Color_ToSpec16(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec);
+
+#endif
+
+/* ---- src/backends/cell_common.h ---- */
+#ifndef TERMAGE_CELL_COMMON_H
+#define TERMAGE_CELL_COMMON_H
+
+
+typedef TermageColorSpec CellColorSpec;
+
+void CellCommon_AverageSpan(const Image *sample, uint32_t x0, uint32_t x1, uint32_t y,
+                            uint8_t *outRgb);
+void CellCommon_Quantize256(uint8_t r, uint8_t g, uint8_t b, uint8_t *index, uint8_t *outRgb);
+void CellCommon_Dither(Image *image, int depth);
+bool CellCommon_CellEqual(const termage_cell *left, const termage_cell *right);
+size_t CellCommon_CountChanges(const termage_cell *current, const termage_cell *previous,
+                               size_t count);
+bool CellCommon_IsDense(size_t changed, size_t count);
+termage_status CellCommon_AppendSgr(Buffer *buffer, const CellColorSpec *fg,
+                                    const CellColorSpec *bg);
+termage_status CellCommon_AppendMove(Buffer *buffer, uint32_t row, uint32_t col);
+
+#endif
 
 /* ---- src/core/geometry.h ---- */
 #ifndef TERMAGE_GEOMETRY_H
@@ -1104,53 +1191,55 @@ extern "C"
 {
 #endif
 
-/* Placement math. Inputs are the image's natural size, the caller's target
- * (0 = natural), aspect policy, alignment, and the terminal cell metrics.
- * Outputs: pixel size the backend should render, and the cell rect that the
- * image will occupy (used for cursor positioning and clears). Behavior:
- *   - preserveAspect: scale to fit inside the target box keeping aspect;
- *     the result may be smaller than the target on one axis.
- *   - no preserveAspect: fill the target box exactly.
- *   - halign/valign apply only when the fitted image is smaller than the
- *     box (or when one axis is 0).
- */
-typedef struct Place_Input
-{
-    uint32_t imageW;
-    uint32_t imageH;
-    uint32_t targetCols; /* 0 = natural width */
-    uint32_t targetRows; /* 0 = natural height */
-    bool preserveAspect;
-    int32_t halign; /* -1 left, 0 center, 1 right */
-    int32_t valign; /* -1 top, 0 middle, 1 bottom */
-    termage_cell_metrics metrics;
-} Place_Input;
+    /* Placement math. Inputs are the image's natural size, the caller's target
+     * (0 = natural), aspect policy, alignment, and the terminal cell metrics.
+     * Outputs: pixel size the backend should render, and the cell rect that the
+     * image will occupy (used for cursor positioning and clears). Behavior:
+     *   - preserveAspect: scale to fit inside the target box keeping aspect;
+     *     the result may be smaller than the target on one axis.
+     *   - no preserveAspect: fill the target box exactly.
+     *   - halign/valign apply only when the fitted image is smaller than the
+     *     box (or when one axis is 0).
+     */
+    typedef struct Place_Input
+    {
+        uint32_t imageW;
+        uint32_t imageH;
+        uint32_t targetCols; /* 0 = natural width */
+        uint32_t targetRows; /* 0 = natural height */
+        bool preserveAspect;
+        int32_t halign; /* -1 left, 0 center, 1 right */
+        int32_t valign; /* -1 top, 0 middle, 1 bottom */
+        termage_cell_metrics metrics;
+        uint32_t windowPixelWidth;
+        uint32_t windowPixelHeight;
+        uint32_t windowGridCols;
+        uint32_t windowGridRows;
+    } Place_Input;
 
-typedef struct Place_Result
-{
-    uint32_t outWpx; /* pixel dims the backend should render */
-    uint32_t outHpx;
-    uint32_t cellCol;  /* top-left cell column */
-    uint32_t cellRow;  /* top-left cell row (starts at 1, cursor coords) */
-    uint32_t cellCols; /* cells covered horizontally (>= 1) */
-    uint32_t cellRows; /* cells covered vertically (>= 1) */
-} Place_Result;
+    typedef struct Place_Result
+    {
+        uint32_t outWpx; /* pixel dims the backend should render */
+        uint32_t outHpx;
+        uint32_t cellCol;  /* top-left cell column */
+        uint32_t cellRow;  /* top-left cell row (starts at 1, cursor coords) */
+        uint32_t cellCols; /* cells covered horizontally (>= 1) */
+        uint32_t cellRows; /* cells covered vertically (>= 1) */
+    } Place_Result;
 
-termage_status Place_Compute(const Place_Input *input, Place_Result *out);
+    termage_status Place_Compute(const Place_Input *input, Place_Result *out);
 
-/* Box-filter downscale / nearest upscale into a new owned Image. Output
- * dims clamped to TERMAGE limits. */
-termage_status Scale_BoxTo(const Image *src, uint32_t width, uint32_t height,
-                           Image **out);
+    /* Box-filter downscale / nearest upscale into a new owned Image. Output
+     * dims clamped to TERMAGE limits. */
+    termage_status Scale_BoxTo(const Image *src, uint32_t width, uint32_t height, Image **out);
 
-/* Same scaling operation into caller-owned RGBA storage. */
-termage_status Scale_BoxToBuffer(const Image *src, uint32_t width,
-                                 uint32_t height, uint8_t *outPixels,
-                                 size_t outCapacity);
+    /* Same scaling operation into caller-owned RGBA storage. */
+    termage_status Scale_BoxToBuffer(const Image *src, uint32_t width, uint32_t height,
+                                     uint8_t *outPixels, size_t outCapacity);
 
-/* In-place straight-alpha composite of the image over an opaque background
- * color (0xAARRGGBB). Fully-opaque images are a no-op. */
-void Composite_OverBg(Image *image, uint32_t bgRgba);
+    /* In-place straight-alpha composite of the image over an opaque background
+     * color (0xAARRGGBB). Fully-opaque images are a no-op. */
+    void Composite_OverBg(Image *image, uint32_t bgRgba);
 
 #ifdef __cplusplus
 }
@@ -1657,36 +1746,45 @@ extern "C"
 {
 #endif
 
-typedef struct EnvResult
-{
-    int kittyGraphicsCandidate;
-    int iterm2Candidate;
-    int sixelCandidate;
-    int halfblockCandidate;
-    int colorDepth;
-    int tmux;
-    int screen;
+    typedef struct EnvResult
+    {
+        int kittyGraphicsCandidate;
+        int iterm2Candidate;
+        int sixelCandidate;
+        int halfblockCandidate;
+        int colorDepth;
+        int tmux;
+        int screen;
 
-    int overrideSet;
-    termage_protocol overrideProtocol;
-    int cellOverrideSet;
-    uint32_t cellWidthPx;
-    uint32_t cellHeightPx;
-} EnvResult;
+        int overrideSet;
+        termage_protocol overrideProtocol;
+        int cellOverrideSet;
+        uint32_t cellWidthPx;
+        uint32_t cellHeightPx;
+        termage_cell_resolution cellResolution;
+        int cellResolutionSet;
+        termage_cell_dither cellDither;
+        int cellDitherSet;
+        int colorDepthSet;
+        uint32_t blockfitGrid;
+        int blockfitGridSet;
+        termage_blockfit_glyphs blockfitGlyphs;
+        int blockfitGlyphsSet;
+    } EnvResult;
 
-/* How aggressively termage_detect should probe after an env scan. */
-typedef enum DetectProbeMode
-{
-    DETECT_PROBE_SKIP = 0,  /* Override / no probe at all */
-    DETECT_PROBE_CELL = 1,  /* Tier A: cell metrics only (protocol from env) */
-    DETECT_PROBE_KITTY_GRAPHICS = 2, /* Tier B: Kitty graphics+DA1+cell */
-    DETECT_PROBE_FULL = 3   /* Full multi-query probe */
-} DetectProbeMode;
+    /* How aggressively termage_detect should probe after an env scan. */
+    typedef enum DetectProbeMode
+    {
+        DETECT_PROBE_SKIP = 0,           /* Explicit cell size / no probe needed */
+        DETECT_PROBE_CELL = 1,           /* Tier A: cell metrics only (protocol from env) */
+        DETECT_PROBE_KITTY_GRAPHICS = 2, /* Tier B: Kitty graphics+DA1+cell */
+        DETECT_PROBE_FULL = 3            /* Full multi-query probe */
+    } DetectProbeMode;
 
-termage_status Detect_EnvScan(char *const *envp, EnvResult *out);
-DetectProbeMode Detect_ProbeMode(const Context *ctx, const EnvResult *env);
-termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env,
-                                int kittyGraphicsProbed, int sixelProbed);
+    termage_status Detect_EnvScan(char *const *envp, EnvResult *out);
+    DetectProbeMode Detect_ProbeMode(const Context *ctx, const EnvResult *env);
+    termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env, int kittyGraphicsProbed,
+                                    int sixelProbed);
 
 #ifdef __cplusplus
 }
@@ -39040,22 +39138,1266 @@ const uint8_t WebPLogTable8bit[256] = {   // 31 ^ clz(i)
 
 /* ==== end vendored codecs ==== */
 
+/* ---- src/backends/blockfit.c ---- */
+
+
+
+enum
+{
+    GlyphSpace,
+    GlyphFull,
+    GlyphUpper,
+    GlyphLower,
+    GlyphLeft,
+    GlyphRight,
+    GlyphUpperLeft,
+    GlyphUpperRight,
+    GlyphLowerLeft,
+    GlyphLowerRight,
+    GlyphDiagonalA,
+    GlyphDiagonalB,
+    GlyphLower1,
+    GlyphLower2,
+    GlyphLower3,
+    GlyphLower4,
+    GlyphLower5,
+    GlyphLower6,
+    GlyphLower7,
+    GlyphLeft1,
+    GlyphLeft2,
+    GlyphLeft3,
+    GlyphLeft5,
+    GlyphLeft6,
+    GlyphLeft7,
+    GlyphShadeLight,
+    GlyphShadeMedium,
+    GlyphShadeDark
+};
+
+static const uint8_t s_minimal[] = {GlyphSpace,      GlyphFull,       GlyphUpper,
+                                    GlyphLower,      GlyphLeft,       GlyphRight,
+                                    GlyphUpperLeft,  GlyphUpperRight, GlyphLowerLeft,
+                                    GlyphLowerRight, GlyphDiagonalA,  GlyphDiagonalB};
+static const uint8_t s_standard[] = {
+    GlyphSpace,     GlyphFull,      GlyphUpper,      GlyphLower,     GlyphLeft,
+    GlyphRight,     GlyphUpperLeft, GlyphUpperRight, GlyphLowerLeft, GlyphLowerRight,
+    GlyphDiagonalA, GlyphDiagonalB, GlyphLower1,     GlyphLower2,    GlyphLower3,
+    GlyphLower4,    GlyphLower5,    GlyphLower6,     GlyphLower7,    GlyphLeft1,
+    GlyphLeft2,     GlyphLeft3,     GlyphLeft5,      GlyphLeft6,     GlyphLeft7};
+static const uint8_t s_full[] = {GlyphSpace,     GlyphFull,       GlyphUpper,       GlyphLower,
+                                 GlyphLeft,      GlyphRight,      GlyphUpperLeft,   GlyphUpperRight,
+                                 GlyphLowerLeft, GlyphLowerRight, GlyphDiagonalA,   GlyphDiagonalB,
+                                 GlyphLower1,    GlyphLower2,     GlyphLower3,      GlyphLower4,
+                                 GlyphLower5,    GlyphLower6,     GlyphLower7,      GlyphLeft1,
+                                 GlyphLeft2,     GlyphLeft3,      GlyphLeft5,       GlyphLeft6,
+                                 GlyphLeft7,     GlyphShadeLight, GlyphShadeMedium, GlyphShadeDark};
+
+static uint64_t Blockfit_RectMask(uint32_t x0, uint32_t y0, uint32_t width, uint32_t height)
+{
+    uint64_t mask = 0U;
+    uint32_t y;
+
+    for (y = y0; y < y0 + height; ++y)
+    {
+        uint32_t x;
+        for (x = x0; x < x0 + width; ++x)
+        {
+            mask |= UINT64_C(1) << (y * 8U + x);
+        }
+    }
+    return mask;
+}
+
+static BlockfitGlyph Blockfit_Glyph(uint8_t id)
+{
+    BlockfitGlyph glyph = {0U, 0U, 0U};
+    uint32_t width;
+    uint32_t index;
+
+    switch (id)
+    {
+    case GlyphFull:
+        glyph.codepoint = 0x2588U;
+        glyph.mask = UINT64_MAX;
+        break;
+    case GlyphUpper:
+        glyph.codepoint = 0x2580U;
+        glyph.mask = Blockfit_RectMask(0, 0, 8, 4);
+        break;
+    case GlyphLower:
+        glyph.codepoint = 0x2584U;
+        glyph.mask = Blockfit_RectMask(0, 4, 8, 4);
+        break;
+    case GlyphLeft:
+        glyph.codepoint = 0x258CU;
+        glyph.mask = Blockfit_RectMask(0, 0, 4, 8);
+        break;
+    case GlyphRight:
+        glyph.codepoint = 0x2590U;
+        glyph.mask = Blockfit_RectMask(4, 0, 4, 8);
+        break;
+    case GlyphUpperLeft:
+        glyph.codepoint = 0x2598U;
+        glyph.mask = Blockfit_RectMask(0, 0, 4, 4);
+        break;
+    case GlyphUpperRight:
+        glyph.codepoint = 0x259DU;
+        glyph.mask = Blockfit_RectMask(4, 0, 4, 4);
+        break;
+    case GlyphLowerLeft:
+        glyph.codepoint = 0x2596U;
+        glyph.mask = Blockfit_RectMask(0, 4, 4, 4);
+        break;
+    case GlyphLowerRight:
+        glyph.codepoint = 0x2597U;
+        glyph.mask = Blockfit_RectMask(4, 4, 4, 4);
+        break;
+    case GlyphDiagonalA:
+    case GlyphDiagonalB:
+        glyph.codepoint = id == GlyphDiagonalA ? 0x259AU : 0x259EU;
+        glyph.mask = id == GlyphDiagonalA
+                         ? Blockfit_RectMask(0U, 0U, 4U, 4U) | Blockfit_RectMask(4U, 4U, 4U, 4U)
+                         : Blockfit_RectMask(4U, 0U, 4U, 4U) | Blockfit_RectMask(0U, 4U, 4U, 4U);
+        break;
+    case GlyphLower1:
+    case GlyphLower2:
+    case GlyphLower3:
+    case GlyphLower4:
+    case GlyphLower5:
+    case GlyphLower6:
+    case GlyphLower7:
+        width = (uint32_t)(id - GlyphLower1) + 1U;
+        if (id >= GlyphLower5)
+            width = (uint32_t)(id - GlyphLower5) + 5U;
+        glyph.codepoint = 0x2580U + width;
+        glyph.mask = Blockfit_RectMask(0U, 8U - width, 8U, width);
+        break;
+    case GlyphLeft1:
+    case GlyphLeft2:
+    case GlyphLeft3:
+    case GlyphLeft5:
+    case GlyphLeft6:
+    case GlyphLeft7:
+        width = (uint32_t)(id - GlyphLeft1) + 1U;
+        if (id >= GlyphLeft5)
+            width = (uint32_t)(id - GlyphLeft5) + 5U;
+        glyph.codepoint = 0x2588U + (8U - width);
+        glyph.mask = Blockfit_RectMask(0U, 0U, width, 8U);
+        break;
+    case GlyphShadeLight:
+    case GlyphShadeMedium:
+    case GlyphShadeDark:
+        glyph.codepoint = 0x2591U + (uint32_t)(id - GlyphShadeLight);
+        for (index = 0U; index < 64U; ++index)
+        {
+            if ((index % 4U) < (uint32_t)(id - GlyphShadeLight + 1U))
+                glyph.mask |= UINT64_C(1) << index;
+        }
+        break;
+    case GlyphSpace:
+    default:
+        glyph.codepoint = 0x20U;
+        break;
+    }
+
+    {
+        uint64_t bits = glyph.mask;
+        while (bits != 0U)
+        {
+            glyph.coverage = (uint8_t)(glyph.coverage + (uint8_t)(bits & 1U));
+            bits >>= 1U;
+        }
+    }
+    return glyph;
+}
+
+size_t Blockfit_GetCandidates(termage_blockfit_glyphs set, const BlockfitGlyph **out)
+{
+    static _Thread_local BlockfitGlyph glyphs[3][28];
+    const uint8_t *ids;
+    size_t setIndex;
+    size_t count;
+    size_t index;
+
+    if (out == NULL)
+        return 0U;
+    if (set == TERMAGE_BLOCKFIT_GLYPHS_MINIMAL)
+    {
+        count = sizeof s_minimal;
+        ids = s_minimal;
+        setIndex = 0U;
+    }
+    else if (set == TERMAGE_BLOCKFIT_GLYPHS_STANDARD)
+    {
+        count = sizeof s_standard;
+        ids = s_standard;
+        setIndex = 1U;
+    }
+    else
+    {
+        count = sizeof s_full;
+        ids = s_full;
+        setIndex = 2U;
+    }
+    for (index = 0U; index < count; ++index)
+        glyphs[setIndex][index] = Blockfit_Glyph(ids[index]);
+    *out = glyphs[setIndex];
+    return count;
+}
+
+static bool Blockfit_AppendUtf8(Buffer *buffer, uint32_t codepoint)
+{
+    uint8_t bytes[3] = {(uint8_t)(0xE0U | (codepoint >> 12U)),
+                        (uint8_t)(0x80U | ((codepoint >> 6U) & 0x3FU)),
+                        (uint8_t)(0x80U | (codepoint & 0x3FU))};
+    if (codepoint < 0x80U)
+        return Buffer_AppendByte(buffer, (uint8_t)codepoint);
+    return Buffer_Append(buffer, bytes, sizeof bytes);
+}
+
+static bool Blockfit_ColorEqual(const CellColorSpec *left, const CellColorSpec *right)
+{
+    if (left->mode != right->mode)
+        return false;
+    if (left->mode == 24U)
+        return left->r == right->r && left->g == right->g && left->b == right->b;
+    return left->idx == right->idx;
+}
+
+static uint32_t Blockfit_Pack(const uint8_t rgb[3], uint8_t glyph)
+{
+    return ((uint32_t)glyph << 24U) | ((uint32_t)rgb[0] << 16U) | ((uint32_t)rgb[1] << 8U) | rgb[2];
+}
+
+static void Blockfit_FitCell(const Image *sample, uint32_t x0, uint32_t y0, uint32_t grid,
+                             termage_blockfit_glyphs set, termage_cell *out)
+{
+    const BlockfitGlyph *candidates;
+    size_t candidateCount = Blockfit_GetCandidates(set, &candidates);
+    uint64_t bestError = UINT64_MAX;
+    size_t candidateIndex;
+    uint8_t bestFg[3] = {0U, 0U, 0U};
+    uint8_t bestBg[3] = {0U, 0U, 0U};
+    uint8_t bestGlyph = 0U;
+
+    for (candidateIndex = 0U; candidateIndex < candidateCount; ++candidateIndex)
+    {
+        uint64_t sums[2][3] = {{0U, 0U, 0U}, {0U, 0U, 0U}};
+        uint32_t counts[2] = {0U, 0U};
+        uint8_t colors[2][3];
+        uint64_t error = 0U;
+        uint32_t y;
+        for (y = 0U; y < grid; ++y)
+        {
+            uint32_t x;
+            for (x = 0U; x < grid; ++x)
+            {
+                uint32_t mx = ((2U * x + 1U) * 4U) / grid;
+                uint32_t my = ((2U * y + 1U) * 4U) / grid;
+                uint32_t bit = my * 8U + mx;
+                unsigned setIndex = (candidates[candidateIndex].mask & (UINT64_C(1) << bit)) != 0U;
+                const uint8_t *pixel =
+                    sample->pixels + (size_t)(y0 + y) * sample->stride + (size_t)(x0 + x) * 4U;
+                uint32_t channel;
+                for (channel = 0U; channel < 3U; ++channel)
+                    sums[setIndex][channel] += pixel[channel];
+                counts[setIndex]++;
+            }
+        }
+        for (unsigned group = 0U; group < 2U; ++group)
+        {
+            uint32_t channel;
+            for (channel = 0U; channel < 3U; ++channel)
+                colors[group][channel] =
+                    counts[group] == 0U
+                        ? 0U
+                        : (uint8_t)((sums[group][channel] + counts[group] / 2U) / counts[group]);
+        }
+        for (y = 0U; y < grid; ++y)
+        {
+            uint32_t x;
+            for (x = 0U; x < grid; ++x)
+            {
+                uint32_t mx = ((2U * x + 1U) * 4U) / grid;
+                uint32_t my = ((2U * y + 1U) * 4U) / grid;
+                uint32_t bit = my * 8U + mx;
+                unsigned group = (candidates[candidateIndex].mask & (UINT64_C(1) << bit)) != 0U;
+                const uint8_t *pixel =
+                    sample->pixels + (size_t)(y0 + y) * sample->stride + (size_t)(x0 + x) * 4U;
+                static const uint32_t weights[3] = {299U, 587U, 114U};
+                uint32_t channel;
+                for (channel = 0U; channel < 3U; ++channel)
+                {
+                    int32_t delta = (int32_t)pixel[channel] - colors[group][channel];
+                    error += (uint64_t)weights[channel] * (uint32_t)(delta * delta);
+                }
+            }
+        }
+        if (error < bestError)
+        {
+            bestError = error;
+            memcpy(bestFg, colors[1], 3U);
+            memcpy(bestBg, colors[0], 3U);
+            bestGlyph = (uint8_t)candidateIndex;
+        }
+    }
+    out->fg = Blockfit_Pack(bestFg, bestGlyph);
+    out->bg = ((uint32_t)bestBg[0] << 16U) | ((uint32_t)bestBg[1] << 8U) | bestBg[2];
+}
+
+static int Blockfit_Depth(const Context *context)
+{
+    return context->colorDepthHint == 16 || context->colorDepthHint == 256 ? context->colorDepthHint
+                                                                           : 24;
+}
+
+static termage_status Blockfit_Encode(Context *context, const Image *image, uint32_t cols,
+                                      uint32_t rows, uint32_t originCol, uint32_t originRow,
+                                      bool session)
+{
+    Image scaled;
+    termage_status status;
+    uint32_t grid = context->blockfitGrid;
+    uint32_t width;
+    uint32_t height;
+    size_t cellCount;
+    termage_cell *current = session ? context->blockfitCurrentCells : NULL;
+    size_t index;
+    bool haveSgr = false;
+    CellColorSpec lastFg = {0};
+    CellColorSpec lastBg = {0};
+
+    if (cols > UINT32_MAX / grid || rows > UINT32_MAX / grid)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (!Termage_SizeMul(cols, rows, &cellCount) || cellCount > TERMAGE_MAX_IMAGE_PIXELS)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    width = cols * grid;
+    height = rows * grid;
+    if (!session)
+    {
+        current = calloc(cellCount, sizeof *current);
+        if (current == NULL)
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    status = Scale_BoxToBuffer(image, width, height, context->blockfitScaled.data,
+                               context->blockfitScaled.capacity);
+    if (status != TERMAGE_STATUS_OK)
+        goto done;
+    memset(&scaled, 0, sizeof scaled);
+    scaled.pixels = context->blockfitScaled.data;
+    scaled.width = width;
+    scaled.height = height;
+    scaled.stride = width * 4U;
+    Composite_OverBg(&scaled, context->backgroundRgba);
+    if (context->cellDither == TERMAGE_CELL_DITHER_FS)
+        CellCommon_Dither(&scaled, Blockfit_Depth(context));
+
+    for (uint32_t row = 0U; row < rows; ++row)
+    {
+        for (uint32_t col = 0U; col < cols; ++col)
+            Blockfit_FitCell(&scaled, col * grid, row * grid, grid, context->blockfitGlyphs,
+                             &current[(size_t)row * cols + col]);
+    }
+    Buffer_Clear(&context->blockfitFrame);
+    for (index = 0U; index < cellCount; ++index)
+    {
+        const termage_cell *cell = &current[index];
+        uint8_t glyphIndex = (uint8_t)(cell->fg >> 24U);
+        uint32_t fgRgb = cell->fg & 0xFFFFFFU;
+        CellColorSpec fg = {(uint16_t)Blockfit_Depth(context), (uint8_t)(fgRgb >> 16U),
+                            (uint8_t)(fgRgb >> 8U), (uint8_t)fgRgb, 0U};
+        CellColorSpec bg = {(uint16_t)Blockfit_Depth(context), (uint8_t)(cell->bg >> 16U),
+                            (uint8_t)(cell->bg >> 8U), (uint8_t)cell->bg, 0U};
+        const BlockfitGlyph *candidates;
+        (void)Blockfit_GetCandidates(context->blockfitGlyphs, &candidates);
+        if (session && context->blockfitPreviousValid
+            && CellCommon_CellEqual(cell, &context->blockfitPreviousCells[index]))
+            continue;
+        if (session)
+        {
+            char move[48];
+            int length =
+                snprintf(move, sizeof move, "\x1b[%u;%uH", originRow + (uint32_t)(index / cols),
+                         originCol + (uint32_t)(index % cols));
+            if (length < 0 || (size_t)length >= sizeof move
+                || !Buffer_Append(&context->blockfitFrame, move, (size_t)length))
+            {
+                status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                goto done;
+            }
+            haveSgr = false;
+        }
+        if (Blockfit_Depth(context) == 256)
+        {
+            CellCommon_Quantize256(fg.r, fg.g, fg.b, &fg.idx, NULL);
+            CellCommon_Quantize256(bg.r, bg.g, bg.b, &bg.idx, NULL);
+        }
+        else if (Blockfit_Depth(context) == 16)
+        {
+            Color_ToSpec16(fg.r, fg.g, fg.b, &fg);
+            Color_ToSpec16(bg.r, bg.g, bg.b, &bg);
+        }
+        if (!haveSgr || !Blockfit_ColorEqual(&fg, &lastFg) || !Blockfit_ColorEqual(&bg, &lastBg))
+        {
+            status = CellCommon_AppendSgr(&context->blockfitFrame, &fg, &bg);
+            if (status != TERMAGE_STATUS_OK)
+                goto done;
+            lastFg = fg;
+            lastBg = bg;
+            haveSgr = true;
+        }
+        if (!Blockfit_AppendUtf8(&context->blockfitFrame, candidates[glyphIndex].codepoint))
+        {
+            status = TERMAGE_STATUS_OUT_OF_MEMORY;
+            goto done;
+        }
+        if (!session && index + 1U < cellCount && (index + 1U) % cols == 0U)
+        {
+            if (!Buffer_AppendCString(&context->blockfitFrame, "\x1b[0m\r\n"))
+            {
+                status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                goto done;
+            }
+            haveSgr = false;
+        }
+    }
+    if (!session)
+    {
+        if (!Buffer_AppendCString(&context->blockfitFrame, "\x1b[0m\n"))
+        {
+            status = TERMAGE_STATUS_OUT_OF_MEMORY;
+            goto done;
+        }
+    }
+    else if (context->blockfitFrame.count != 0U
+             && !Buffer_AppendCString(&context->blockfitFrame, "\x1b[0m"))
+    {
+        status = TERMAGE_STATUS_OUT_OF_MEMORY;
+        goto done;
+    }
+    status = context->blockfitFrame.count == 0U
+                 ? TERMAGE_STATUS_OK
+                 : Context_Emit(context, context->blockfitFrame.data, context->blockfitFrame.count);
+    if (status == TERMAGE_STATUS_OK && session)
+    {
+        memcpy(context->blockfitPreviousCells, current, cellCount * sizeof *current);
+        context->blockfitPreviousValid = true;
+    }
+done:
+    if (!session)
+        free(current);
+    return status;
+}
+
+static void Blockfit_StopSession(Context *context)
+{
+    if (context == NULL)
+        return;
+    free(context->blockfitCurrentCells);
+    free(context->blockfitPreviousCells);
+    context->blockfitCurrentCells = NULL;
+    context->blockfitPreviousCells = NULL;
+    context->blockfitCellCount = 0U;
+    context->blockfitSessionPrepared = false;
+    context->blockfitPreviousValid = false;
+    Buffer_Destroy(&context->blockfitScaled);
+    Buffer_Destroy(&context->blockfitFrame);
+}
+
+static termage_status Blockfit_PrepareSession(Context *context)
+{
+    uint64_t count;
+    size_t sampleBytes;
+    if (context == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    Blockfit_StopSession(context);
+    if (!context->rendererTargetValid)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    count = (uint64_t)context->rendererTargetCellCols * context->rendererTargetCellRows;
+    if (context->rendererTargetCellCols > UINT32_MAX / context->blockfitGrid
+        || context->rendererTargetCellRows > UINT32_MAX / context->blockfitGrid)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    context->blockfitSampleWidth = context->rendererTargetCellCols * context->blockfitGrid;
+    context->blockfitSampleHeight = context->rendererTargetCellRows * context->blockfitGrid;
+    if (count == 0U || count > SIZE_MAX / sizeof(termage_cell)
+        || context->blockfitSampleWidth > TERMAGE_MAX_IMAGE_DIMENSION
+        || context->blockfitSampleHeight > TERMAGE_MAX_IMAGE_DIMENSION)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    sampleBytes = (size_t)context->blockfitSampleWidth * context->blockfitSampleHeight * 4U;
+    if (sampleBytes > TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    context->blockfitCurrentCells = calloc((size_t)count, sizeof(termage_cell));
+    context->blockfitPreviousCells = calloc((size_t)count, sizeof(termage_cell));
+    if (context->blockfitCurrentCells == NULL || context->blockfitPreviousCells == NULL
+        || !Buffer_InitLimited(&context->blockfitScaled, sampleBytes,
+                               TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+        || !Buffer_InitLimited(&context->blockfitFrame, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
+    {
+        Blockfit_StopSession(context);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    context->blockfitCellCount = (size_t)count;
+    context->blockfitSessionPrepared = true;
+    return TERMAGE_STATUS_OK;
+}
+
+static termage_status Blockfit_Draw(Context *context, const Image *image,
+                                    const termage_placement *placement)
+{
+    Place_Input input;
+    Place_Result result;
+    termage_status status;
+    uint32_t cellW;
+    uint32_t cellH;
+    uint32_t sampleW;
+    uint32_t sampleH;
+    size_t bytes;
+    bool session;
+    bool preserveSessionBuffers;
+    Buffer savedScaled = {0};
+    Buffer savedFrame = {0};
+
+    if (context == NULL || image == NULL || placement == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    session = context->rendererSubmitting && context->blockfitSessionPrepared;
+    cellW = context->metrics.cell_width_px;
+    cellH = context->metrics.cell_height_px;
+    if (!context->metricsExact || cellW == 0U || cellH == 0U)
+    {
+        cellW = 8U;
+        cellH = 16U;
+    }
+    if (session)
+        return Blockfit_Encode(context, image, context->rendererTargetCellCols,
+                               context->rendererTargetCellRows, context->rendererTargetCellCol,
+                               context->rendererTargetCellRow, true);
+    memset(&input, 0, sizeof input);
+    input.imageW = image->width;
+    input.imageH = image->height;
+    input.targetCols = placement->cols;
+    input.targetRows = placement->rows;
+    input.preserveAspect = placement->preserve_aspect != 0;
+    input.halign = placement->halign;
+    input.valign = placement->valign;
+    input.metrics = context->metrics;
+    input.metrics.cell_width_px = cellW;
+    input.metrics.cell_height_px = cellH;
+    input.metrics.grid_cols = context->metrics.grid_cols;
+    input.metrics.grid_rows = context->metrics.grid_rows;
+    status = Place_Compute(&input, &result);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    if (result.cellCols > UINT32_MAX / context->blockfitGrid
+        || result.cellRows > UINT32_MAX / context->blockfitGrid)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    sampleW = result.cellCols * context->blockfitGrid;
+    sampleH = result.cellRows * context->blockfitGrid;
+    if (sampleW > TERMAGE_MAX_IMAGE_DIMENSION || sampleH > TERMAGE_MAX_IMAGE_DIMENSION
+        || (uint64_t)sampleW * sampleH * 4U > TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (!Termage_SizeMul(sampleW, sampleH, &bytes) || !Termage_SizeMul(bytes, 4U, &bytes))
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    preserveSessionBuffers = context->blockfitSessionPrepared;
+    if (preserveSessionBuffers)
+    {
+        if (!Buffer_InitLimited(&savedScaled, bytes, TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+            || !Buffer_InitLimited(&savedFrame, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
+        {
+            Buffer_Destroy(&savedScaled);
+            Buffer_Destroy(&savedFrame);
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+        }
+        {
+            Buffer sessionScaled = context->blockfitScaled;
+            Buffer sessionFrame = context->blockfitFrame;
+            context->blockfitScaled = savedScaled;
+            context->blockfitFrame = savedFrame;
+            savedScaled = sessionScaled;
+            savedFrame = sessionFrame;
+        }
+    }
+    else
+    {
+        Buffer_Destroy(&context->blockfitScaled);
+        Buffer_Destroy(&context->blockfitFrame);
+        if (!Buffer_InitLimited(&context->blockfitScaled, bytes,
+                                TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+            || !Buffer_InitLimited(&context->blockfitFrame, 4096U,
+                                   TERMAGE_WRITER_MAX_PACKET_BYTES))
+        {
+            Buffer_Destroy(&context->blockfitScaled);
+            Buffer_Destroy(&context->blockfitFrame);
+            return TERMAGE_STATUS_OUT_OF_MEMORY;
+        }
+    }
+    status = Blockfit_Encode(context, image, result.cellCols, result.cellRows, 1U, 1U, false);
+    if (status == TERMAGE_STATUS_OK && preserveSessionBuffers)
+        status = Context_Flush(context);
+    if (preserveSessionBuffers)
+    {
+        Buffer_Destroy(&context->blockfitScaled);
+        Buffer_Destroy(&context->blockfitFrame);
+        context->blockfitScaled = savedScaled;
+        context->blockfitFrame = savedFrame;
+    }
+    else
+    {
+        Buffer_Destroy(&context->blockfitScaled);
+        Buffer_Destroy(&context->blockfitFrame);
+    }
+    return status;
+}
+
+static termage_status Blockfit_ClearScreen(Context *context)
+{
+    return context == NULL ? TERMAGE_STATUS_INVALID_ARGUMENT
+                           : Context_Emit(context, "\x1b[2J\x1b[H", 7U);
+}
+
+static termage_status Blockfit_ClearRegion(Context *context, uint32_t col, uint32_t row,
+                                           uint32_t cols, uint32_t rows)
+{
+    if (context == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (cols == 0U || rows == 0U)
+        return TERMAGE_STATUS_OK;
+    for (uint32_t index = 0U; index < rows; ++index)
+    {
+        char sequence[64];
+        int length =
+            snprintf(sequence, sizeof sequence, "\x1b[%u;%uH\x1b[%uX", row + index, col, cols);
+        if (length < 0 || (size_t)length >= sizeof sequence)
+            return TERMAGE_STATUS_ENCODE;
+        termage_status status = Context_Emit(context, sequence, (size_t)length);
+        if (status != TERMAGE_STATUS_OK)
+            return status;
+    }
+    return TERMAGE_STATUS_OK;
+}
+
+static termage_status Blockfit_DeleteAll(Context *context)
+{
+    (void)context;
+    return TERMAGE_STATUS_OK;
+}
+
+static const BackendVTable s_blockfitVTable = {TERMAGE_PROTOCOL_BLOCKFIT,
+                                               Blockfit_Draw,
+                                               Blockfit_ClearScreen,
+                                               Blockfit_ClearRegion,
+                                               Blockfit_DeleteAll,
+                                               {false, false, false, false, false, false, false,
+                                                true, false, false, false, false, false, true},
+                                               Blockfit_PrepareSession,
+                                               Blockfit_StopSession};
+
+const BackendVTable *Blockfit_GetVTable(void)
+{
+    return &s_blockfitVTable;
+}
+
+/* ---- src/backends/cell_common.c ---- */
+
+
+static const uint8_t s_cellPalette16[16][3] = {
+    {0, 0, 0},     {128, 0, 0},     {0, 128, 0},     {128, 128, 0},  {0, 0, 128}, {128, 0, 128},
+    {0, 128, 128}, {192, 192, 192}, {128, 128, 128}, {255, 0, 0},    {0, 255, 0}, {255, 255, 0},
+    {0, 0, 255},   {255, 0, 255},   {0, 255, 255},   {255, 255, 255}};
+
+static void CellCommon_PaletteColor(uint32_t index, uint8_t *rgb)
+{
+    if (index < 16U)
+    {
+        rgb[0] = s_cellPalette16[index][0];
+        rgb[1] = s_cellPalette16[index][1];
+        rgb[2] = s_cellPalette16[index][2];
+    }
+    else if (index < 232U)
+    {
+        uint32_t cube = index - 16U;
+        static const uint8_t levels[6] = {0, 95, 135, 175, 215, 255};
+        rgb[0] = levels[cube / 36U];
+        rgb[1] = levels[(cube / 6U) % 6U];
+        rgb[2] = levels[cube % 6U];
+    }
+    else
+    {
+        uint8_t gray = (uint8_t)(8U + (index - 232U) * 10U);
+        rgb[0] = gray;
+        rgb[1] = gray;
+        rgb[2] = gray;
+    }
+}
+
+void CellCommon_Quantize256(uint8_t r, uint8_t g, uint8_t b, uint8_t *index, uint8_t *outRgb)
+{
+    uint32_t paletteIndex;
+    uint32_t bestIndex = 0U;
+    uint32_t bestDistance = UINT32_MAX;
+
+    for (paletteIndex = 0U; paletteIndex < 256U; ++paletteIndex)
+    {
+        uint8_t color[3];
+        int32_t dr;
+        int32_t dg;
+        int32_t db;
+        uint32_t distance;
+
+        CellCommon_PaletteColor(paletteIndex, color);
+        dr = (int32_t)r - color[0];
+        dg = (int32_t)g - color[1];
+        db = (int32_t)b - color[2];
+        distance =
+            299U * (uint32_t)(dr * dr) + 587U * (uint32_t)(dg * dg) + 114U * (uint32_t)(db * db);
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            bestIndex = paletteIndex;
+        }
+    }
+
+    if (index != NULL)
+    {
+        *index = (uint8_t)bestIndex;
+    }
+    if (outRgb != NULL)
+    {
+        CellCommon_PaletteColor(bestIndex, outRgb);
+    }
+}
+
+void CellCommon_AverageSpan(const Image *sample, uint32_t x0, uint32_t x1, uint32_t y,
+                            uint8_t *outRgb)
+{
+    uint64_t sums[3] = {0U, 0U, 0U};
+    uint64_t count = 0U;
+    uint32_t x;
+    const uint8_t *row;
+
+    if (sample == NULL || sample->pixels == NULL || sample->width == 0U || sample->height == 0U
+        || outRgb == NULL)
+    {
+        return;
+    }
+    if (y >= sample->height)
+    {
+        y = sample->height - 1U;
+    }
+    if (x1 > sample->width)
+    {
+        x1 = sample->width;
+    }
+    if (x0 >= x1)
+    {
+        x0 = x0 >= sample->width ? sample->width - 1U : x0;
+        x1 = x0 + 1U;
+    }
+
+    row = sample->pixels + (size_t)y * sample->stride;
+    for (x = x0; x < x1; ++x)
+    {
+        const uint8_t *pixel = row + (size_t)x * 4U;
+        sums[0] += pixel[0];
+        sums[1] += pixel[1];
+        sums[2] += pixel[2];
+        count += 1U;
+    }
+    outRgb[0] = (uint8_t)((sums[0] + count / 2U) / count);
+    outRgb[1] = (uint8_t)((sums[1] + count / 2U) / count);
+    outRgb[2] = (uint8_t)((sums[2] + count / 2U) / count);
+}
+
+static int32_t CellCommon_Clamp(int32_t value)
+{
+    if (value < 0)
+    {
+        return 0;
+    }
+    if (value > 255)
+    {
+        return 255;
+    }
+    return value;
+}
+
+void CellCommon_Dither(Image *image, int depth)
+{
+    uint32_t y;
+
+    if (image == NULL || image->pixels == NULL || (depth != 16 && depth != 256))
+    {
+        return;
+    }
+    for (y = 0U; y < image->height; ++y)
+    {
+        uint32_t x;
+        for (x = 0U; x < image->width; ++x)
+        {
+            uint8_t *pixel = image->pixels + (size_t)y * image->stride + (size_t)x * 4U;
+            uint8_t original[3] = {pixel[0], pixel[1], pixel[2]};
+            uint8_t mapped[3];
+            uint8_t paletteIndex;
+            int32_t error[3];
+            uint32_t channel;
+
+            if (depth == 256)
+            {
+                CellCommon_Quantize256(original[0], original[1], original[2], &paletteIndex,
+                                       mapped);
+            }
+            else
+            {
+                CellColorSpec spec;
+                Color_ToSpec16(original[0], original[1], original[2], &spec);
+                paletteIndex = spec.idx;
+                CellCommon_PaletteColor((uint32_t)paletteIndex, mapped);
+            }
+            for (channel = 0U; channel < 3U; ++channel)
+            {
+                error[channel] = (int32_t)original[channel] - mapped[channel];
+                pixel[channel] = mapped[channel];
+            }
+
+            if (y + 1U < image->height || x + 1U < image->width)
+            {
+                uint8_t *right = x + 1U < image->width ? pixel + 4U : NULL;
+                uint8_t *downLeft =
+                    y + 1U < image->height && x > 0U
+                        ? image->pixels + (size_t)(y + 1U) * image->stride + (size_t)(x - 1U) * 4U
+                        : NULL;
+                uint8_t *down =
+                    y + 1U < image->height
+                        ? image->pixels + (size_t)(y + 1U) * image->stride + (size_t)x * 4U
+                        : NULL;
+                uint8_t *downRight =
+                    y + 1U < image->height && x + 1U < image->width
+                        ? image->pixels + (size_t)(y + 1U) * image->stride + (size_t)(x + 1U) * 4U
+                        : NULL;
+                for (channel = 0U; channel < 3U; ++channel)
+                {
+                    if (right != NULL)
+                    {
+                        right[channel] = (uint8_t)CellCommon_Clamp((int32_t)right[channel]
+                                                                   + error[channel] * 7 / 16);
+                    }
+                    if (downLeft != NULL)
+                    {
+                        downLeft[channel] = (uint8_t)CellCommon_Clamp((int32_t)downLeft[channel]
+                                                                      + error[channel] * 3 / 16);
+                    }
+                    if (down != NULL)
+                    {
+                        down[channel] = (uint8_t)CellCommon_Clamp((int32_t)down[channel]
+                                                                  + error[channel] * 5 / 16);
+                    }
+                    if (downRight != NULL)
+                    {
+                        downRight[channel] = (uint8_t)CellCommon_Clamp((int32_t)downRight[channel]
+                                                                       + error[channel] / 16);
+                    }
+                }
+            }
+        }
+    }
+}
+
+bool CellCommon_CellEqual(const termage_cell *left, const termage_cell *right)
+{
+    return left != NULL && right != NULL && left->fg == right->fg && left->bg == right->bg;
+}
+
+size_t CellCommon_CountChanges(const termage_cell *current, const termage_cell *previous,
+                               size_t count)
+{
+    size_t index;
+    size_t changed = 0U;
+
+    if (current == NULL || previous == NULL)
+    {
+        return count;
+    }
+    for (index = 0U; index < count; ++index)
+    {
+        if (!CellCommon_CellEqual(&current[index], &previous[index]))
+        {
+            changed += 1U;
+        }
+    }
+    return changed;
+}
+
+bool CellCommon_IsDense(size_t changed, size_t count)
+{
+    return count != 0U && (uint64_t)changed * 100ULL >= (uint64_t)count * 45ULL;
+}
+
+termage_status CellCommon_AppendSgr(Buffer *buffer, const CellColorSpec *fg,
+                                    const CellColorSpec *bg)
+{
+    char sequence[96];
+    int length;
+
+    if (buffer == NULL || fg == NULL || bg == NULL)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+    if (fg->mode == 16U)
+    {
+        unsigned fgCode = fg->idx < 8U ? 30U + (unsigned)fg->idx : 90U + (unsigned)(fg->idx - 8U);
+        unsigned bgCode = bg->idx < 8U ? 40U + (unsigned)bg->idx : 100U + (unsigned)(bg->idx - 8U);
+        length = snprintf(sequence, sizeof sequence, "\x1b[%u;%um", fgCode, bgCode);
+    }
+    else if (fg->mode == 256U)
+    {
+        length = snprintf(sequence, sizeof sequence, "\x1b[38;5;%u;48;5;%um", (unsigned)fg->idx,
+                          (unsigned)bg->idx);
+    }
+    else
+    {
+        length = snprintf(sequence, sizeof sequence, "\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um",
+                          (unsigned)fg->r, (unsigned)fg->g, (unsigned)fg->b, (unsigned)bg->r,
+                          (unsigned)bg->g, (unsigned)bg->b);
+    }
+    if (length < 0 || (size_t)length >= sizeof sequence)
+    {
+        return TERMAGE_STATUS_ENCODE;
+    }
+    return Buffer_Append(buffer, sequence, (size_t)length) ? TERMAGE_STATUS_OK
+                                                           : TERMAGE_STATUS_OUT_OF_MEMORY;
+}
+
+static termage_status CellCommon_AppendRelative(Buffer *buffer, char command, uint32_t amount)
+{
+    if (amount == 0U)
+    {
+        return TERMAGE_STATUS_OK;
+    }
+    if (!Buffer_AppendCString(buffer, "\x1b[") || !Buffer_AppendU32(buffer, amount)
+        || !Buffer_AppendByte(buffer, (uint8_t)command))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    return TERMAGE_STATUS_OK;
+}
+
+termage_status CellCommon_AppendMove(Buffer *buffer, uint32_t row, uint32_t col)
+{
+    termage_status status;
+
+    if (buffer == NULL || row == 0U || col == 0U)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+    if (!Buffer_AppendCString(buffer, "\x1b"
+                                      "8"))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    status = CellCommon_AppendRelative(buffer, 'B', row - 1U);
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
+    return CellCommon_AppendRelative(buffer, 'C', col - 1U);
+}
+
+/* ---- src/backends/dot_cell.c ---- */
+
+
+static uint32_t DotCell_Depth(const Context *context)
+{
+    return context->colorDepthHint == 16 || context->colorDepthHint == 256
+               ? (uint32_t)context->colorDepthHint
+               : 24U;
+}
+
+static uint8_t DotCell_Luminance(const uint8_t *pixel, bool weighted)
+{
+    if (weighted)
+    {
+        return (uint8_t)((299U * pixel[0] + 587U * pixel[1] + 114U * pixel[2] + 500U) / 1000U);
+    }
+    return (uint8_t)(((uint32_t)pixel[0] + pixel[1] + pixel[2] + 1U) / 3U);
+}
+
+static void DotCell_ColorSpec(uint32_t depth, uint8_t r, uint8_t g, uint8_t b, CellColorSpec *spec)
+{
+    memset(spec, 0, sizeof *spec);
+    spec->mode = (uint16_t)depth;
+    spec->r = r;
+    spec->g = g;
+    spec->b = b;
+    if (depth == 256U)
+    {
+        CellCommon_Quantize256(r, g, b, &spec->idx, NULL);
+    }
+    else if (depth == 16U)
+    {
+        Color_ToSpec16(r, g, b, spec);
+    }
+}
+
+static bool DotCell_ColorEqual(const CellColorSpec *left, const CellColorSpec *right)
+{
+    if (left->mode != right->mode)
+    {
+        return false;
+    }
+    return left->mode == 24U ? left->r == right->r && left->g == right->g && left->b == right->b
+                             : left->idx == right->idx;
+}
+
+static bool DotCell_AppendCodepoint(Buffer *buffer, uint32_t codepoint)
+{
+    uint8_t bytes[3] = {(uint8_t)(0xE0U | (codepoint >> 12U)),
+                        (uint8_t)(0x80U | ((codepoint >> 6U) & 0x3FU)),
+                        (uint8_t)(0x80U | (codepoint & 0x3FU))};
+    return Buffer_Append(buffer, bytes, sizeof bytes);
+}
+
+static void DotCell_EncodeCell(const Image *sample, uint32_t x0, uint32_t y0, uint32_t grid,
+                               bool low, uint8_t background[3], uint8_t foreground[3],
+                               uint32_t *codepoint)
+{
+    static const uint8_t dotBits[4][2] = {{0U, 3U}, {1U, 4U}, {2U, 5U}, {6U, 7U}};
+    uint64_t channelSums[3] = {0U, 0U, 0U};
+    uint64_t litSums[3] = {0U, 0U, 0U};
+    uint32_t totalCount = grid * grid;
+    uint32_t mask = 0U;
+    uint32_t litCount = 0U;
+
+    for (uint32_t y = 0U; y < grid; ++y)
+    {
+        for (uint32_t x = 0U; x < grid; ++x)
+        {
+            const uint8_t *pixel =
+                sample->pixels + (size_t)(y0 + y) * sample->stride + (size_t)(x0 + x) * 4U;
+            for (uint32_t channel = 0U; channel < 3U; ++channel)
+                channelSums[channel] += pixel[channel];
+        }
+    }
+    for (uint32_t dotY = 0U; dotY < 4U; ++dotY)
+    {
+        for (uint32_t dotX = 0U; dotX < 2U; ++dotX)
+        {
+            uint32_t xStart = dotX * grid / 2U;
+            uint32_t xEnd = (dotX + 1U) * grid / 2U;
+            uint32_t yStart = dotY * grid / 4U;
+            uint32_t yEnd = (dotY + 1U) * grid / 4U;
+            uint64_t dotSums[3] = {0U, 0U, 0U};
+            uint64_t dotLuminance = 0U;
+            uint32_t dotCount = 0U;
+            if (yEnd == yStart)
+            {
+                yStart = (dotY * grid + 2U) / 4U;
+                if (yStart >= grid)
+                    yStart = grid - 1U;
+                yEnd = yStart + 1U;
+            }
+            for (uint32_t y = yStart; y < yEnd; ++y)
+            {
+                for (uint32_t x = xStart; x < xEnd; ++x)
+                {
+                    const uint8_t *pixel =
+                        sample->pixels + (size_t)(y0 + y) * sample->stride + (size_t)(x0 + x) * 4U;
+                    for (uint32_t channel = 0U; channel < 3U; ++channel)
+                        dotSums[channel] += pixel[channel];
+                    dotLuminance += DotCell_Luminance(pixel, !low);
+                    dotCount += 1U;
+                }
+            }
+            uint32_t bit = dotBits[dotY][dotX];
+            if (dotCount != 0U && (dotLuminance + dotCount / 2U) / dotCount > 127U)
+            {
+                mask |= 1U << bit;
+                for (uint32_t channel = 0U; channel < 3U; ++channel)
+                    litSums[channel] += dotSums[channel];
+                litCount += dotCount;
+            }
+        }
+    }
+    for (uint32_t channel = 0U; channel < 3U; ++channel)
+    {
+        background[channel] = (uint8_t)((channelSums[channel] + totalCount / 2U) / totalCount);
+        foreground[channel] = litCount == 0U
+                                  ? background[channel]
+                                  : (uint8_t)((litSums[channel] + litCount / 2U) / litCount);
+    }
+    *codepoint = 0x2800U + mask;
+}
+
+static termage_status DotCell_Draw(Context *context, const Image *image,
+                                   const termage_placement *placement)
+{
+    Place_Input input;
+    Place_Result result;
+    Image scaled;
+    Buffer frame = {0};
+    Buffer sampleBuffer = {0};
+    uint32_t grid;
+    uint32_t sampleWidth;
+    uint32_t sampleHeight;
+    size_t bytes;
+    termage_status status;
+
+    if (context == NULL || image == NULL || placement == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    grid = context->cellResolution == TERMAGE_CELL_RESOLUTION_LOW      ? 2U
+           : context->cellResolution == TERMAGE_CELL_RESOLUTION_MEDIUM ? 4U
+                                                                       : 8U;
+    memset(&input, 0, sizeof input);
+    input.imageW = image->width;
+    input.imageH = image->height;
+    input.targetCols = placement->cols;
+    input.targetRows = placement->rows;
+    input.preserveAspect = placement->preserve_aspect != 0;
+    input.halign = placement->halign;
+    input.valign = placement->valign;
+    input.metrics = context->metrics;
+    if (!context->metricsExact || input.metrics.cell_width_px == 0U
+        || input.metrics.cell_height_px == 0U)
+    {
+        input.metrics.cell_width_px = 8U;
+        input.metrics.cell_height_px = 16U;
+    }
+    status = Place_Compute(&input, &result);
+    if (status != TERMAGE_STATUS_OK)
+        return status;
+    if (result.cellCols > UINT32_MAX / grid || result.cellRows > UINT32_MAX / grid)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    sampleWidth = result.cellCols * grid;
+    sampleHeight = result.cellRows * grid;
+    if (sampleWidth == 0U || sampleHeight == 0U || sampleWidth > TERMAGE_MAX_IMAGE_DIMENSION
+        || sampleHeight > TERMAGE_MAX_IMAGE_DIMENSION
+        || !Termage_SizeMul(sampleWidth, sampleHeight, &bytes)
+        || !Termage_SizeMul(bytes, 4U, &bytes) || bytes > TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    if (!Buffer_InitLimited(&sampleBuffer, bytes, TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+        || !Buffer_InitLimited(&frame, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
+    {
+        Buffer_Destroy(&sampleBuffer);
+        Buffer_Destroy(&frame);
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    status = Scale_BoxToBuffer(image, sampleWidth, sampleHeight, sampleBuffer.data,
+                               sampleBuffer.capacity);
+    if (status != TERMAGE_STATUS_OK)
+        goto done;
+    memset(&scaled, 0, sizeof scaled);
+    scaled.pixels = sampleBuffer.data;
+    scaled.width = sampleWidth;
+    scaled.height = sampleHeight;
+    scaled.stride = sampleWidth * 4U;
+    Composite_OverBg(&scaled, context->backgroundRgba);
+    if (context->cellDither == TERMAGE_CELL_DITHER_FS)
+        CellCommon_Dither(&scaled, (int)DotCell_Depth(context));
+    for (uint32_t row = 0U; row < result.cellRows; ++row)
+    {
+        bool haveSgr = false;
+        CellColorSpec previousFg = {0};
+        CellColorSpec previousBg = {0};
+        for (uint32_t col = 0U; col < result.cellCols; ++col)
+        {
+            uint8_t background[3];
+            uint8_t foreground[3];
+            CellColorSpec fg;
+            CellColorSpec bg;
+            uint32_t codepoint;
+            DotCell_EncodeCell(&scaled, col * grid, row * grid, grid,
+                               context->cellResolution == TERMAGE_CELL_RESOLUTION_LOW, background,
+                               foreground, &codepoint);
+            DotCell_ColorSpec(DotCell_Depth(context), foreground[0], foreground[1], foreground[2],
+                              &fg);
+            DotCell_ColorSpec(DotCell_Depth(context), background[0], background[1], background[2],
+                              &bg);
+            if (!haveSgr || !DotCell_ColorEqual(&fg, &previousFg)
+                || !DotCell_ColorEqual(&bg, &previousBg))
+            {
+                status = CellCommon_AppendSgr(&frame, &fg, &bg);
+                if (status != TERMAGE_STATUS_OK)
+                    goto done;
+                previousFg = fg;
+                previousBg = bg;
+                haveSgr = true;
+            }
+            if (!DotCell_AppendCodepoint(&frame, codepoint))
+            {
+                status = TERMAGE_STATUS_OUT_OF_MEMORY;
+                goto done;
+            }
+        }
+        if (row + 1U < result.cellRows && !Buffer_AppendCString(&frame, "\x1b[0m\r\n"))
+        {
+            status = TERMAGE_STATUS_OUT_OF_MEMORY;
+            goto done;
+        }
+    }
+    if (!Buffer_AppendCString(&frame, "\x1b[0m\n"))
+    {
+        status = TERMAGE_STATUS_OUT_OF_MEMORY;
+        goto done;
+    }
+    status = Context_Emit(context, frame.data, frame.count);
+
+done:
+    Buffer_Destroy(&sampleBuffer);
+    Buffer_Destroy(&frame);
+    return status;
+}
+
+static termage_status DotCell_ClearScreen(Context *context)
+{
+    return context == NULL ? TERMAGE_STATUS_INVALID_ARGUMENT
+                           : Context_Emit(context, "\x1b[2J\x1b[H", 7U);
+}
+
+static termage_status DotCell_ClearRegion(Context *context, uint32_t col, uint32_t row,
+                                          uint32_t cols, uint32_t rows)
+{
+    if (context == NULL)
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    for (uint32_t index = 0U; index < rows; ++index)
+    {
+        char sequence[64];
+        int length;
+        if (cols == 0U)
+            return TERMAGE_STATUS_OK;
+        length = snprintf(sequence, sizeof sequence, "\x1b[%u;%uH\x1b[%uX", row + index, col, cols);
+        if (length < 0 || (size_t)length >= sizeof sequence)
+            return TERMAGE_STATUS_ENCODE;
+        termage_status status = Context_Emit(context, sequence, (size_t)length);
+        if (status != TERMAGE_STATUS_OK)
+            return status;
+    }
+    return TERMAGE_STATUS_OK;
+}
+
+static termage_status DotCell_DeleteAll(Context *context)
+{
+    (void)context;
+    return TERMAGE_STATUS_OK;
+}
+
+static const BackendVTable s_dotCellVTable = {TERMAGE_PROTOCOL_DOT_CELL,
+                                              DotCell_Draw,
+                                              DotCell_ClearScreen,
+                                              DotCell_ClearRegion,
+                                              DotCell_DeleteAll,
+                                              {false, false, false, false, false, false, false,
+                                               true, false, false, false, false, false, true},
+                                              NULL,
+                                              NULL};
+
+const BackendVTable *DotCell_GetVTable(void)
+{
+    return &s_dotCellVTable;
+}
+
 /* ---- src/backends/halfblock.c ---- */
 
 
 /* Color helpers live in src/core/color.c (no public header; internal only). */
-typedef struct ColorSpec
-{
-    uint16_t mode; /* 24, 256, or 16, uint16 so 256 fits */
-    uint8_t r;
-    uint8_t g;
-    uint8_t b;
-    uint8_t idx;
-} ColorSpec;
-
-void Color_ToSpec24(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec);
-void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec);
-void Color_ToSpec16(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec);
+typedef TermageColorSpec HalfblockColorSpec;
 
 /* UTF-8 for U+2580 UPPER HALF BLOCK (▀). */
 static const uint8_t s_halfBlockUtf8[3] = {0xE2u, 0x96u, 0x80u};
@@ -39065,8 +40407,7 @@ static termage_status Halfblock_EmitCString(Context *context, const char *text)
     return Context_Emit(context, text, strlen(text));
 }
 
-static termage_status Halfblock_EmitCUP(Context *context, uint32_t row,
-                                        uint32_t col)
+static termage_status Halfblock_EmitCUP(Context *context, uint32_t row, uint32_t col)
 {
     char seq[64];
     int length;
@@ -39082,8 +40423,7 @@ static termage_status Halfblock_EmitCUP(Context *context, uint32_t row,
     return Context_Emit(context, seq, (size_t)length);
 }
 
-static void Halfblock_ToSpec(int depth, uint8_t r, uint8_t g, uint8_t b,
-                             ColorSpec *spec)
+static void Halfblock_ToSpec(int depth, uint8_t r, uint8_t g, uint8_t b, HalfblockColorSpec *spec)
 {
     if (depth == 16)
     {
@@ -39091,7 +40431,11 @@ static void Halfblock_ToSpec(int depth, uint8_t r, uint8_t g, uint8_t b,
     }
     else if (depth == 256)
     {
-        Color_ToSpec256(r, g, b, spec);
+        spec->mode = 256;
+        spec->r = r;
+        spec->g = g;
+        spec->b = b;
+        CellCommon_Quantize256(r, g, b, &spec->idx, NULL);
     }
     else
     {
@@ -39099,8 +40443,8 @@ static void Halfblock_ToSpec(int depth, uint8_t r, uint8_t g, uint8_t b,
     }
 }
 
-static termage_status Halfblock_EmitSGR(Context *context, const ColorSpec *fg,
-                                        const ColorSpec *bg)
+static termage_status Halfblock_EmitSGR(Context *context, const HalfblockColorSpec *fg,
+                                        const HalfblockColorSpec *bg)
 {
     char seq[96];
     int length;
@@ -39132,14 +40476,14 @@ static termage_status Halfblock_EmitSGR(Context *context, const ColorSpec *fg,
     }
     else if (fg->mode == 256)
     {
-        length = snprintf(seq, sizeof seq, "\x1b[38;5;%u;48;5;%um",
-                          (unsigned)fg->idx, (unsigned)bg->idx);
+        length = snprintf(seq, sizeof seq, "\x1b[38;5;%u;48;5;%um", (unsigned)fg->idx,
+                          (unsigned)bg->idx);
     }
     else
     {
-        length = snprintf(seq, sizeof seq, "\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um",
-                          (unsigned)fg->r, (unsigned)fg->g, (unsigned)fg->b,
-                          (unsigned)bg->r, (unsigned)bg->g, (unsigned)bg->b);
+        length = snprintf(seq, sizeof seq, "\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um", (unsigned)fg->r,
+                          (unsigned)fg->g, (unsigned)fg->b, (unsigned)bg->r, (unsigned)bg->g,
+                          (unsigned)bg->b);
     }
 
     if (length < 0 || (size_t)length >= sizeof seq)
@@ -39150,7 +40494,7 @@ static termage_status Halfblock_EmitSGR(Context *context, const ColorSpec *fg,
     return Context_Emit(context, seq, (size_t)length);
 }
 
-static bool Halfblock_SpecEqual(const ColorSpec *a, const ColorSpec *b)
+static bool Halfblock_SpecEqual(const HalfblockColorSpec *a, const HalfblockColorSpec *b)
 {
     if (a->mode != b->mode)
     {
@@ -39163,61 +40507,6 @@ static bool Halfblock_SpecEqual(const ColorSpec *a, const ColorSpec *b)
     }
 
     return a->idx == b->idx;
-}
-
-static void Halfblock_AverageSpan(const Image *sample, uint32_t x0, uint32_t x1,
-                                  uint32_t y, uint8_t *outRgb)
-{
-    uint64_t sumR = 0;
-    uint64_t sumG = 0;
-    uint64_t sumB = 0;
-    uint64_t count = 0;
-    uint32_t x;
-    const uint8_t *row;
-
-    if (y >= sample->height)
-    {
-        y = sample->height - 1U;
-    }
-
-    if (x1 > sample->width)
-    {
-        x1 = sample->width;
-    }
-
-    if (x0 >= x1)
-    {
-        if (x0 >= sample->width)
-        {
-            x0 = sample->width - 1U;
-        }
-
-        x1 = x0 + 1U;
-    }
-
-    row = sample->pixels + (size_t)y * (size_t)sample->stride;
-
-    for (x = x0; x < x1; ++x)
-    {
-        const uint8_t *px = row + (size_t)x * 4U;
-
-        sumR += px[0];
-        sumG += px[1];
-        sumB += px[2];
-        count += 1ULL;
-    }
-
-    if (count == 0ULL)
-    {
-        outRgb[0] = 0;
-        outRgb[1] = 0;
-        outRgb[2] = 0;
-        return;
-    }
-
-    outRgb[0] = (uint8_t)((sumR + count / 2ULL) / count);
-    outRgb[1] = (uint8_t)((sumG + count / 2ULL) / count);
-    outRgb[2] = (uint8_t)((sumB + count / 2ULL) / count);
 }
 
 static int Halfblock_NormalizeDepth(const Context *context)
@@ -39234,8 +40523,7 @@ static int Halfblock_NormalizeDepth(const Context *context)
 
 static uint32_t Halfblock_PackRgb(const uint8_t *rgb)
 {
-    return ((uint32_t)rgb[0] << 16U) | ((uint32_t)rgb[1] << 8U) |
-           (uint32_t)rgb[2];
+    return ((uint32_t)rgb[0] << 16U) | ((uint32_t)rgb[1] << 8U) | (uint32_t)rgb[2];
 }
 
 static void Halfblock_Build256Lookup(Context *context)
@@ -39255,13 +40543,13 @@ static void Halfblock_Build256Lookup(Context *context)
         {
             for (b = 0U; b < 32U; ++b)
             {
-                ColorSpec spec;
+                HalfblockColorSpec spec;
                 uint8_t red = (uint8_t)((r * 255U + 15U) / 31U);
                 uint8_t green = (uint8_t)((g * 255U + 15U) / 31U);
                 uint8_t blue = (uint8_t)((b * 255U + 15U) / 31U);
                 size_t index = ((size_t)r << 10U) | ((size_t)g << 5U) | b;
 
-                Color_ToSpec256(red, green, blue, &spec);
+                CellCommon_Quantize256(red, green, blue, &spec.idx, NULL);
                 context->halfblock256Lookup[index] = spec.idx;
             }
         }
@@ -39270,9 +40558,8 @@ static void Halfblock_Build256Lookup(Context *context)
     context->halfblock256LookupReady = true;
 }
 
-static void Halfblock_ToSessionSpec(const Context *context, int depth,
-                                    uint8_t r, uint8_t g, uint8_t b,
-                                    ColorSpec *spec)
+static void Halfblock_ToSessionSpec(const Context *context, int depth, uint8_t r, uint8_t g,
+                                    uint8_t b, HalfblockColorSpec *spec)
 {
     spec->mode = (uint16_t)depth;
     spec->r = r;
@@ -39282,102 +40569,13 @@ static void Halfblock_ToSessionSpec(const Context *context, int depth,
 
     if (depth == 256 && context->halfblock256LookupReady)
     {
-        size_t index = ((size_t)(r >> 3U) << 10U) |
-                       ((size_t)(g >> 3U) << 5U) | (size_t)(b >> 3U);
+        size_t index = ((size_t)(r >> 3U) << 10U) | ((size_t)(g >> 3U) << 5U) | (size_t)(b >> 3U);
         spec->idx = context->halfblock256Lookup[index];
     }
     else
     {
         Halfblock_ToSpec(depth, r, g, b, spec);
     }
-}
-
-static bool Halfblock_CellEqual(const termage_cell *left,
-                                const termage_cell *right)
-{
-    return left->fg == right->fg && left->bg == right->bg;
-}
-
-static termage_status Halfblock_AppendSgr(Buffer *buffer,
-                                          const ColorSpec *fg,
-                                          const ColorSpec *bg)
-{
-    char sequence[96];
-    int length;
-
-    if (fg->mode == 16)
-    {
-        unsigned fgCode = fg->idx < 8U ? 30U + (unsigned)fg->idx
-                                       : 90U + (unsigned)(fg->idx - 8U);
-        unsigned bgCode = bg->idx < 8U ? 40U + (unsigned)bg->idx
-                                       : 100U + (unsigned)(bg->idx - 8U);
-
-        length = snprintf(sequence, sizeof sequence, "\x1b[%u;%um", fgCode,
-                          bgCode);
-    }
-    else if (fg->mode == 256)
-    {
-        length = snprintf(sequence, sizeof sequence,
-                          "\x1b[38;5;%u;48;5;%um", (unsigned)fg->idx,
-                          (unsigned)bg->idx);
-    }
-    else
-    {
-        length = snprintf(sequence, sizeof sequence,
-                          "\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um",
-                          (unsigned)fg->r, (unsigned)fg->g, (unsigned)fg->b,
-                          (unsigned)bg->r, (unsigned)bg->g, (unsigned)bg->b);
-    }
-
-    if (length < 0 || (size_t)length >= sizeof sequence)
-    {
-        return TERMAGE_STATUS_ENCODE;
-    }
-
-    if (!Buffer_Append(buffer, sequence, (size_t)length))
-    {
-        return TERMAGE_STATUS_OUT_OF_MEMORY;
-    }
-
-    return TERMAGE_STATUS_OK;
-}
-
-static termage_status Halfblock_AppendRelative(Buffer *buffer, char command,
-                                               uint32_t amount)
-{
-    if (amount == 0U)
-    {
-        return TERMAGE_STATUS_OK;
-    }
-
-    if (!Buffer_AppendCString(buffer, "\x1b[") ||
-        !Buffer_AppendU32(buffer, amount) || !Buffer_AppendByte(buffer,
-                                                                  (uint8_t)command))
-    {
-        return TERMAGE_STATUS_OUT_OF_MEMORY;
-    }
-
-    return TERMAGE_STATUS_OK;
-}
-
-static termage_status Halfblock_AppendMove(Buffer *buffer, uint32_t row,
-                                           uint32_t col)
-{
-    termage_status status;
-
-    if (!Buffer_AppendCString(buffer, "\x1b" "8"))
-    {
-        return TERMAGE_STATUS_OUT_OF_MEMORY;
-    }
-
-    status = Halfblock_AppendRelative(buffer, 'B', row - 1U);
-
-    if (status != TERMAGE_STATUS_OK)
-    {
-        return status;
-    }
-
-    return Halfblock_AppendRelative(buffer, 'C', col - 1U);
 }
 
 static void Halfblock_StopSession(Context *context)
@@ -39412,9 +40610,8 @@ static termage_status Halfblock_PrepareSession(Context *context)
     uint64_t cellCount64;
     size_t sampleBytes;
 
-    if (context == NULL || !context->rendererTargetValid ||
-        context->rendererTargetCellCols == 0U ||
-        context->rendererTargetCellRows == 0U)
+    if (context == NULL || !context->rendererTargetValid || context->rendererTargetCellCols == 0U
+        || context->rendererTargetCellRows == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -39432,38 +40629,32 @@ static termage_status Halfblock_PrepareSession(Context *context)
 
     sampleW64 = (uint64_t)context->rendererTargetCellCols * (uint64_t)cellW;
     sampleH64 = (uint64_t)context->rendererTargetCellRows * 2ULL;
-    cellCount64 = (uint64_t)context->rendererTargetCellCols *
-                  (uint64_t)context->rendererTargetCellRows;
+    cellCount64 =
+        (uint64_t)context->rendererTargetCellCols * (uint64_t)context->rendererTargetCellRows;
 
-    if (sampleW64 == 0ULL || sampleH64 == 0ULL ||
-        sampleW64 > TERMAGE_MAX_IMAGE_DIMENSION ||
-        sampleH64 > TERMAGE_MAX_IMAGE_DIMENSION ||
-        cellCount64 > TERMAGE_MAX_IMAGE_PIXELS ||
-        cellCount64 > SIZE_MAX / sizeof(termage_cell))
+    if (sampleW64 == 0ULL || sampleH64 == 0ULL || sampleW64 > TERMAGE_MAX_IMAGE_DIMENSION
+        || sampleH64 > TERMAGE_MAX_IMAGE_DIMENSION || cellCount64 > TERMAGE_MAX_IMAGE_PIXELS
+        || cellCount64 > SIZE_MAX / sizeof(termage_cell))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (sampleH64 > SIZE_MAX / (size_t)sampleW64 ||
-        (size_t)sampleW64 * (size_t)sampleH64 > TERMAGE_MAX_IMAGE_PIXELS ||
-        (size_t)sampleW64 * (size_t)sampleH64 > SIZE_MAX / 4U)
+    if (sampleH64 > SIZE_MAX / (size_t)sampleW64
+        || (size_t)sampleW64 * (size_t)sampleH64 > TERMAGE_MAX_IMAGE_PIXELS
+        || (size_t)sampleW64 * (size_t)sampleH64 > SIZE_MAX / 4U)
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
     sampleBytes = (size_t)sampleW64 * (size_t)sampleH64 * 4U;
 
-    context->halfblockCurrentCells = calloc((size_t)cellCount64,
-                                             sizeof(termage_cell));
-    context->halfblockPreviousCells = calloc((size_t)cellCount64,
-                                              sizeof(termage_cell));
+    context->halfblockCurrentCells = calloc((size_t)cellCount64, sizeof(termage_cell));
+    context->halfblockPreviousCells = calloc((size_t)cellCount64, sizeof(termage_cell));
 
-    if (context->halfblockCurrentCells == NULL ||
-        context->halfblockPreviousCells == NULL ||
-        !Buffer_InitLimited(&context->halfblockScaled, sampleBytes,
-                            TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES) ||
-        !Buffer_InitLimited(&context->halfblockFrame, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (context->halfblockCurrentCells == NULL || context->halfblockPreviousCells == NULL
+        || !Buffer_InitLimited(&context->halfblockScaled, sampleBytes,
+                               TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+        || !Buffer_InitLimited(&context->halfblockFrame, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Halfblock_StopSession(context);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -39495,8 +40686,7 @@ static termage_status Halfblock_PrepareSession(Context *context)
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Halfblock_ConvertSession(Context *context,
-                                               const Image *image)
+static termage_status Halfblock_ConvertSession(Context *context, const Image *image)
 {
     Image scaled;
     uint32_t row;
@@ -39511,18 +40701,14 @@ static termage_status Halfblock_ConvertSession(Context *context,
     }
 
     if (!Termage_SizeMul((size_t)context->halfblockSampleWidth,
-                         (size_t)context->halfblockSampleHeight,
-                         &context->halfblockScaled.count) ||
-        !Termage_SizeMul(context->halfblockScaled.count, 4U,
-                         &context->halfblockScaled.count))
+                         (size_t)context->halfblockSampleHeight, &context->halfblockScaled.count)
+        || !Termage_SizeMul(context->halfblockScaled.count, 4U, &context->halfblockScaled.count))
     {
         context->halfblockScaled.count = 0U;
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
-    status = Scale_BoxToBuffer(image, context->halfblockSampleWidth,
-                               context->halfblockSampleHeight,
-                               context->halfblockScaled.data,
-                               context->halfblockScaled.capacity);
+    status = Scale_BoxToBuffer(image, context->halfblockSampleWidth, context->halfblockSampleHeight,
+                               context->halfblockScaled.data, context->halfblockScaled.capacity);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -39536,6 +40722,10 @@ static termage_status Halfblock_ConvertSession(Context *context,
     scaled.height = context->halfblockSampleHeight;
     scaled.stride = context->halfblockSampleWidth * 4U;
     Composite_OverBg(&scaled, context->backgroundRgba);
+    if (context->cellDither == TERMAGE_CELL_DITHER_FS)
+    {
+        CellCommon_Dither(&scaled, Halfblock_NormalizeDepth(context));
+    }
 
     for (row = 0U; row < context->rendererTargetCellRows; ++row)
     {
@@ -39545,31 +40735,27 @@ static termage_status Halfblock_ConvertSession(Context *context,
         {
             uint8_t upper[3];
             uint8_t lower[3];
-            size_t cellIndex =
-                (size_t)row * (size_t)context->rendererTargetCellCols + col;
+            size_t cellIndex = (size_t)row * (size_t)context->rendererTargetCellCols + col;
             uint32_t x0 = col * cellW;
             uint32_t x1 = x0 + cellW;
 
-            Halfblock_AverageSpan(&scaled, x0, x1, row * 2U, upper);
-            Halfblock_AverageSpan(&scaled, x0, x1, row * 2U + 1U, lower);
-            context->halfblockCurrentCells[cellIndex].fg =
-                Halfblock_PackRgb(upper);
-            context->halfblockCurrentCells[cellIndex].bg =
-                Halfblock_PackRgb(lower);
+            CellCommon_AverageSpan(&scaled, x0, x1, row * 2U, upper);
+            CellCommon_AverageSpan(&scaled, x0, x1, row * 2U + 1U, lower);
+            context->halfblockCurrentCells[cellIndex].fg = Halfblock_PackRgb(upper);
+            context->halfblockCurrentCells[cellIndex].bg = Halfblock_PackRgb(lower);
         }
     }
 
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Halfblock_DrawSession(Context *context,
-                                            const Image *image)
+static termage_status Halfblock_DrawSession(Context *context, const Image *image)
 {
     size_t changed = 0U;
     bool dense;
     bool haveSgr = false;
-    ColorSpec lastFg;
-    ColorSpec lastBg;
+    HalfblockColorSpec lastFg;
+    HalfblockColorSpec lastBg;
     int depth;
     uint32_t row;
     termage_status status;
@@ -39587,16 +40773,9 @@ static termage_status Halfblock_DrawSession(Context *context,
     }
     else
     {
-        size_t index;
-
-        for (index = 0U; index < context->halfblockCellCount; ++index)
-        {
-            if (!Halfblock_CellEqual(&context->halfblockCurrentCells[index],
-                                     &context->halfblockPreviousCells[index]))
-            {
-                changed += 1U;
-            }
-        }
+        changed =
+            CellCommon_CountChanges(context->halfblockCurrentCells, context->halfblockPreviousCells,
+                                    context->halfblockCellCount);
     }
 
     context->halfblockChangedCells = (uint64_t)changed;
@@ -39608,9 +40787,8 @@ static termage_status Halfblock_DrawSession(Context *context,
         return TERMAGE_STATUS_OK;
     }
 
-    dense = !context->halfblockPreviousValid ||
-            (uint64_t)changed * 100ULL >=
-                (uint64_t)context->halfblockCellCount * 45ULL;
+    dense = !context->halfblockPreviousValid
+            || CellCommon_IsDense(changed, context->halfblockCellCount);
 
     if (dense)
     {
@@ -39635,12 +40813,12 @@ static termage_status Halfblock_DrawSession(Context *context,
             uint32_t start = col;
             size_t index;
 
-            if (!dense &&
-                Halfblock_CellEqual(
-                    &context->halfblockCurrentCells[(size_t)row *
-                                                         context->rendererTargetCellCols + col],
-                    &context->halfblockPreviousCells[(size_t)row *
-                                                          context->rendererTargetCellCols + col]))
+            if (!dense
+                && CellCommon_CellEqual(
+                    &context->halfblockCurrentCells[(size_t)row * context->rendererTargetCellCols
+                                                    + col],
+                    &context->halfblockPreviousCells[(size_t)row * context->rendererTargetCellCols
+                                                     + col]))
             {
                 col += 1U;
                 continue;
@@ -39648,12 +40826,15 @@ static termage_status Halfblock_DrawSession(Context *context,
 
             if (!dense)
             {
-                while (col < context->rendererTargetCellCols &&
-                       !Halfblock_CellEqual(
-                           &context->halfblockCurrentCells[(size_t)row *
-                                                                context->rendererTargetCellCols + col],
-                           &context->halfblockPreviousCells[(size_t)row *
-                                                                 context->rendererTargetCellCols + col]))
+                while (
+                    col < context->rendererTargetCellCols
+                    && !CellCommon_CellEqual(
+                        &context
+                             ->halfblockCurrentCells[(size_t)row * context->rendererTargetCellCols
+                                                     + col],
+                        &context
+                             ->halfblockPreviousCells[(size_t)row * context->rendererTargetCellCols
+                                                      + col]))
                 {
                     col += 1U;
                 }
@@ -39663,10 +40844,9 @@ static termage_status Halfblock_DrawSession(Context *context,
                 col = context->rendererTargetCellCols;
             }
 
-            status = Halfblock_AppendMove(
-                &context->halfblockFrame,
-                context->rendererTargetCellRow + row,
-                context->rendererTargetCellCol + start);
+            status = CellCommon_AppendMove(&context->halfblockFrame,
+                                           context->rendererTargetCellRow + row,
+                                           context->rendererTargetCellCol + start);
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -39676,12 +40856,11 @@ static termage_status Halfblock_DrawSession(Context *context,
             haveSgr = false;
 
             for (index = (size_t)row * context->rendererTargetCellCols + start;
-                 index < (size_t)row * context->rendererTargetCellCols + col;
-                 ++index)
+                 index < (size_t)row * context->rendererTargetCellCols + col; ++index)
             {
                 const termage_cell *cell = &context->halfblockCurrentCells[index];
-                ColorSpec fg;
-                ColorSpec bg;
+                HalfblockColorSpec fg;
+                HalfblockColorSpec bg;
 
                 fg.mode = (uint16_t)depth;
                 bg.mode = (uint16_t)depth;
@@ -39694,16 +40873,13 @@ static termage_status Halfblock_DrawSession(Context *context,
                 bg.b = (uint8_t)(cell->bg & 0xFFU);
                 bg.idx = 0U;
 
-                Halfblock_ToSessionSpec(context, depth, fg.r, fg.g, fg.b,
-                                        &fg);
-                Halfblock_ToSessionSpec(context, depth, bg.r, bg.g, bg.b,
-                                        &bg);
+                Halfblock_ToSessionSpec(context, depth, fg.r, fg.g, fg.b, &fg);
+                Halfblock_ToSessionSpec(context, depth, bg.r, bg.g, bg.b, &bg);
 
-                if (!haveSgr || !Halfblock_SpecEqual(&fg, &lastFg) ||
-                    !Halfblock_SpecEqual(&bg, &lastBg))
+                if (!haveSgr || !Halfblock_SpecEqual(&fg, &lastFg)
+                    || !Halfblock_SpecEqual(&bg, &lastBg))
                 {
-                    status = Halfblock_AppendSgr(&context->halfblockFrame, &fg,
-                                                 &bg);
+                    status = CellCommon_AppendSgr(&context->halfblockFrame, &fg, &bg);
 
                     if (status != TERMAGE_STATUS_OK)
                     {
@@ -39729,8 +40905,7 @@ static termage_status Halfblock_DrawSession(Context *context,
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    status = Context_Emit(context, context->halfblockFrame.data,
-                          context->halfblockFrame.count);
+    status = Context_Emit(context, context->halfblockFrame.data, context->halfblockFrame.count);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -39757,8 +40932,8 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
     uint32_t sampleH;
     uint32_t row;
     int depth;
-    ColorSpec lastFg;
-    ColorSpec lastBg;
+    HalfblockColorSpec lastFg;
+    HalfblockColorSpec lastBg;
     bool haveLast;
 
     /* Draw buffers into context->emitBuffer only. Caller flushes via
@@ -39841,10 +41016,14 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
     Composite_OverBg(sample, context->backgroundRgba);
 
     depth = Halfblock_NormalizeDepth(context);
+    if (context->cellDither == TERMAGE_CELL_DITHER_FS)
+    {
+        CellCommon_Dither(sample, depth);
+    }
 
-    /* Draw at the current cursor: no absolute CUP on row 0. A plain newline
-     * after every rendered row keeps the next row relative to the caller's
-     * cursor and avoids CUD/CUB clamping at the bottom of the screen. */
+    /* Each row starts at the caller's current column. Move back by the
+     * rendered width before moving down; placement offsets are relative to
+     * the image box and are not absolute screen coordinates. */
     haveLast = false;
     memset(&lastFg, 0, sizeof lastFg);
     memset(&lastBg, 0, sizeof lastBg);
@@ -39857,19 +41036,19 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
         {
             uint8_t upper[3];
             uint8_t lower[3];
-            ColorSpec fg;
-            ColorSpec bg;
+            HalfblockColorSpec fg;
+            HalfblockColorSpec bg;
             uint32_t x0 = col * cellW;
             uint32_t x1 = x0 + cellW;
 
-            Halfblock_AverageSpan(sample, x0, x1, row * 2U, upper);
-            Halfblock_AverageSpan(sample, x0, x1, row * 2U + 1U, lower);
+            CellCommon_AverageSpan(sample, x0, x1, row * 2U, upper);
+            CellCommon_AverageSpan(sample, x0, x1, row * 2U + 1U, lower);
 
             Halfblock_ToSpec(depth, upper[0], upper[1], upper[2], &fg);
             Halfblock_ToSpec(depth, lower[0], lower[1], lower[2], &bg);
 
-            if (!haveLast || !Halfblock_SpecEqual(&fg, &lastFg) ||
-                !Halfblock_SpecEqual(&bg, &lastBg))
+            if (!haveLast || !Halfblock_SpecEqual(&fg, &lastFg)
+                || !Halfblock_SpecEqual(&bg, &lastBg))
             {
                 status = Halfblock_EmitSGR(context, &fg, &bg);
 
@@ -39893,11 +41072,7 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
             }
         }
 
-        /* Reset SGR before the row newline. Many terminals implement BCE
-         * (background color erase): an active SGR background is extended to
-         * the right margin on LF, which looks like the image "bleeds" or
-         * blurs across the full terminal width past cellCols. */
-        status = Halfblock_EmitCString(context, "\x1b[0m\n");
+        status = Halfblock_EmitCString(context, "\x1b[0m");
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -39906,12 +41081,44 @@ static termage_status Halfblock_Draw(Context *context, const Image *image,
         }
 
         haveLast = false;
+
+        if (row + 1U < placeOut.cellRows)
+        {
+            char movement[64];
+            int length = snprintf(movement, sizeof movement,
+                                  "\x1b[%uD\x1b"
+                                  "D",
+                                  placeOut.cellCols);
+
+            if (length < 0 || (size_t)length >= sizeof movement)
+            {
+                Image_Destroy(sample);
+                return TERMAGE_STATUS_ENCODE;
+            }
+
+            status = Context_Emit(context, movement, (size_t)length);
+
+            if (status != TERMAGE_STATUS_OK)
+            {
+                Image_Destroy(sample);
+                return status;
+            }
+        }
+        else
+        {
+            status = Halfblock_EmitCString(context, "\n");
+
+            if (status != TERMAGE_STATUS_OK)
+            {
+                Image_Destroy(sample);
+                return status;
+            }
+        }
     }
 
     Image_Destroy(sample);
 
-    /* Each row already reset SGR before its newline. No extra cursor move;
-     * the caller's trailing newline owns final cursor parking. */
+    /* The trailing line feed preserves ordinary draw behavior. */
     return TERMAGE_STATUS_OK;
 }
 
@@ -39935,9 +41142,8 @@ static termage_status Halfblock_ClearScreen(Context *context)
     return Halfblock_EmitCString(context, "\x1b[H");
 }
 
-static termage_status Halfblock_ClearRegion(Context *context, uint32_t col,
-                                            uint32_t row, uint32_t cols,
-                                            uint32_t rows)
+static termage_status Halfblock_ClearRegion(Context *context, uint32_t col, uint32_t row,
+                                            uint32_t cols, uint32_t rows)
 {
     uint32_t r;
     termage_status status;
@@ -39990,17 +41196,15 @@ static termage_status Halfblock_DeleteAll(Context *context)
     return TERMAGE_STATUS_OK;
 }
 
-static const BackendVTable s_halfblockVTable = {
-    TERMAGE_PROTOCOL_HALFBLOCK,
-    Halfblock_Draw,
-    Halfblock_ClearScreen,
-    Halfblock_ClearRegion,
-    Halfblock_DeleteAll,
-    {false, false, false, false, false, false, false, true, false, false,
-     false, false, false},
-    Halfblock_PrepareSession,
-    Halfblock_StopSession
-};
+static const BackendVTable s_halfblockVTable = {TERMAGE_PROTOCOL_HALFBLOCK,
+                                                Halfblock_Draw,
+                                                Halfblock_ClearScreen,
+                                                Halfblock_ClearRegion,
+                                                Halfblock_DeleteAll,
+                                                {false, false, false, false, false, false, false,
+                                                 true, false, false, false, false, false, true},
+                                                Halfblock_PrepareSession,
+                                                Halfblock_StopSession};
 
 const BackendVTable *Halfblock_GetVTable(void)
 {
@@ -40020,8 +41224,7 @@ static termage_status Iterm2_EmitCString(Context *context, const char *text)
     return Context_Emit(context, text, strlen(text));
 }
 
-static termage_status Iterm2_EmitCUP(Context *context, uint32_t row,
-                                     uint32_t col)
+static termage_status Iterm2_EmitCUP(Context *context, uint32_t row, uint32_t col)
 {
     char seq[64];
     int length;
@@ -40080,10 +41283,24 @@ static bool Iterm2_Base64Size(size_t payloadSize, size_t *encodedSize)
     return true;
 }
 
-static bool Iterm2_OscFits(const Context *context,
-                           const Place_Result *placeOut,
-                           const termage_placement *placement,
-                           size_t payloadSize)
+static bool Iterm2_AppendDimensions(Buffer *buffer, const Place_Result *placeOut,
+                                    const termage_placement *placement)
+{
+    if (placement->cols == 0U && placement->rows == 0U)
+    {
+        return Buffer_AppendCString(buffer, "width=auto;height=auto;");
+    }
+
+    /* Cell units let the terminal anchor conversion at the image's screen
+     * cell, rather than assuming a pixel origin at zero. */
+    return Buffer_AppendCString(buffer, "width=") && Buffer_AppendU32(buffer, placeOut->cellCols)
+           && Buffer_AppendCString(buffer, ";height=")
+           && Buffer_AppendU32(buffer, placeOut->cellRows)
+           && Buffer_AppendByte(buffer, (uint8_t)';');
+}
+
+static bool Iterm2_OscFits(const Context *context, const Place_Result *placeOut,
+                           const termage_placement *placement, size_t payloadSize)
 {
     static const char kPrefix[] = "\x1b]1337;File=name=termage;size=";
     static const char kInline[] = ";inline=1;";
@@ -40093,16 +41310,21 @@ static bool Iterm2_OscFits(const Context *context,
     static const char kPreserve[] = "preserveAspectRatio=1:";
     size_t encodedSize;
     size_t total = 0U;
+    uint32_t displayWidth;
+    uint32_t displayHeight;
 
-    if (placeOut == NULL || placement == NULL || payloadSize > UINT32_MAX ||
-        !Iterm2_Base64Size(payloadSize, &encodedSize))
+    if (placeOut == NULL || placement == NULL || payloadSize > UINT32_MAX
+        || !Iterm2_Base64Size(payloadSize, &encodedSize))
     {
         return false;
     }
 
-    if (!Iterm2_AddSize(&total, sizeof kPrefix - 1U) ||
-        !Iterm2_AddSize(&total, Iterm2_U32Digits((uint32_t)payloadSize)) ||
-        !Iterm2_AddSize(&total, sizeof kInline - 1U))
+    displayWidth = placeOut->cellCols;
+    displayHeight = placeOut->cellRows;
+
+    if (!Iterm2_AddSize(&total, sizeof kPrefix - 1U)
+        || !Iterm2_AddSize(&total, Iterm2_U32Digits((uint32_t)payloadSize))
+        || !Iterm2_AddSize(&total, sizeof kInline - 1U))
     {
         return false;
     }
@@ -40114,17 +41336,17 @@ static bool Iterm2_OscFits(const Context *context,
             return false;
         }
     }
-    else if (!Iterm2_AddSize(&total, sizeof kWidth - 1U) ||
-             !Iterm2_AddSize(&total, Iterm2_U32Digits(placeOut->cellCols)) ||
-             !Iterm2_AddSize(&total, sizeof kHeight - 1U) ||
-             !Iterm2_AddSize(&total, Iterm2_U32Digits(placeOut->cellRows)) ||
-             !Iterm2_AddSize(&total, 1U))
+    else if (!Iterm2_AddSize(&total, sizeof kWidth - 1U)
+             || !Iterm2_AddSize(&total, Iterm2_U32Digits(displayWidth))
+             || !Iterm2_AddSize(&total, sizeof kHeight - 1U)
+             || !Iterm2_AddSize(&total, Iterm2_U32Digits(displayHeight))
+             || !Iterm2_AddSize(&total, 1U))
     {
         return false;
     }
 
-    if (!Iterm2_AddSize(&total, sizeof kPreserve - 1U) ||
-        !Iterm2_AddSize(&total, encodedSize) || !Iterm2_AddSize(&total, 2U))
+    if (!Iterm2_AddSize(&total, sizeof kPreserve - 1U) || !Iterm2_AddSize(&total, encodedSize)
+        || !Iterm2_AddSize(&total, 2U))
     {
         return false;
     }
@@ -40146,31 +41368,28 @@ static bool Iterm2_OscFits(const Context *context,
 
 static bool Iterm2_TargetGateProven(const Context *context)
 {
-    return context != NULL && context->protocolResolved &&
-           context->backend != NULL &&
-           context->backend->protocol == TERMAGE_PROTOCOL_ITERM2 &&
-           context->capabilities.iterm2Inline;
+    return context != NULL && context->protocolResolved && context->backend != NULL
+           && context->backend->protocol == TERMAGE_PROTOCOL_ITERM2
+           && context->capabilities.iterm2Inline;
 }
 
 static bool Iterm2_CanPassthrough(const Context *context, const Image *image,
-                                  const Place_Result *placeOut,
-                                  const termage_placement *placement)
+                                  const Place_Result *placeOut, const termage_placement *placement)
 {
-    if (context == NULL || image == NULL || placeOut == NULL ||
-        placement == NULL || image->sourceBytes == NULL ||
-        image->sourceSize == 0U || !Iterm2_TargetGateProven(context))
+    if (context == NULL || image == NULL || placeOut == NULL || placement == NULL
+        || image->sourceBytes == NULL || image->sourceSize == 0U
+        || !Iterm2_TargetGateProven(context))
     {
         return false;
     }
 
-    if (placement->offset_x_px != 0U || placement->offset_y_px != 0U ||
-        placeOut->outWpx != image->width || placeOut->outHpx != image->height)
+    if (placement->offset_x_px != 0U || placement->offset_y_px != 0U
+        || placeOut->outWpx != image->width || placeOut->outHpx != image->height)
     {
         return false;
     }
 
-    if (image->sourceFormat == ImageFormat_Png ||
-        image->sourceFormat == ImageFormat_Jpeg)
+    if (image->sourceFormat == ImageFormat_Png || image->sourceFormat == ImageFormat_Jpeg)
     {
         return Iterm2_OscFits(context, placeOut, placement, image->sourceSize);
     }
@@ -40202,15 +41421,14 @@ static termage_status Iterm2_PrepareSession(Context *context)
     uint64_t scaledBytes;
     int compressionLevel;
 
-    if (context == NULL || !context->rendererTargetValid ||
-        context->rendererTargetPixelWidth == 0U ||
-        context->rendererTargetPixelHeight == 0U)
+    if (context == NULL || !context->rendererTargetValid || context->rendererTargetPixelWidth == 0U
+        || context->rendererTargetPixelHeight == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    pixelCount = (uint64_t)context->rendererTargetPixelWidth *
-                 (uint64_t)context->rendererTargetPixelHeight;
+    pixelCount =
+        (uint64_t)context->rendererTargetPixelWidth * (uint64_t)context->rendererTargetPixelHeight;
 
     if (pixelCount > UINT64_MAX / 4ULL)
     {
@@ -40219,8 +41437,8 @@ static termage_status Iterm2_PrepareSession(Context *context)
 
     scaledBytes = pixelCount * 4ULL;
 
-    if (pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS ||
-        pixelCount > SIZE_MAX || scaledBytes > SIZE_MAX)
+    if (pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS || pixelCount > SIZE_MAX
+        || scaledBytes > SIZE_MAX)
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
@@ -40228,13 +41446,10 @@ static termage_status Iterm2_PrepareSession(Context *context)
     Iterm2_StopSession(context);
 
     if (!Buffer_InitLimited(&context->iterm2Scaled, (size_t)scaledBytes,
-                            TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES) ||
-        !Buffer_InitLimited(&context->iterm2Png, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES) ||
-        !Buffer_InitLimited(&context->iterm2Base64, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES) ||
-        !Buffer_InitLimited(&context->iterm2Osc, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+                            TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+        || !Buffer_InitLimited(&context->iterm2Png, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES)
+        || !Buffer_InitLimited(&context->iterm2Base64, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES)
+        || !Buffer_InitLimited(&context->iterm2Osc, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Iterm2_StopSession(context);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -40268,13 +41483,12 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
     const uint8_t *payload;
     size_t payloadSize;
     bool useGif;
-    bool useAutoSize;
     size_t pixelCount;
     Image scaled;
     termage_status status;
 
-    if (context == NULL || image == NULL || placement == NULL ||
-        placeOut == NULL || !context->iterm2SessionPrepared)
+    if (context == NULL || image == NULL || placement == NULL || placeOut == NULL
+        || !context->iterm2SessionPrepared)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -40287,19 +41501,14 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         return TERMAGE_STATUS_OK;
     }
 
-    useGif = Iterm2_TargetGateProven(context) &&
-             context->iterm2GifPassthrough &&
-             context->rendererSourceFinite &&
-             context->rendererSourceFormat == ImageFormat_Gif &&
-             context->rendererSourceBytes != NULL &&
-             context->rendererSourceSize > 0U &&
-             context->rendererSourceWidth == image->width &&
-             context->rendererSourceHeight == image->height &&
-             placeOut->outWpx == image->width &&
-             placeOut->outHpx == image->height &&
-             placement->offset_x_px == 0U && placement->offset_y_px == 0U &&
-             Iterm2_OscFits(context, placeOut, placement,
-                            context->rendererSourceSize);
+    useGif = Iterm2_TargetGateProven(context) && context->iterm2GifPassthrough
+             && context->rendererSourceFinite && context->rendererSourceFormat == ImageFormat_Gif
+             && context->rendererSourceBytes != NULL && context->rendererSourceSize > 0U
+             && context->rendererSourceWidth == image->width
+             && context->rendererSourceHeight == image->height && placeOut->outWpx == image->width
+             && placeOut->outHpx == image->height && placement->offset_x_px == 0U
+             && placement->offset_y_px == 0U
+             && Iterm2_OscFits(context, placeOut, placement, context->rendererSourceSize);
 
     if (useGif)
     {
@@ -40310,22 +41519,19 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
     }
     else
     {
-        if (!Termage_SizeMul((size_t)placeOut->outWpx,
-                             (size_t)placeOut->outHpx, &pixelCount))
+        if (!Termage_SizeMul((size_t)placeOut->outWpx, (size_t)placeOut->outHpx, &pixelCount))
         {
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
 
-        if (pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS ||
-            pixelCount > SIZE_MAX / 4U)
+        if (pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS || pixelCount > SIZE_MAX / 4U)
         {
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
 
         context->iterm2Scaled.count = pixelCount * 4U;
         status = Scale_BoxToBuffer(image, placeOut->outWpx, placeOut->outHpx,
-                                   context->iterm2Scaled.data,
-                                   context->iterm2Scaled.capacity);
+                                   context->iterm2Scaled.data, context->iterm2Scaled.capacity);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -40347,9 +41553,8 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
         Composite_OverBg(&scaled, context->backgroundRgba);
 
         Buffer_Clear(&context->iterm2Png);
-        status = PngEncode_RgbaToPngLevel(
-            scaled.pixels, scaled.width, scaled.height, scaled.stride,
-            context->iterm2PngCompressionLevel, &context->iterm2Png);
+        status = PngEncode_RgbaToPngLevel(scaled.pixels, scaled.width, scaled.height, scaled.stride,
+                                          context->iterm2PngCompressionLevel, &context->iterm2Png);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -40370,45 +41575,29 @@ static termage_status Iterm2_DrawSession(Context *context, const Image *image,
 
     Buffer_Clear(&context->iterm2Osc);
 
-    if (!Buffer_AppendCString(&context->iterm2Osc,
-                              "\x1b]1337;File=name=termage;size=") ||
-        payloadSize > UINT32_MAX ||
-        !Buffer_AppendU32(&context->iterm2Osc, (uint32_t)payloadSize) ||
-        !Buffer_AppendCString(&context->iterm2Osc, ";inline=1;"))
+    if (!Buffer_AppendCString(&context->iterm2Osc, "\x1b]1337;File=name=termage;size=")
+        || payloadSize > UINT32_MAX || !Buffer_AppendU32(&context->iterm2Osc, (uint32_t)payloadSize)
+        || !Buffer_AppendCString(&context->iterm2Osc, ";inline=1;"))
     {
         return TERMAGE_STATUS_ENCODE;
     }
 
-    useAutoSize = placement->cols == 0U && placement->rows == 0U;
-
-    if (useAutoSize)
-    {
-        if (!Buffer_AppendCString(&context->iterm2Osc,
-                                  "width=auto;height=auto;"))
-        {
-            return TERMAGE_STATUS_ENCODE;
-        }
-    }
-    else if (!Buffer_AppendCString(&context->iterm2Osc, "width=") ||
-            !Buffer_AppendU32(&context->iterm2Osc, placeOut->cellCols) ||
-            !Buffer_AppendCString(&context->iterm2Osc, ";height=") ||
-            !Buffer_AppendU32(&context->iterm2Osc, placeOut->cellRows) ||
-            !Buffer_AppendByte(&context->iterm2Osc, (uint8_t)';'))
+    if (!Iterm2_AppendDimensions(&context->iterm2Osc, placeOut, placement))
     {
         return TERMAGE_STATUS_ENCODE;
     }
 
-    if (!Buffer_AppendCString(&context->iterm2Osc,
-                              "preserveAspectRatio=1:") ||
-        !Buffer_Append(&context->iterm2Osc, context->iterm2Base64.data,
-                       context->iterm2Base64.count) ||
-        !Buffer_AppendCString(&context->iterm2Osc, "\x1b\\"))
+    if (!Buffer_AppendCString(&context->iterm2Osc, placement->preserve_aspect != 0
+                                                       ? "preserveAspectRatio=1:"
+                                                       : "preserveAspectRatio=0:")
+        || !Buffer_Append(&context->iterm2Osc, context->iterm2Base64.data,
+                          context->iterm2Base64.count)
+        || !Buffer_AppendCString(&context->iterm2Osc, "\x1b\\"))
     {
         return TERMAGE_STATUS_ENCODE;
     }
 
-    status = Context_Emit(context, context->iterm2Osc.data,
-                          context->iterm2Osc.count);
+    status = Context_Emit(context, context->iterm2Osc.data, context->iterm2Osc.count);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -40435,7 +41624,6 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
     bool pngReady = false;
     bool b64Ready = false;
     bool oscReady = false;
-    bool useAutoSize;
     bool useOriginal;
     const uint8_t *payload = NULL;
     size_t payloadSize = 0U;
@@ -40470,6 +41658,10 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
     placeIn.metrics.cell_height_px = cellH;
     placeIn.metrics.grid_cols = context->metrics.grid_cols;
     placeIn.metrics.grid_rows = context->metrics.grid_rows;
+    placeIn.windowPixelWidth = context->windowPixelWidth;
+    placeIn.windowPixelHeight = context->windowPixelHeight;
+    placeIn.windowGridCols = context->windowGridCols;
+    placeIn.windowGridRows = context->windowGridRows;
 
     if (context->rendererSubmitting && context->rendererTargetValid)
     {
@@ -40519,16 +41711,14 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
 
         Composite_OverBg(scaled, context->backgroundRgba);
 
-        if (!Buffer_InitLimited(&pngBuffer, 0U,
-                                TERMAGE_WRITER_MAX_PACKET_BYTES))
+        if (!Buffer_InitLimited(&pngBuffer, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
         {
             Image_Destroy(scaled);
             return TERMAGE_STATUS_ENCODE;
         }
 
         pngReady = true;
-        status = PngEncode_RgbaToPng(scaled->pixels, scaled->width,
-                                     scaled->height, scaled->stride,
+        status = PngEncode_RgbaToPng(scaled->pixels, scaled->width, scaled->height, scaled->stride,
                                      &pngBuffer);
         Image_Destroy(scaled);
         scaled = NULL;
@@ -40542,8 +41732,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         payloadSize = pngBuffer.count;
     }
 
-    if (!Buffer_InitLimited(&b64Buffer, 0U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&b64Buffer, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         status = TERMAGE_STATUS_ENCODE;
         goto cleanup;
@@ -40557,8 +41746,7 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         goto cleanup;
     }
 
-    if (!Buffer_InitLimited(&oscBuffer, 0U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&oscBuffer, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         status = TERMAGE_STATUS_ENCODE;
         goto cleanup;
@@ -40595,54 +41783,15 @@ static termage_status Iterm2_Draw(Context *context, const Image *image,
         goto cleanup;
     }
 
-    /* Natural placement (cols==0 and rows==0) → auto cell sizing. */
-    useAutoSize = (placement->cols == 0U && placement->rows == 0U);
-
-    if (useAutoSize)
+    if (!Iterm2_AppendDimensions(&oscBuffer, &placeOut, placement))
     {
-        if (!Buffer_AppendCString(&oscBuffer, "width=auto;height=auto;"))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
-    }
-    else
-    {
-        if (!Buffer_AppendCString(&oscBuffer, "width="))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
-
-        if (!Buffer_AppendU32(&oscBuffer, placeOut.cellCols))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
-
-        if (!Buffer_AppendCString(&oscBuffer, ";height="))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
-
-        if (!Buffer_AppendU32(&oscBuffer, placeOut.cellRows))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
-
-        if (!Buffer_AppendByte(&oscBuffer, (uint8_t)';'))
-        {
-            status = TERMAGE_STATUS_ENCODE;
-            goto cleanup;
-        }
+        status = TERMAGE_STATUS_ENCODE;
+        goto cleanup;
     }
 
-    /* Keep the generated-PNG serializer stable.  Pixel sizing already
-     * reflects placement->preserve_aspect; this field remains the historical
-     * iTerm2 transport contract for generated output. */
-    if (!Buffer_AppendCString(&oscBuffer, "preserveAspectRatio=1:"))
+    if (!Buffer_AppendCString(&oscBuffer, placement->preserve_aspect != 0
+                                              ? "preserveAspectRatio=1:"
+                                              : "preserveAspectRatio=0:"))
     {
         status = TERMAGE_STATUS_ENCODE;
         goto cleanup;
@@ -40706,9 +41855,8 @@ static termage_status Iterm2_ClearScreen(Context *context)
     return Iterm2_EmitCString(context, "\x1b[H");
 }
 
-static termage_status Iterm2_ClearRegion(Context *context, uint32_t col,
-                                         uint32_t row, uint32_t cols,
-                                         uint32_t rows)
+static termage_status Iterm2_ClearRegion(Context *context, uint32_t col, uint32_t row,
+                                         uint32_t cols, uint32_t rows)
 {
     uint32_t r;
     termage_status status;
@@ -40760,17 +41908,15 @@ static termage_status Iterm2_DeleteAll(Context *context)
     return TERMAGE_STATUS_OK;
 }
 
-static const BackendVTable s_iterm2VTable = {
-    TERMAGE_PROTOCOL_ITERM2,
-    Iterm2_Draw,
-    Iterm2_ClearScreen,
-    Iterm2_ClearRegion,
-    Iterm2_DeleteAll,
-    {false, false, false, false, false, true, false, false, false, false,
-     false, false, false},
-    Iterm2_PrepareSession,
-    Iterm2_StopSession
-};
+static const BackendVTable s_iterm2VTable = {TERMAGE_PROTOCOL_ITERM2,
+                                             Iterm2_Draw,
+                                             Iterm2_ClearScreen,
+                                             Iterm2_ClearRegion,
+                                             Iterm2_DeleteAll,
+                                             {false, false, false, false, false, true, false, false,
+                                              false, false, false, false, false, false},
+                                             Iterm2_PrepareSession,
+                                             Iterm2_StopSession};
 
 const BackendVTable *Iterm2_GetVTable(void)
 {
@@ -40778,8 +41924,7 @@ const BackendVTable *Iterm2_GetVTable(void)
 }
 
 /* ---- src/backends/kitty_graphics.c ---- */
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && \
-    !defined(_DEFAULT_SOURCE)
+#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 #if !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE)
@@ -40830,8 +41975,7 @@ static termage_status KittyGraphics_EmitCString(Context *context, const char *te
     return Context_Emit(context, text, strlen(text));
 }
 
-static termage_status KittyGraphics_EmitCUP(Context *context, uint32_t row,
-                                    uint32_t col)
+static termage_status KittyGraphics_EmitCUP(Context *context, uint32_t row, uint32_t col)
 {
     char seq[64];
     int length;
@@ -40860,12 +42004,10 @@ static int KittyGraphics_QuietMode(void)
 
 static bool KittyGraphics_IsRemote(void)
 {
-    static const char *const k_sshVariables[] = {
-        "SSH_TTY", "SSH_CONNECTION", "SSH_CLIENT"};
+    static const char *const k_sshVariables[] = {"SSH_TTY", "SSH_CONNECTION", "SSH_CLIENT"};
     size_t index;
 
-    for (index = 0U;
-         index < sizeof k_sshVariables / sizeof k_sshVariables[0]; ++index)
+    for (index = 0U; index < sizeof k_sshVariables / sizeof k_sshVariables[0]; ++index)
     {
         const char *value = getenv(k_sshVariables[index]);
 
@@ -40901,8 +42043,8 @@ static bool KittyGraphics_IsKonsole(void)
 {
     /* Konsole takes precedence over any Kitty/Ghostty markers that may also
      * be present (nested shells, forwarded env, or mis-exported variables). */
-    return KittyGraphics_EnvEquals("TERM_PROGRAM", "konsole") ||
-           KittyGraphics_EnvPresent("KONSOLE_VERSION");
+    return KittyGraphics_EnvEquals("TERM_PROGRAM", "konsole")
+           || KittyGraphics_EnvPresent("KONSOLE_VERSION");
 }
 
 static bool KittyGraphics_IsKittyTerminal(void)
@@ -40930,8 +42072,8 @@ static bool KittyGraphics_IsKittyTerminal(void)
 
 static bool KittyGraphics_IsGhostty(void)
 {
-    return KittyGraphics_EnvNonEmpty("GHOSTTY_RESOURCES_PATH") ||
-           KittyGraphics_EnvEquals("TERM_PROGRAM", "ghostty");
+    return KittyGraphics_EnvNonEmpty("GHOSTTY_RESOURCES_PATH")
+           || KittyGraphics_EnvEquals("TERM_PROGRAM", "ghostty");
 }
 
 /* File transport (t=f) is a local-path optimization. Only Kitty and Ghostty
@@ -40948,8 +42090,7 @@ static bool KittyGraphics_AllowsFileTransport(void)
     return KittyGraphics_IsKittyTerminal() || KittyGraphics_IsGhostty();
 }
 
-static struct timespec KittyGraphics_FileModificationTime(
-    const struct stat *fileStat)
+static struct timespec KittyGraphics_FileModificationTime(const struct stat *fileStat)
 {
 #if defined(__APPLE__)
     return fileStat->st_mtimespec;
@@ -40970,22 +42111,19 @@ static struct timespec KittyGraphics_FileChangeTime(const struct stat *fileStat)
 static bool KittyGraphics_TimestampsMatch(const struct timespec *actual,
                                           const struct timespec *expected)
 {
-    return actual->tv_sec == expected->tv_sec &&
-           actual->tv_nsec == expected->tv_nsec;
+    return actual->tv_sec == expected->tv_sec && actual->tv_nsec == expected->tv_nsec;
 }
 
-static bool KittyGraphics_FileStatMatches(const struct stat *actual,
-                                          const struct stat *expected)
+static bool KittyGraphics_FileStatMatches(const struct stat *actual, const struct stat *expected)
 {
     struct timespec actualModificationTime;
     struct timespec expectedModificationTime;
     struct timespec actualChangeTime;
     struct timespec expectedChangeTime;
 
-    if (actual == NULL || expected == NULL || !S_ISREG(actual->st_mode) ||
-        actual->st_dev != expected->st_dev ||
-        actual->st_ino != expected->st_ino ||
-        actual->st_size != expected->st_size)
+    if (actual == NULL || expected == NULL || !S_ISREG(actual->st_mode)
+        || actual->st_dev != expected->st_dev || actual->st_ino != expected->st_ino
+        || actual->st_size != expected->st_size)
     {
         return false;
     }
@@ -40995,29 +42133,24 @@ static bool KittyGraphics_FileStatMatches(const struct stat *actual,
     actualChangeTime = KittyGraphics_FileChangeTime(actual);
     expectedChangeTime = KittyGraphics_FileChangeTime(expected);
 
-    return KittyGraphics_TimestampsMatch(&actualModificationTime,
-                                         &expectedModificationTime) &&
-           KittyGraphics_TimestampsMatch(&actualChangeTime,
-                                         &expectedChangeTime);
+    return KittyGraphics_TimestampsMatch(&actualModificationTime, &expectedModificationTime)
+           && KittyGraphics_TimestampsMatch(&actualChangeTime, &expectedChangeTime);
 }
 
 /* Kitty t=f is resolved against the terminal process cwd, not the client
  * cwd. Relative paths therefore silently fail to display. */
-static bool KittyGraphics_LocalFilePath(const Image *image, char *out,
-                                        size_t outSize)
+static bool KittyGraphics_LocalFilePath(const Image *image, char *out, size_t outSize)
 {
-    static const uint8_t k_pngSignature[8] = {
-        0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
+    static const uint8_t k_pngSignature[8] = {0x89u, 0x50u, 0x4Eu, 0x47u,
+                                              0x0Du, 0x0Au, 0x1Au, 0x0Au};
     struct stat fileInfo;
     uint8_t signature[sizeof k_pngSignature];
     int descriptor;
     size_t offset = 0U;
 
-    if (image == NULL || out == NULL || outSize == 0U ||
-        image->sourcePath == NULL || image->sourceAbsolutePath == NULL ||
-        !image->sourceFileStatValid ||
-        realpath(image->sourcePath, out) == NULL ||
-        strcmp(out, image->sourceAbsolutePath) != 0)
+    if (image == NULL || out == NULL || outSize == 0U || image->sourcePath == NULL
+        || image->sourceAbsolutePath == NULL || !image->sourceFileStatValid
+        || realpath(image->sourcePath, out) == NULL || strcmp(out, image->sourceAbsolutePath) != 0)
     {
         return false;
     }
@@ -41025,8 +42158,7 @@ static bool KittyGraphics_LocalFilePath(const Image *image, char *out,
     /* The payload is base64 encoded, but reject control characters anyway so
      * a future non-base64 path transport cannot turn a retained path into an
      * escape sequence. */
-    for (const unsigned char *cursor = (const unsigned char *)out;
-         *cursor != '\0'; ++cursor)
+    for (const unsigned char *cursor = (const unsigned char *)out; *cursor != '\0'; ++cursor)
     {
         if (*cursor < 0x20u || *cursor == 0x7Fu)
         {
@@ -41041,10 +42173,10 @@ static bool KittyGraphics_LocalFilePath(const Image *image, char *out,
         return false;
     }
 
-    if (fstat(descriptor, &fileInfo) < 0 ||
-        !KittyGraphics_FileStatMatches(&fileInfo, &image->sourceFileStat) ||
-        fileInfo.st_size < (off_t)sizeof k_pngSignature ||
-        (uintmax_t)fileInfo.st_size > (uintmax_t)TERMAGE_MAX_FILE_BYTES)
+    if (fstat(descriptor, &fileInfo) < 0
+        || !KittyGraphics_FileStatMatches(&fileInfo, &image->sourceFileStat)
+        || fileInfo.st_size < (off_t)sizeof k_pngSignature
+        || (uintmax_t)fileInfo.st_size > (uintmax_t)TERMAGE_MAX_FILE_BYTES)
     {
         (void)close(descriptor);
         return false;
@@ -41052,8 +42184,7 @@ static bool KittyGraphics_LocalFilePath(const Image *image, char *out,
 
     while (offset < sizeof signature)
     {
-        ssize_t readCount = read(descriptor, signature + offset,
-                                 sizeof signature - offset);
+        ssize_t readCount = read(descriptor, signature + offset, sizeof signature - offset);
 
         if (readCount < 0)
         {
@@ -41075,8 +42206,7 @@ static bool KittyGraphics_LocalFilePath(const Image *image, char *out,
         offset += (size_t)readCount;
     }
 
-    if (close(descriptor) < 0 ||
-        memcmp(signature, k_pngSignature, sizeof k_pngSignature) != 0)
+    if (close(descriptor) < 0 || memcmp(signature, k_pngSignature, sizeof k_pngSignature) != 0)
     {
         return false;
     }
@@ -41086,8 +42216,8 @@ static bool KittyGraphics_LocalFilePath(const Image *image, char *out,
 
 static bool KittyGraphics_HasRetainedPng(const Image *image)
 {
-    return image != NULL && image->sourceFormat == ImageFormat_Png &&
-           image->sourceBytes != NULL && image->sourceSize > 0U;
+    return image != NULL && image->sourceFormat == ImageFormat_Png && image->sourceBytes != NULL
+           && image->sourceSize > 0U;
 }
 
 static uint32_t KittyGraphics_AllocId(Context *context)
@@ -41098,8 +42228,7 @@ static uint32_t KittyGraphics_AllocId(Context *context)
     return id;
 }
 
-static uint32_t KittyGraphics_FindOrAllocateId(Context *context, Image *image,
-                                               bool *isNew)
+static uint32_t KittyGraphics_FindOrAllocateId(Context *context, Image *image, bool *isNew)
 {
     uint32_t id;
 
@@ -41116,8 +42245,8 @@ static uint32_t KittyGraphics_FindOrAllocateId(Context *context, Image *image,
 }
 
 /* APC writer: ESC _ G <control>[;payload] ESC \ */
-static bool KittyGraphics_WriteCommand(Buffer *out, const char *control,
-                               const uint8_t *payload, size_t payloadLen)
+static bool KittyGraphics_WriteCommand(Buffer *out, const char *control, const uint8_t *payload,
+                                       size_t payloadLen)
 {
     if (out == NULL || control == NULL)
     {
@@ -41176,8 +42305,7 @@ static bool KittyGraphics_AppendI32(Buffer *out, int32_t value)
 }
 
 /* Build tightly-packed RGB (f=24) or RGBA (f=32) bytes from an Image. */
-static termage_status KittyGraphics_PackPixels(const Image *image, bool useRgb,
-                                       Buffer *out)
+static termage_status KittyGraphics_PackPixels(const Image *image, bool useRgb, Buffer *out)
 {
     uint32_t y;
     size_t rowBytes;
@@ -41188,15 +42316,13 @@ static termage_status KittyGraphics_PackPixels(const Image *image, bool useRgb,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (!Termage_SizeMul((size_t)image->width, useRgb ? 3U : 4U,
-                         &rowBytes) ||
-        !Termage_SizeMul(rowBytes, (size_t)image->height, &totalBytes))
+    if (!Termage_SizeMul((size_t)image->width, useRgb ? 3U : 4U, &rowBytes)
+        || !Termage_SizeMul(rowBytes, (size_t)image->height, &totalBytes))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    if (totalBytes == 0U ||
-        totalBytes > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
+    if (totalBytes == 0U || totalBytes > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES)
     {
         return TERMAGE_STATUS_IO;
     }
@@ -41208,8 +42334,7 @@ static termage_status KittyGraphics_PackPixels(const Image *image, bool useRgb,
 
     for (y = 0U; y < image->height; ++y)
     {
-        const uint8_t *row =
-            image->pixels + (size_t)y * (size_t)image->stride;
+        const uint8_t *row = image->pixels + (size_t)y * (size_t)image->stride;
 
         if (useRgb)
         {
@@ -41219,9 +42344,8 @@ static termage_status KittyGraphics_PackPixels(const Image *image, bool useRgb,
             {
                 const uint8_t *px = row + (size_t)x * 4U;
 
-                if (!Buffer_AppendByte(out, px[0]) ||
-                    !Buffer_AppendByte(out, px[1]) ||
-                    !Buffer_AppendByte(out, px[2]))
+                if (!Buffer_AppendByte(out, px[0]) || !Buffer_AppendByte(out, px[1])
+                    || !Buffer_AppendByte(out, px[2]))
                 {
                     return TERMAGE_STATUS_OUT_OF_MEMORY;
                 }
@@ -41253,13 +42377,11 @@ static termage_status KittyGraphics_PackPixels(const Image *image, bool useRgb,
  * Key order is part of the golden contract:
  *   a,f,s,v,t,i[,c,r,x,y,z][,U][,C][,m],q
  */
-static bool KittyGraphics_BuildTransmitControl(Buffer *ctrl, uint32_t format,
-                                       uint32_t width, uint32_t height,
-                                       uint32_t imageId, bool more,
-                                       bool withPlacement,
-                                       const Place_Result *place,
-                                       const termage_placement *placement,
-                                       bool unicodePlaceholders, int quiet)
+static bool KittyGraphics_BuildTransmitControl(Buffer *ctrl, uint32_t format, uint32_t width,
+                                               uint32_t height, uint32_t imageId, bool more,
+                                               bool withPlacement, const Place_Result *place,
+                                               const termage_placement *placement,
+                                               bool unicodePlaceholders, int quiet)
 {
     if (!Buffer_AppendCString(ctrl, "a=T,f="))
     {
@@ -41401,11 +42523,10 @@ static bool KittyGraphics_BuildTransmitControl(Buffer *ctrl, uint32_t format,
 /* Continuation / final chunk control. The protocol requires subsequent
  * chunks to carry only m (and q); repeating a=T restarts the image. Placement
  * keys ride on the last chunk together with q. */
-static bool KittyGraphics_BuildContinueControl(Buffer *ctrl, uint32_t imageId,
-                                       bool more, bool withPlacement,
-                                       const Place_Result *place,
-                                       const termage_placement *placement,
-                                       bool unicodePlaceholders, int quiet)
+static bool KittyGraphics_BuildContinueControl(Buffer *ctrl, uint32_t imageId, bool more,
+                                               bool withPlacement, const Place_Result *place,
+                                               const termage_placement *placement,
+                                               bool unicodePlaceholders, int quiet)
 {
     (void)imageId;
 
@@ -41433,8 +42554,8 @@ static bool KittyGraphics_BuildContinueControl(Buffer *ctrl, uint32_t imageId,
 
         if (placement->offset_x_px != 0U)
         {
-            if (!Buffer_AppendCString(ctrl, ",x=") ||
-                !Buffer_AppendU32(ctrl, placement->offset_x_px))
+            if (!Buffer_AppendCString(ctrl, ",x=")
+                || !Buffer_AppendU32(ctrl, placement->offset_x_px))
             {
                 return false;
             }
@@ -41442,8 +42563,8 @@ static bool KittyGraphics_BuildContinueControl(Buffer *ctrl, uint32_t imageId,
 
         if (placement->offset_y_px != 0U)
         {
-            if (!Buffer_AppendCString(ctrl, ",y=") ||
-                !Buffer_AppendU32(ctrl, placement->offset_y_px))
+            if (!Buffer_AppendCString(ctrl, ",y=")
+                || !Buffer_AppendU32(ctrl, placement->offset_y_px))
             {
                 return false;
             }
@@ -41451,8 +42572,8 @@ static bool KittyGraphics_BuildContinueControl(Buffer *ctrl, uint32_t imageId,
 
         if (placement->z_index != 0)
         {
-            if (!Buffer_AppendCString(ctrl, ",z=") ||
-                !KittyGraphics_AppendI32(ctrl, placement->z_index))
+            if (!Buffer_AppendCString(ctrl, ",z=")
+                || !KittyGraphics_AppendI32(ctrl, placement->z_index))
             {
                 return false;
             }
@@ -41460,8 +42581,7 @@ static bool KittyGraphics_BuildContinueControl(Buffer *ctrl, uint32_t imageId,
 
         if (unicodePlaceholders)
         {
-            if (!Buffer_AppendCString(ctrl, ",U=1") ||
-                !Buffer_AppendCString(ctrl, ",C=1"))
+            if (!Buffer_AppendCString(ctrl, ",U=1") || !Buffer_AppendCString(ctrl, ",C=1"))
             {
                 return false;
             }
@@ -41498,59 +42618,53 @@ static bool KittyGraphics_BuildContinueControl(Buffer *ctrl, uint32_t imageId,
     return KittyGraphics_AppendI32(ctrl, quiet);
 }
 
-static bool KittyGraphics_BuildFileControl(Buffer *ctrl, uint32_t imageId,
-                                           bool withPlacement,
+static bool KittyGraphics_BuildFileControl(Buffer *ctrl, uint32_t imageId, bool withPlacement,
                                            const Place_Result *place,
                                            const termage_placement *placement,
                                            bool unicodePlaceholders, int quiet)
 {
-    if (!Buffer_AppendCString(ctrl, "a=T,f=100,t=f,i=") ||
-        !Buffer_AppendU32(ctrl, imageId))
+    if (!Buffer_AppendCString(ctrl, "a=T,f=100,t=f,i=") || !Buffer_AppendU32(ctrl, imageId))
     {
         return false;
     }
 
     if (withPlacement && place != NULL && placement != NULL)
     {
-        if (!Buffer_AppendCString(ctrl, ",c=") ||
-            !Buffer_AppendU32(ctrl, place->cellCols) ||
-            !Buffer_AppendCString(ctrl, ",r=") ||
-            !Buffer_AppendU32(ctrl, place->cellRows))
+        if (!Buffer_AppendCString(ctrl, ",c=") || !Buffer_AppendU32(ctrl, place->cellCols)
+            || !Buffer_AppendCString(ctrl, ",r=") || !Buffer_AppendU32(ctrl, place->cellRows))
         {
             return false;
         }
 
-        if (placement->offset_x_px != 0U &&
-            (!Buffer_AppendCString(ctrl, ",x=") ||
-             !Buffer_AppendU32(ctrl, placement->offset_x_px)))
+        if (placement->offset_x_px != 0U
+            && (!Buffer_AppendCString(ctrl, ",x=")
+                || !Buffer_AppendU32(ctrl, placement->offset_x_px)))
         {
             return false;
         }
 
-        if (placement->offset_y_px != 0U &&
-            (!Buffer_AppendCString(ctrl, ",y=") ||
-             !Buffer_AppendU32(ctrl, placement->offset_y_px)))
+        if (placement->offset_y_px != 0U
+            && (!Buffer_AppendCString(ctrl, ",y=")
+                || !Buffer_AppendU32(ctrl, placement->offset_y_px)))
         {
             return false;
         }
 
-        if (placement->z_index != 0 &&
-            (!Buffer_AppendCString(ctrl, ",z=") ||
-             !KittyGraphics_AppendI32(ctrl, placement->z_index)))
+        if (placement->z_index != 0
+            && (!Buffer_AppendCString(ctrl, ",z=")
+                || !KittyGraphics_AppendI32(ctrl, placement->z_index)))
         {
             return false;
         }
 
-        if (unicodePlaceholders &&
-            (!Buffer_AppendCString(ctrl, ",U=1") ||
-             !Buffer_AppendCString(ctrl, ",C=1")))
+        if (unicodePlaceholders
+            && (!Buffer_AppendCString(ctrl, ",U=1") || !Buffer_AppendCString(ctrl, ",C=1")))
         {
             return false;
         }
     }
 
-    if (!Buffer_AppendCString(ctrl, ",q=") ||
-        !KittyGraphics_AppendI32(ctrl, quiet))
+    if (!Buffer_AppendCString(ctrl, ",q=") || !KittyGraphics_AppendI32(ctrl, quiet))
     {
         return false;
     }
@@ -41558,10 +42672,10 @@ static bool KittyGraphics_BuildFileControl(Buffer *ctrl, uint32_t imageId,
     return true;
 }
 
-static termage_status KittyGraphics_TransmitFile(
-    Buffer *out, const char *path, uint32_t imageId,
-    const Place_Result *place, const termage_placement *placement,
-    bool unicodePlaceholders, int quiet)
+static termage_status KittyGraphics_TransmitFile(Buffer *out, const char *path, uint32_t imageId,
+                                                 const Place_Result *place,
+                                                 const termage_placement *placement,
+                                                 bool unicodePlaceholders, int quiet)
 {
     Buffer pathPayload;
     Buffer ctrl;
@@ -41581,8 +42695,8 @@ static termage_status KittyGraphics_TransmitFile(
 
     pathReady = true;
 
-    if (!Base64_Encode(&pathPayload, (const uint8_t *)path, strlen(path)) ||
-        pathPayload.count > TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64)
+    if (!Base64_Encode(&pathPayload, (const uint8_t *)path, strlen(path))
+        || pathPayload.count > TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64)
     {
         status = TERMAGE_STATUS_ENCODE;
         goto done;
@@ -41596,16 +42710,16 @@ static termage_status KittyGraphics_TransmitFile(
 
     ctrlReady = true;
 
-    if (!KittyGraphics_BuildFileControl(&ctrl, imageId, true, place,
-                                        placement, unicodePlaceholders, quiet) ||
-        !Buffer_AppendByte(&ctrl, 0U))
+    if (!KittyGraphics_BuildFileControl(&ctrl, imageId, true, place, placement, unicodePlaceholders,
+                                        quiet)
+        || !Buffer_AppendByte(&ctrl, 0U))
     {
         status = TERMAGE_STATUS_ENCODE;
         goto done;
     }
 
-    if (!KittyGraphics_WriteCommand(out, (const char *)ctrl.data,
-                                    pathPayload.data, pathPayload.count))
+    if (!KittyGraphics_WriteCommand(out, (const char *)ctrl.data, pathPayload.data,
+                                    pathPayload.count))
     {
         status = TERMAGE_STATUS_OUT_OF_MEMORY;
         goto done;
@@ -41627,11 +42741,12 @@ done:
 
 /* Chunk raw bytes into ≤ 4096-char base64 APC frames. Placement keys go on
  * the last chunk only. Entire stream is appended to `out` (atomic emit). */
-static termage_status KittyGraphics_TransmitChunked(
-    Buffer *out, const uint8_t *raw, size_t rawLen, uint32_t format,
-    uint32_t width, uint32_t height, uint32_t imageId,
-    const Place_Result *place, const termage_placement *placement,
-    bool unicodePlaceholders, int quiet)
+static termage_status KittyGraphics_TransmitChunked(Buffer *out, const uint8_t *raw, size_t rawLen,
+                                                    uint32_t format, uint32_t width,
+                                                    uint32_t height, uint32_t imageId,
+                                                    const Place_Result *place,
+                                                    const termage_placement *placement,
+                                                    bool unicodePlaceholders, int quiet)
 {
     size_t offset = 0U;
     bool first = true;
@@ -41641,8 +42756,7 @@ static termage_status KittyGraphics_TransmitChunked(
     bool ctrlReady = false;
     termage_status status = TERMAGE_STATUS_OK;
 
-    if (!Buffer_InitLimited(&b64Chunk,
-                            TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64 + 16U,
+    if (!Buffer_InitLimited(&b64Chunk, TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64 + 16U,
                             TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_B64 + 16U))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -41663,9 +42777,8 @@ static termage_status KittyGraphics_TransmitChunked(
     {
         Buffer_Clear(&ctrl);
 
-        if (!KittyGraphics_BuildTransmitControl(&ctrl, format, width, height, imageId,
-                                        false, true, place, placement,
-                                        unicodePlaceholders, quiet))
+        if (!KittyGraphics_BuildTransmitControl(&ctrl, format, width, height, imageId, false, true,
+                                                place, placement, unicodePlaceholders, quiet))
         {
             status = TERMAGE_STATUS_ENCODE;
             goto done;
@@ -41712,9 +42825,9 @@ static termage_status KittyGraphics_TransmitChunked(
 
         if (first)
         {
-            if (!KittyGraphics_BuildTransmitControl(
-                    &ctrl, format, width, height, imageId, more, withPlacement,
-                    place, placement, unicodePlaceholders, quiet))
+            if (!KittyGraphics_BuildTransmitControl(&ctrl, format, width, height, imageId, more,
+                                                    withPlacement, place, placement,
+                                                    unicodePlaceholders, quiet))
             {
                 status = TERMAGE_STATUS_ENCODE;
                 goto done;
@@ -41724,9 +42837,8 @@ static termage_status KittyGraphics_TransmitChunked(
         }
         else
         {
-            if (!KittyGraphics_BuildContinueControl(&ctrl, imageId, more, withPlacement,
-                                            place, placement,
-                                            unicodePlaceholders, quiet))
+            if (!KittyGraphics_BuildContinueControl(&ctrl, imageId, more, withPlacement, place,
+                                                    placement, unicodePlaceholders, quiet))
             {
                 status = TERMAGE_STATUS_ENCODE;
                 goto done;
@@ -41741,7 +42853,7 @@ static termage_status KittyGraphics_TransmitChunked(
         }
 
         if (!KittyGraphics_WriteCommand(out, (const char *)ctrl.data, b64Chunk.data,
-                                b64Chunk.count))
+                                        b64Chunk.count))
         {
             status = TERMAGE_STATUS_OUT_OF_MEMORY;
             goto done;
@@ -41848,18 +42960,16 @@ static bool KittyGraphics_AppendCoordinate(Buffer *out, uint32_t value)
 static bool KittyGraphics_AppendColor(Buffer *out, uint32_t imageId)
 {
     char color[64];
-    int length = snprintf(color, sizeof color, "\x1b[38;2;%u;%u;%um",
-                          (imageId >> 16U) & 0xFFU,
+    int length = snprintf(color, sizeof color, "\x1b[38;2;%u;%u;%um", (imageId >> 16U) & 0xFFU,
                           (imageId >> 8U) & 0xFFU, imageId & 0xFFU);
 
-    return length >= 0 && (size_t)length < sizeof color &&
-           Buffer_Append(out, color, (size_t)length);
+    return length >= 0 && (size_t)length < sizeof color
+           && Buffer_Append(out, color, (size_t)length);
 }
 
 /* Emit a U=1 placeholder grid relative to the current cursor. */
-static termage_status KittyGraphics_EmitPlaceholders(Buffer *out,
-                                             const Place_Result *place,
-                                             uint32_t imageId)
+static termage_status KittyGraphics_EmitPlaceholders(Buffer *out, const Place_Result *place,
+                                                     uint32_t imageId)
 {
     uint32_t row;
 
@@ -41880,10 +42990,10 @@ static termage_status KittyGraphics_EmitPlaceholders(Buffer *out,
                 return TERMAGE_STATUS_OUT_OF_MEMORY;
             }
 
-            if (!KittyGraphics_AppendCoordinate(out, row) ||
-                !KittyGraphics_AppendCoordinate(out, col) ||
-                (imageId > 0x00FFFFFFU &&
-                 !KittyGraphics_AppendDiacriticIndex(out, imageId >> 24U)))
+            if (!KittyGraphics_AppendCoordinate(out, row)
+                || !KittyGraphics_AppendCoordinate(out, col)
+                || (imageId > 0x00FFFFFFU
+                    && !KittyGraphics_AppendDiacriticIndex(out, imageId >> 24U)))
             {
                 return TERMAGE_STATUS_OUT_OF_MEMORY;
             }
@@ -41916,7 +43026,7 @@ static uint32_t KittyGraphics_ClampDim(uint32_t value)
 static termage_status KittyGraphics_DeleteAll(Context *context);
 
 static termage_status KittyGraphics_Draw(Context *context, const Image *imageConst,
-                                 const termage_placement *placement)
+                                         const termage_placement *placement)
 {
     Image *image;
     Place_Input placeIn;
@@ -41960,9 +43070,9 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     image = (Image *)imageConst;
 
     quiet = KittyGraphics_QuietMode();
-    useOriginalPng = KittyGraphics_HasRetainedPng(image) &&
-                     image->width <= TERMAGE_KITTY_GRAPHICS_MAX_DIM &&
-                     image->height <= TERMAGE_KITTY_GRAPHICS_MAX_DIM;
+    useOriginalPng = KittyGraphics_HasRetainedPng(image)
+                     && image->width <= TERMAGE_KITTY_GRAPHICS_MAX_DIM
+                     && image->height <= TERMAGE_KITTY_GRAPHICS_MAX_DIM;
 
     cellW = context->metrics.cell_width_px;
     cellH = context->metrics.cell_height_px;
@@ -42018,10 +43128,8 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     placeOut.outHpx = outH;
 
     memset(absolutePath, 0, sizeof absolutePath);
-    useFile = useOriginalPng && !KittyGraphics_IsRemote() &&
-              KittyGraphics_AllowsFileTransport() &&
-              KittyGraphics_LocalFilePath(image, absolutePath,
-                                          sizeof absolutePath);
+    useFile = useOriginalPng && !KittyGraphics_IsRemote() && KittyGraphics_AllowsFileTransport()
+              && KittyGraphics_LocalFilePath(image, absolutePath, sizeof absolutePath);
 
     transmitW = outW;
     transmitH = outH;
@@ -42061,8 +43169,7 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
             format = 32U;
         }
 
-        if (!Buffer_InitLimited(&rawBuffer, 0U,
-                                TERMAGE_WRITER_MAX_PACKET_BYTES))
+        if (!Buffer_InitLimited(&rawBuffer, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
         {
             Image_Destroy(scaled);
             return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -42081,24 +43188,20 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
          * another value compares sizes. */
         pngThreshold = getenv("TERMAGE_KITTY_GRAPHICS_PNG_THRESHOLD");
 
-        if (pngThreshold == NULL || pngThreshold[0] != '0' ||
-            pngThreshold[1] != '\0')
+        if (pngThreshold == NULL || pngThreshold[0] != '0' || pngThreshold[1] != '\0')
         {
-            if (!Buffer_InitLimited(&pngBuffer, 0U,
-                                    TERMAGE_WRITER_MAX_PACKET_BYTES))
+            if (!Buffer_InitLimited(&pngBuffer, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
             {
                 status = TERMAGE_STATUS_OUT_OF_MEMORY;
                 goto cleanup;
             }
 
             pngReady = true;
-            status = PngEncode_RgbaToPng(scaled->pixels, scaled->width,
-                                         scaled->height, scaled->stride,
-                                         &pngBuffer);
+            status = PngEncode_RgbaToPng(scaled->pixels, scaled->width, scaled->height,
+                                         scaled->stride, &pngBuffer);
 
-            if (status == TERMAGE_STATUS_OK &&
-                pngBuffer.count > 0U &&
-                pngBuffer.count < rawBuffer.count)
+            if (status == TERMAGE_STATUS_OK && pngBuffer.count > 0U
+                && pngBuffer.count < rawBuffer.count)
             {
                 usePng = true;
                 format = 100U;
@@ -42155,14 +43258,12 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
     {
         size_t initialCapacity = 256U;
 
-        if (!useFile && payloadLen < (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES -
-                              256U)
+        if (!useFile && payloadLen < (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES - 256U)
         {
             initialCapacity = payloadLen + 256U;
         }
 
-        if (!Buffer_InitLimited(&stream, initialCapacity,
-                                TERMAGE_WRITER_MAX_PACKET_BYTES))
+        if (!Buffer_InitLimited(&stream, initialCapacity, TERMAGE_WRITER_MAX_PACKET_BYTES))
         {
             status = TERMAGE_STATUS_OUT_OF_MEMORY;
             goto cleanup;
@@ -42173,9 +43274,8 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
 
     if (useFile)
     {
-        status = KittyGraphics_TransmitFile(
-            &stream, absolutePath, imageId, &placeOut, placement,
-            unicodePlaceholders, quiet);
+        status = KittyGraphics_TransmitFile(&stream, absolutePath, imageId, &placeOut, placement,
+                                            unicodePlaceholders, quiet);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -42184,16 +43284,16 @@ static termage_status KittyGraphics_Draw(Context *context, const Image *imageCon
              * never make a valid image draw fail: send the retained PNG. */
             Buffer_Clear(&stream);
             useFile = false;
-            status = KittyGraphics_TransmitChunked(
-                &stream, payload, payloadLen, format, transmitW, transmitH,
-                imageId, &placeOut, placement, unicodePlaceholders, quiet);
+            status = KittyGraphics_TransmitChunked(&stream, payload, payloadLen, format, transmitW,
+                                                   transmitH, imageId, &placeOut, placement,
+                                                   unicodePlaceholders, quiet);
         }
     }
     else
     {
-        status = KittyGraphics_TransmitChunked(
-            &stream, payload, payloadLen, format, transmitW, transmitH, imageId,
-            &placeOut, placement, unicodePlaceholders, quiet);
+        status = KittyGraphics_TransmitChunked(&stream, payload, payloadLen, format, transmitW,
+                                               transmitH, imageId, &placeOut, placement,
+                                               unicodePlaceholders, quiet);
     }
 
     if (status != TERMAGE_STATUS_OK)
@@ -42286,8 +43386,8 @@ termage_status KittyGraphics_DestroyImage(Context *context, Image *image)
         return TERMAGE_STATUS_OK;
     }
 
-    length = snprintf(control, sizeof control, "a=d,d=i,i=%u,q=%d", imageId,
-                      KittyGraphics_QuietMode());
+    length =
+        snprintf(control, sizeof control, "a=d,d=i,i=%u,q=%d", imageId, KittyGraphics_QuietMode());
 
     if (length < 0 || (size_t)length >= sizeof control)
     {
@@ -42350,9 +43450,8 @@ static termage_status KittyGraphics_ClearScreen(Context *context)
     return KittyGraphics_EmitCString(context, "\x1b[H");
 }
 
-static termage_status KittyGraphics_ClearRegion(Context *context, uint32_t col,
-                                        uint32_t row, uint32_t cols,
-                                        uint32_t rows)
+static termage_status KittyGraphics_ClearRegion(Context *context, uint32_t col, uint32_t row,
+                                                uint32_t cols, uint32_t rows)
 {
     Buffer cmd;
     termage_status status;
@@ -42374,9 +43473,8 @@ static termage_status KittyGraphics_ClearRegion(Context *context, uint32_t col,
     quiet = KittyGraphics_QuietMode();
 
     /* Region image delete (d=r) with 1-based cell origin X/Y and size W/H. */
-    length = snprintf(control, sizeof control,
-                      "a=d,d=r,X=%u,Y=%u,W=%u,H=%u,q=%d", col, row, cols, rows,
-                      quiet);
+    length = snprintf(control, sizeof control, "a=d,d=r,X=%u,Y=%u,W=%u,H=%u,q=%d", col, row, cols,
+                      rows, quiet);
 
     if (length < 0 || (size_t)length >= sizeof control)
     {
@@ -42459,12 +43557,10 @@ static termage_status KittyGraphics_DeleteAll(Context *context)
 
     status = TERMAGE_STATUS_OK;
 
-    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
-         entry = entry->nextContext)
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL; entry = entry->nextContext)
     {
         char control[64];
-        int length = snprintf(control, sizeof control,
-                              "a=d,d=i,i=%u,q=%d", entry->id, quiet);
+        int length = snprintf(control, sizeof control, "a=d,d=i,i=%u,q=%d", entry->id, quiet);
 
         if (length < 0 || (size_t)length >= sizeof control)
         {
@@ -42501,12 +43597,10 @@ static const BackendVTable s_kittyGraphicsVTable = {
     KittyGraphics_ClearRegion,
     KittyGraphics_DeleteAll,
     /* basic, anim, partial, file, sixel, iterm2, multipart, truecolor, sync,
-     * composition, placementIds, sharedMemory, zlib */
-    {true, true, true, true, false, false, false, true, false, true, true,
-     false, true},
+     * composition, placementIds, sharedMemory, zlib, cellText */
+    {true, true, true, true, false, false, false, true, false, true, true, false, true, false},
     NULL,
-    NULL
-};
+    NULL};
 
 const BackendVTable *KittyGraphics_GetVTable(void)
 {
@@ -44442,13 +45536,15 @@ static const BackendVTable s_noneBackend = {
     Backend_StubClearRegion,
     Backend_StubDeleteAll,
     {false, false, false, false, false, false, false, false, false, false,
-     false, false, false},
+     false, false, false, false},
     NULL,
     NULL
 };
 
 /* Real backend vtables (implemented in later waves). */
 extern const BackendVTable *Halfblock_GetVTable(void);
+extern const BackendVTable *Blockfit_GetVTable(void);
+extern const BackendVTable *DotCell_GetVTable(void);
 extern const BackendVTable *Sixel_GetVTable(void);
 extern const BackendVTable *Iterm2_GetVTable(void);
 extern const BackendVTable *KittyGraphics_GetVTable(void);
@@ -44461,20 +45557,23 @@ const BackendVTable *Backend_Get(termage_protocol protocol)
         return &s_noneBackend;
     case TERMAGE_PROTOCOL_HALFBLOCK:
         return Halfblock_GetVTable();
+    case TERMAGE_PROTOCOL_BLOCKFIT:
+        return Blockfit_GetVTable();
     case TERMAGE_PROTOCOL_SIXEL:
         return Sixel_GetVTable();
     case TERMAGE_PROTOCOL_ITERM2:
         return Iterm2_GetVTable();
     case TERMAGE_PROTOCOL_KITTY_GRAPHICS:
         return KittyGraphics_GetVTable();
+    case TERMAGE_PROTOCOL_DOT_CELL:
+        return DotCell_GetVTable();
     default:
         return NULL;
     }
 }
 
 /* ---- src/backends/sixel.c ---- */
-#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && \
-    !defined(_DEFAULT_SOURCE)
+#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && !defined(_DEFAULT_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 
@@ -44490,20 +45589,21 @@ const BackendVTable *Backend_Get(termage_protocol protocol)
  * Band alignment (Konsole gray-line fix):
  *   SIXEL encodes pixels in 6-row bands. Konsole expands a short final band
  *   to six rows and initializes unwritten pixels to palette index 0, which
- *   often appears as a gray bar under the image. termage therefore chooses a
- *   final content raster height that is a multiple of 6 and at or below the
- *   Place_Compute height (round down), then scales real image content into
- *   that box. No synthetic background/black pad rows are appended.
+ *   often appears as a gray bar under the image. termage therefore emits
+ *   only complete six-row bands. Aspect-preserving placements round content
+ *   down and scale into that box. No background/black pad rows are appended.
  *
  *   Tiny placements (requested height 1..5): one full band (height 6) of
  *   scaled content is emitted so every band row is real pixels. Width stays
  *   within the placement bound (slight vertical stretch is preferred over a
  *   black strip or a gray Konsole fill).
  *
- *   When height is reduced to align, width is scaled proportionally from the
- *   placement size (round-nearest, clamped to [1, placeW]) so aspect stays
- *   close and never exceeds placement bounds. Down-align never grows past
- *   TERMAGE_MAX_IMAGE_DIMENSION, so near-limit images still draw.
+ *   For an explicit stretched box, reducing width or height exposes the
+ *   terminal background. Render its full width/height, then repeat the last
+ *   palette row to complete the final band. This can extend by at most five
+ *   pixels below the requested box; callers placing adjacent graphics need a
+ *   gutter. Near resource limits, use the historical down-aligned path.
+ *   Other placements retain proportional down-alignment within their bounds.
  *
  *   Declared raster H always equals the encoded pixel buffer height and is
  *   divisible by 6; scroll/cursor compensation uses that same height.
@@ -44537,9 +45637,8 @@ static uint32_t Sixel_BandAlignHeight(uint32_t requestedHeight)
 
 /* Width paired with Sixel_BandAlignHeight. Keeps placement width on tiny
  * upscale; otherwise scales proportionally and clamps to [1, placeW]. */
-static uint32_t Sixel_BandAlignWidth(uint32_t requestedWidth,
-                                    uint32_t requestedHeight,
-                                    uint32_t alignedHeight)
+static uint32_t Sixel_BandAlignWidth(uint32_t requestedWidth, uint32_t requestedHeight,
+                                     uint32_t alignedHeight)
 {
     uint64_t scaled;
 
@@ -44559,9 +45658,8 @@ static uint32_t Sixel_BandAlignWidth(uint32_t requestedWidth,
         return requestedWidth;
     }
 
-    scaled = ((uint64_t)requestedWidth * (uint64_t)alignedHeight +
-              (uint64_t)requestedHeight / 2U) /
-             (uint64_t)requestedHeight;
+    scaled = ((uint64_t)requestedWidth * (uint64_t)alignedHeight + (uint64_t)requestedHeight / 2U)
+             / (uint64_t)requestedHeight;
 
     if (scaled == 0U)
     {
@@ -44574,6 +45672,35 @@ static uint32_t Sixel_BandAlignWidth(uint32_t requestedWidth,
     }
 
     return (uint32_t)scaled;
+}
+
+/* The absolute screen-cell origin is not part of Place_Input. For an exact
+ * stretched cell span, ceil(cols * windowPixels / gridCols) covers every
+ * possible phase; relative to the phase-zero span this adds at most one pixel.
+ * Keep the phase-zero width if geometry is inconsistent or the safe width
+ * would exceed image limits. */
+static uint32_t Sixel_ConservativeGridWidth(const Context *context, uint32_t cellCols,
+                                            uint32_t requestedWidth, uint32_t height)
+{
+    uint64_t numerator;
+    uint64_t safeWidth;
+
+    if (context == NULL || cellCols == 0U || context->windowPixelWidth == 0U
+        || context->windowGridCols == 0U)
+    {
+        return requestedWidth;
+    }
+
+    numerator = (uint64_t)cellCols * context->windowPixelWidth;
+    safeWidth =
+        numerator / context->windowGridCols + (numerator % context->windowGridCols != 0U ? 1U : 0U);
+    if (safeWidth <= requestedWidth || safeWidth - requestedWidth > 1U
+        || safeWidth > TERMAGE_MAX_IMAGE_DIMENSION || safeWidth * height > TERMAGE_MAX_IMAGE_PIXELS)
+    {
+        return requestedWidth;
+    }
+
+    return (uint32_t)safeWidth;
 }
 
 static uint32_t Sixel_RgbToPercent(uint8_t value)
@@ -44590,9 +45717,8 @@ static termage_status Sixel_AppendRun(Buffer *buffer, uint8_t ch, uint32_t count
 
         if (n >= 4U)
         {
-            if (!Buffer_AppendByte(buffer, (uint8_t)'!') ||
-                !Buffer_AppendU32(buffer, n) ||
-                !Buffer_AppendByte(buffer, ch))
+            if (!Buffer_AppendByte(buffer, (uint8_t)'!') || !Buffer_AppendU32(buffer, n)
+                || !Buffer_AppendByte(buffer, ch))
             {
                 return TERMAGE_STATUS_OUT_OF_MEMORY;
             }
@@ -44616,8 +45742,7 @@ static termage_status Sixel_AppendRun(Buffer *buffer, uint8_t ch, uint32_t count
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Sixel_AppendSixelLine(Buffer *buffer, const uint8_t *codes,
-                                            uint32_t width)
+static termage_status Sixel_AppendSixelLine(Buffer *buffer, const uint8_t *codes, uint32_t width)
 {
     uint32_t x = 0U;
 
@@ -44646,16 +45771,14 @@ static termage_status Sixel_AppendSixelLine(Buffer *buffer, const uint8_t *codes
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Sixel_EncodeGraphics(Buffer *buffer,
-                                           const QuantizeResult *q,
-                                           uint32_t width, uint32_t height,
-                                           uint8_t *line)
+static termage_status Sixel_EncodeGraphics(Buffer *buffer, const QuantizeResult *q, uint32_t width,
+                                           uint32_t height, uint8_t *line)
 {
     termage_status status;
     int i;
     uint32_t bandY;
-    if (buffer == NULL || q == NULL || q->indices == NULL || width == 0U ||
-        height == 0U || line == NULL || (height % k_sixelBandRows) != 0U)
+    if (buffer == NULL || q == NULL || q->indices == NULL || width == 0U || height == 0U
+        || line == NULL || (height % k_sixelBandRows) != 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -44667,10 +45790,8 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer,
     }
 
     /* Raster attributes: " 1 ; 1 ; W ; H  (spaces as required by tests). */
-    if (!Buffer_AppendCString(buffer, "\" 1 ; 1 ; ") ||
-        !Buffer_AppendU32(buffer, width) ||
-        !Buffer_AppendCString(buffer, " ; ") ||
-        !Buffer_AppendU32(buffer, height))
+    if (!Buffer_AppendCString(buffer, "\" 1 ; 1 ; ") || !Buffer_AppendU32(buffer, width)
+        || !Buffer_AppendCString(buffer, " ; ") || !Buffer_AppendU32(buffer, height))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
@@ -44678,14 +45799,13 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer,
     /* Palette registration: #i;2;R;G;B with R/G/B in 0..100 percent. */
     for (i = 0; i < q->paletteCount; ++i)
     {
-        if (!Buffer_AppendByte(buffer, (uint8_t)'#') ||
-            !Buffer_AppendU32(buffer, (uint32_t)i) ||
-            !Buffer_AppendCString(buffer, ";2;") ||
-            !Buffer_AppendU32(buffer, Sixel_RgbToPercent(q->palette[i][0])) ||
-            !Buffer_AppendByte(buffer, (uint8_t)';') ||
-            !Buffer_AppendU32(buffer, Sixel_RgbToPercent(q->palette[i][1])) ||
-            !Buffer_AppendByte(buffer, (uint8_t)';') ||
-            !Buffer_AppendU32(buffer, Sixel_RgbToPercent(q->palette[i][2])))
+        if (!Buffer_AppendByte(buffer, (uint8_t)'#') || !Buffer_AppendU32(buffer, (uint32_t)i)
+            || !Buffer_AppendCString(buffer, ";2;")
+            || !Buffer_AppendU32(buffer, Sixel_RgbToPercent(q->palette[i][0]))
+            || !Buffer_AppendByte(buffer, (uint8_t)';')
+            || !Buffer_AppendU32(buffer, Sixel_RgbToPercent(q->palette[i][1]))
+            || !Buffer_AppendByte(buffer, (uint8_t)';')
+            || !Buffer_AppendU32(buffer, Sixel_RgbToPercent(q->palette[i][2])))
         {
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
@@ -44709,8 +45829,7 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer,
 
                 for (bit = 0U; bit < k_sixelBandRows; ++bit)
                 {
-                    size_t idx =
-                        ((size_t)(bandY + bit) * (size_t)width) + (size_t)x;
+                    size_t idx = ((size_t)(bandY + bit) * (size_t)width) + (size_t)x;
 
                     if (q->indices[idx] == (uint8_t)i)
                     {
@@ -44742,8 +45861,7 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer,
 
             emittedColor = true;
 
-            if (!Buffer_AppendByte(buffer, (uint8_t)'#') ||
-                !Buffer_AppendU32(buffer, (uint32_t)i))
+            if (!Buffer_AppendByte(buffer, (uint8_t)'#') || !Buffer_AppendU32(buffer, (uint32_t)i))
             {
                 return TERMAGE_STATUS_OUT_OF_MEMORY;
             }
@@ -44778,10 +45896,8 @@ static termage_status Sixel_EncodeGraphics(Buffer *buffer,
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status Sixel_EncodeGraphicsAlloc(Buffer *buffer,
-                                                const QuantizeResult *q,
-                                                uint32_t width,
-                                                uint32_t height)
+static termage_status Sixel_EncodeGraphicsAlloc(Buffer *buffer, const QuantizeResult *q,
+                                                uint32_t width, uint32_t height)
 {
     uint8_t *line;
     termage_status status;
@@ -44816,26 +45932,22 @@ static bool Sixel_IsScroller(void)
     const char *tmux = getenv("TMUX");
     const char *sty = getenv("STY");
 
-    if ((tmux != NULL && tmux[0] != '\0') ||
-        (sty != NULL && sty[0] != '\0'))
+    if ((tmux != NULL && tmux[0] != '\0') || (sty != NULL && sty[0] != '\0'))
     {
         return true;
     }
 
-    return term != NULL &&
-           (strncmp(term, "screen", 6u) == 0 ||
-            strncmp(term, "tmux", 4u) == 0);
+    return term != NULL && (strncmp(term, "screen", 6u) == 0 || strncmp(term, "tmux", 4u) == 0);
 }
 
-static int Sixel_RemainingMs(const struct timespec *now,
-                             const struct timespec *deadline)
+static int Sixel_RemainingMs(const struct timespec *now, const struct timespec *deadline)
 {
     int64_t seconds;
     int64_t nanoseconds;
     int64_t milliseconds;
 
-    if (now->tv_sec > deadline->tv_sec ||
-        (now->tv_sec == deadline->tv_sec && now->tv_nsec >= deadline->tv_nsec))
+    if (now->tv_sec > deadline->tv_sec
+        || (now->tv_sec == deadline->tv_sec && now->tv_nsec >= deadline->tv_nsec))
     {
         return 0;
     }
@@ -44860,8 +45972,7 @@ static bool Sixel_WriteQuery(int fd)
 
     while (offset < sizeof query - 1u)
     {
-        ssize_t written = write(fd, query + offset,
-                                (sizeof query - 1u) - offset);
+        ssize_t written = write(fd, query + offset, (sizeof query - 1u) - offset);
 
         if (written > 0)
         {
@@ -44888,8 +45999,8 @@ static int Sixel_OpenQueryFd(const Context *context)
     char writeTty[PATH_MAX];
     char queryTty[PATH_MAX];
 
-    if (context == NULL || context->writeFn != NULL ||
-        context->writeFd < 0 || isatty(context->writeFd) == 0)
+    if (context == NULL || context->writeFn != NULL || context->writeFd < 0
+        || isatty(context->writeFd) == 0)
     {
         return -1;
     }
@@ -44925,9 +46036,8 @@ static int Sixel_OpenQueryFd(const Context *context)
         return -1;
     }
 
-    if (ttyname_r(context->writeFd, writeTty, sizeof writeTty) != 0 ||
-        ttyname_r(queryFd, queryTty, sizeof queryTty) != 0 ||
-        strcmp(writeTty, queryTty) != 0)
+    if (ttyname_r(context->writeFd, writeTty, sizeof writeTty) != 0
+        || ttyname_r(queryFd, queryTty, sizeof queryTty) != 0 || strcmp(writeTty, queryTty) != 0)
     {
         (void)close(queryFd);
         return -1;
@@ -44936,8 +46046,7 @@ static int Sixel_OpenQueryFd(const Context *context)
     return queryFd;
 }
 
-static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut,
-                              uint32_t *colOut)
+static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut, uint32_t *colOut)
 {
     RespParser *parser;
     TermiosSaved saved;
@@ -44949,8 +46058,7 @@ static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut,
     bool closeQueryFd = false;
     bool found = false;
 
-    if (context == NULL || rowOut == NULL || colOut == NULL ||
-        context->emitBuffer.count != 0u)
+    if (context == NULL || rowOut == NULL || colOut == NULL || context->emitBuffer.count != 0u)
     {
         return false;
     }
@@ -45004,9 +46112,9 @@ static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut,
 
     originalFlags = fcntl(queryFd, F_GETFL);
 
-    if (originalFlags < 0 ||
-        ((originalFlags & O_NONBLOCK) == 0 &&
-         fcntl(queryFd, F_SETFL, originalFlags | O_NONBLOCK) != 0))
+    if (originalFlags < 0
+        || ((originalFlags & O_NONBLOCK) == 0
+            && fcntl(queryFd, F_SETFL, originalFlags | O_NONBLOCK) != 0))
     {
         Termios_Restore(queryFd, &saved);
         if (closeQueryFd)
@@ -45018,8 +46126,7 @@ static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut,
 
     flagsChanged = (originalFlags & O_NONBLOCK) == 0;
 
-    if (!Sixel_WriteQuery(queryFd) ||
-        clock_gettime(CLOCK_MONOTONIC, &start) != 0)
+    if (!Sixel_WriteQuery(queryFd) || clock_gettime(CLOCK_MONOTONIC, &start) != 0)
     {
         goto done;
     }
@@ -45099,9 +46206,8 @@ static bool Sixel_QueryCursor(Context *context, uint32_t *rowOut,
                         *colOut = event.b;
                         found = true;
                     }
-                    else if (event.kind == RespEvent_Passthrough &&
-                             !Buffer_AppendByte(&context->probePassthrough,
-                                                event.byte))
+                    else if (event.kind == RespEvent_Passthrough
+                             && !Buffer_AppendByte(&context->probePassthrough, event.byte))
                     {
                         found = false;
                     }
@@ -45136,8 +46242,7 @@ done:
             }
             else if (event.kind == RespEvent_Passthrough)
             {
-                (void)Buffer_AppendByte(&context->probePassthrough,
-                                         event.byte);
+                (void)Buffer_AppendByte(&context->probePassthrough, event.byte);
             }
         }
     }
@@ -45166,14 +46271,12 @@ static uint32_t Sixel_QueryGridRows(const Context *context)
 
     memset(&size, 0, sizeof size);
 
-    if (context->writeFd >= 0 &&
-        ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_row > 0)
+    if (context->writeFd >= 0 && ioctl(context->writeFd, TIOCGWINSZ, &size) == 0 && size.ws_row > 0)
     {
         return (uint32_t)size.ws_row;
     }
 
-    if ((context->probeResolvedMask & PROBE_RESOLVED_GRID) != 0 &&
-        context->metrics.grid_rows > 0u)
+    if ((context->probeResolvedMask & PROBE_RESOLVED_GRID) != 0 && context->metrics.grid_rows > 0u)
     {
         return context->metrics.grid_rows;
     }
@@ -45181,8 +46284,7 @@ static uint32_t Sixel_QueryGridRows(const Context *context)
     return 0u;
 }
 
-static void Sixel_SelectPolicy(const Context *context, int *paletteLimit,
-                               bool *dither)
+static void Sixel_SelectPolicy(const Context *context, int *paletteLimit, bool *dither)
 {
     int policy;
 
@@ -45190,8 +46292,7 @@ static void Sixel_SelectPolicy(const Context *context, int *paletteLimit,
 
     if (policy == SixelPolicy_Auto)
     {
-        policy = context->sixelDither != 0 ? SixelPolicy_Quality
-                                           : SixelPolicy_Fast;
+        policy = context->sixelDither != 0 ? SixelPolicy_Quality : SixelPolicy_Fast;
     }
 
     if (policy == SixelPolicy_Balanced)
@@ -45227,6 +46328,7 @@ static void Sixel_DestroyWorkspace(Context *context)
     memset(&context->sixelQuant, 0, sizeof context->sixelQuant);
     context->sixelTargetWidth = 0U;
     context->sixelTargetHeight = 0U;
+    context->sixelContentHeight = 0U;
     context->sixelSessionPrepared = false;
 }
 
@@ -45234,20 +46336,37 @@ static termage_status Sixel_InitWorkspace(Context *context)
 {
     uint32_t targetHeight;
     uint32_t targetWidth;
+    uint32_t contentHeight;
     uint64_t pixelCount;
     uint64_t scaledBytes;
 
-    if (context == NULL || !context->rendererTargetValid ||
-        context->rendererTargetPixelWidth == 0U ||
-        context->rendererTargetPixelHeight == 0U)
+    if (context == NULL || !context->rendererTargetValid || context->rendererTargetPixelWidth == 0U
+        || context->rendererTargetPixelHeight == 0U)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
     targetHeight = Sixel_BandAlignHeight(context->rendererTargetPixelHeight);
+    contentHeight = targetHeight;
     targetWidth = Sixel_BandAlignWidth(context->rendererTargetPixelWidth,
-                                       context->rendererTargetPixelHeight,
-                                       targetHeight);
+                                       context->rendererTargetPixelHeight, targetHeight);
+    if (context->rendererTargetExactStretch)
+    {
+        uint64_t roundedHeight =
+            ((uint64_t)context->rendererTargetPixelHeight + k_sixelBandRows - 1U) / k_sixelBandRows
+            * k_sixelBandRows;
+        uint32_t safeWidth = Sixel_ConservativeGridWidth(
+            context, context->rendererTargetCellCols, context->rendererTargetPixelWidth,
+            (uint32_t)(roundedHeight <= UINT32_MAX ? roundedHeight : UINT32_MAX));
+
+        if (roundedHeight <= TERMAGE_MAX_IMAGE_DIMENSION
+            && (uint64_t)safeWidth * roundedHeight <= TERMAGE_MAX_IMAGE_PIXELS)
+        {
+            targetWidth = safeWidth;
+            targetHeight = (uint32_t)roundedHeight;
+            contentHeight = context->rendererTargetPixelHeight;
+        }
+    }
     pixelCount = (uint64_t)targetWidth * (uint64_t)targetHeight;
     if (pixelCount > UINT64_MAX / 4ULL)
     {
@@ -45256,8 +46375,8 @@ static termage_status Sixel_InitWorkspace(Context *context)
 
     scaledBytes = pixelCount * 4ULL;
 
-    if (targetWidth == 0U || targetHeight == 0U || pixelCount > SIZE_MAX ||
-        pixelCount > TERMAGE_MAX_IMAGE_PIXELS || scaledBytes > SIZE_MAX)
+    if (targetWidth == 0U || targetHeight == 0U || pixelCount > SIZE_MAX
+        || pixelCount > TERMAGE_MAX_IMAGE_PIXELS || scaledBytes > SIZE_MAX)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -45265,15 +46384,12 @@ static termage_status Sixel_InitWorkspace(Context *context)
     Sixel_DestroyWorkspace(context);
 
     if (!Buffer_InitLimited(&context->sixelScaled, (size_t)scaledBytes,
-                            TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES) ||
-        !Buffer_InitLimited(&context->sixelIndices, (size_t)pixelCount,
-                            TERMAGE_MAX_IMAGE_PIXELS) ||
-        !Buffer_InitLimited(&context->sixelPayload, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES) ||
-        !Buffer_InitLimited(&context->sixelPrefix, 64U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES) ||
-        !Buffer_InitLimited(&context->sixelLine, (size_t)targetWidth,
-                            TERMAGE_MAX_IMAGE_DIMENSION))
+                            TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES)
+        || !Buffer_InitLimited(&context->sixelIndices, (size_t)pixelCount, TERMAGE_MAX_IMAGE_PIXELS)
+        || !Buffer_InitLimited(&context->sixelPayload, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES)
+        || !Buffer_InitLimited(&context->sixelPrefix, 64U, TERMAGE_WRITER_MAX_PACKET_BYTES)
+        || !Buffer_InitLimited(&context->sixelLine, (size_t)targetWidth,
+                               TERMAGE_MAX_IMAGE_DIMENSION))
     {
         Sixel_DestroyWorkspace(context);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -45281,6 +46397,7 @@ static termage_status Sixel_InitWorkspace(Context *context)
 
     context->sixelTargetWidth = targetWidth;
     context->sixelTargetHeight = targetHeight;
+    context->sixelContentHeight = contentHeight;
     context->sixelSessionPrepared = true;
     context->sixelFrameCount = 0U;
     context->sixelLastOutputBytes = 0U;
@@ -45315,9 +46432,8 @@ termage_status Sixel_PrepareSession(Context *context)
     /* The query is deliberately performed once, before the session's cursor
      * save marker and before any synchronized region can be opened. Frame
      * submission uses this prepared geometry and never reads the input tty. */
-    if (Sixel_IsScroller() && context->sixelGridRows > 0u &&
-        Sixel_QueryCursor(context, &context->sixelCursorRow,
-                          &context->sixelCursorCol))
+    if (Sixel_IsScroller() && context->sixelGridRows > 0u
+        && Sixel_QueryCursor(context, &context->sixelCursorRow, &context->sixelCursorCol))
     {
         context->sixelCursorValid = true;
     }
@@ -45340,12 +46456,9 @@ void Sixel_StopSession(Context *context)
     context->sixelCompensationApplied = false;
 }
 
-static termage_status Sixel_AppendScrollCompensation(Buffer *buffer,
-                                                     uint32_t cursorRow,
-                                                     uint32_t cursorCol,
-                                                     uint32_t imageHeight,
-                                                     uint32_t cellHeight,
-                                                     uint32_t gridRows)
+static termage_status Sixel_AppendScrollCompensation(Buffer *buffer, uint32_t cursorRow,
+                                                     uint32_t cursorCol, uint32_t imageHeight,
+                                                     uint32_t cellHeight, uint32_t gridRows)
 {
     uint32_t imageRows;
     uint32_t scrollLines;
@@ -45353,14 +46466,13 @@ static termage_status Sixel_AppendScrollCompensation(Buffer *buffer,
     char sequence[64];
     int length;
 
-    if (buffer == NULL || cursorRow == 0u || cursorCol == 0u ||
-        imageHeight == 0u || cellHeight == 0u || gridRows == 0u)
+    if (buffer == NULL || cursorRow == 0u || cursorCol == 0u || imageHeight == 0u
+        || cellHeight == 0u || gridRows == 0u)
     {
         return TERMAGE_STATUS_OK;
     }
 
-    imageRows = imageHeight / cellHeight +
-                (imageHeight % cellHeight != 0u ? 1u : 0u);
+    imageRows = imageHeight / cellHeight + (imageHeight % cellHeight != 0u ? 1u : 0u);
 
     /* A graphic taller than the viewport cannot be made to fit safely.  Keep
      * the historical stream in that case rather than emitting a CUU that can
@@ -45382,8 +46494,8 @@ static termage_status Sixel_AppendScrollCompensation(Buffer *buffer,
     upLines = imageRows - 1u;
     length = snprintf(sequence, sizeof sequence, "\x1b[%uE", scrollLines);
 
-    if (length < 0 || (size_t)length >= sizeof sequence ||
-        !Buffer_Append(buffer, sequence, (size_t)length))
+    if (length < 0 || (size_t)length >= sizeof sequence
+        || !Buffer_Append(buffer, sequence, (size_t)length))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
@@ -45392,8 +46504,8 @@ static termage_status Sixel_AppendScrollCompensation(Buffer *buffer,
     {
         length = snprintf(sequence, sizeof sequence, "\x1b[%uA", upLines);
 
-        if (length < 0 || (size_t)length >= sizeof sequence ||
-            !Buffer_Append(buffer, sequence, (size_t)length))
+        if (length < 0 || (size_t)length >= sizeof sequence
+            || !Buffer_Append(buffer, sequence, (size_t)length))
         {
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
@@ -45403,8 +46515,8 @@ static termage_status Sixel_AppendScrollCompensation(Buffer *buffer,
     {
         length = snprintf(sequence, sizeof sequence, "\x1b[%uG", cursorCol);
 
-        if (length < 0 || (size_t)length >= sizeof sequence ||
-            !Buffer_Append(buffer, sequence, (size_t)length))
+        if (length < 0 || (size_t)length >= sizeof sequence
+            || !Buffer_Append(buffer, sequence, (size_t)length))
         {
             return TERMAGE_STATUS_OUT_OF_MEMORY;
         }
@@ -45433,24 +46545,21 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (!Termage_SizeMul((size_t)context->sixelTargetWidth,
-                         (size_t)context->sixelTargetHeight, &pixelCount))
+    if (!Termage_SizeMul((size_t)context->sixelTargetWidth, (size_t)context->sixelTargetHeight,
+                         &pixelCount))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    if (pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS ||
-        pixelCount > context->sixelIndices.capacity ||
-        pixelCount > SIZE_MAX / 4U)
+    if (pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS
+        || pixelCount > context->sixelIndices.capacity || pixelCount > SIZE_MAX / 4U)
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
     context->sixelScaled.count = pixelCount * 4U;
-    status = Scale_BoxToBuffer(image, context->sixelTargetWidth,
-                               context->sixelTargetHeight,
-                               context->sixelScaled.data,
-                               context->sixelScaled.capacity);
+    status = Scale_BoxToBuffer(image, context->sixelTargetWidth, context->sixelContentHeight,
+                               context->sixelScaled.data, context->sixelScaled.capacity);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -45461,7 +46570,7 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
     memset(&scaled, 0, sizeof scaled);
     scaled.pixels = context->sixelScaled.data;
     scaled.width = context->sixelTargetWidth;
-    scaled.height = context->sixelTargetHeight;
+    scaled.height = context->sixelContentHeight;
     if (context->sixelTargetWidth > UINT32_MAX / 4U)
     {
         context->sixelScaled.count = 0U;
@@ -45475,9 +46584,8 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
     quant->indices = context->sixelIndices.data;
     context->sixelIndices.count = pixelCount;
     Sixel_SelectPolicy(context, &paletteLimit, &dither);
-    status = Quantize_RgbaWithWorkspace(
-        scaled.pixels, scaled.width, scaled.height, scaled.stride, dither,
-        paletteLimit, &context->sixelQuantizer, quant);
+    status = Quantize_RgbaWithWorkspace(scaled.pixels, scaled.width, scaled.height, scaled.stride,
+                                        dither, paletteLimit, &context->sixelQuantizer, quant);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -45485,11 +46593,22 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
         return status;
     }
 
+    if (context->sixelContentHeight < context->sixelTargetHeight)
+    {
+        uint32_t y;
+        const uint8_t *lastRow =
+            quant->indices + (size_t)(context->sixelContentHeight - 1U) * context->sixelTargetWidth;
+
+        for (y = context->sixelContentHeight; y < context->sixelTargetHeight; ++y)
+        {
+            memcpy(quant->indices + (size_t)y * context->sixelTargetWidth, lastRow,
+                   context->sixelTargetWidth);
+        }
+    }
+
     Buffer_Clear(&context->sixelPayload);
-    status = Sixel_EncodeGraphics(&context->sixelPayload, quant,
-                                  context->sixelTargetWidth,
-                                  context->sixelTargetHeight,
-                                  context->sixelLine.data);
+    status = Sixel_EncodeGraphics(&context->sixelPayload, quant, context->sixelTargetWidth,
+                                  context->sixelTargetHeight, context->sixelLine.data);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -45516,9 +46635,8 @@ static termage_status Sixel_DrawSession(Context *context, const Image *image)
             cellH = 16U;
         }
 
-        status = Sixel_AppendScrollCompensation(
-            &context->sixelPrefix, cursorRow, cursorCol,
-            context->sixelTargetHeight, cellH, gridRows);
+        status = Sixel_AppendScrollCompensation(&context->sixelPrefix, cursorRow, cursorCol,
+                                                context->sixelTargetHeight, cellH, gridRows);
 
         if (status != TERMAGE_STATUS_OK)
         {
@@ -45569,6 +46687,10 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     bool prefixInited = false;
     uint32_t cellW;
     uint32_t cellH;
+    uint32_t rasterW;
+    uint32_t rasterH;
+    uint32_t contentH;
+    bool padLastBand = false;
     size_t pixelCount;
 
     memset(&quant, 0, sizeof quant);
@@ -45610,6 +46732,10 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     placeIn.metrics.cell_height_px = cellH;
     placeIn.metrics.grid_cols = context->metrics.grid_cols;
     placeIn.metrics.grid_rows = context->metrics.grid_rows;
+    placeIn.windowPixelWidth = context->windowPixelWidth;
+    placeIn.windowPixelHeight = context->windowPixelHeight;
+    placeIn.windowGridCols = context->windowGridCols;
+    placeIn.windowGridRows = context->windowGridRows;
 
     if (context->rendererSessionActive && context->rendererTargetValid)
     {
@@ -45636,20 +46762,33 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
+    rasterH = Sixel_BandAlignHeight(placeOut.outHpx);
+    rasterW = Sixel_BandAlignWidth(placeOut.outWpx, placeOut.outHpx, rasterH);
+    contentH = rasterH;
+
+    if (placement->cols != 0U && placement->rows != 0U && placement->preserve_aspect == 0)
     {
-        /* Band-align content box (see file comment): scale into a multiple of
-         * 6 rows, never append synthetic background pad. */
-        uint32_t targetH = Sixel_BandAlignHeight(placeOut.outHpx);
-        uint32_t targetW =
-            Sixel_BandAlignWidth(placeOut.outWpx, placeOut.outHpx, targetH);
+        uint64_t roundedH =
+            ((uint64_t)placeOut.outHpx + k_sixelBandRows - 1U) / k_sixelBandRows * k_sixelBandRows;
+        uint32_t safeWidth = Sixel_ConservativeGridWidth(context, placeOut.cellCols,
+                                                         placeOut.outWpx, (uint32_t)roundedH);
 
-        if (targetW == 0U || targetH == 0U)
+        if (roundedH <= TERMAGE_MAX_IMAGE_DIMENSION
+            && (uint64_t)safeWidth * roundedH <= TERMAGE_MAX_IMAGE_PIXELS)
         {
-            return TERMAGE_STATUS_INVALID_ARGUMENT;
+            rasterW = safeWidth;
+            rasterH = (uint32_t)roundedH;
+            contentH = placeOut.outHpx;
+            padLastBand = rasterH != contentH;
         }
-
-        status = Scale_BoxTo(image, targetW, targetH, &scaled);
     }
+
+    if (rasterW == 0U || rasterH == 0U)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+
+    status = Scale_BoxTo(image, rasterW, contentH, &scaled);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -45658,9 +46797,8 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
 
     Composite_OverBg(scaled, context->backgroundRgba);
 
-    if (!Termage_SizeMul((size_t)scaled->width, (size_t)scaled->height,
-                         &pixelCount) ||
-        pixelCount == 0U || pixelCount > TERMAGE_MAX_IMAGE_PIXELS)
+    if (!Termage_SizeMul((size_t)rasterW, (size_t)rasterH, &pixelCount) || pixelCount == 0U
+        || pixelCount > TERMAGE_MAX_IMAGE_PIXELS)
     {
         Image_Destroy(scaled);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -45674,8 +46812,8 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     }
 
     quant.indices = indices;
-    status = Quantize_Rgba(scaled->pixels, scaled->width, scaled->height,
-                           scaled->stride, context->sixelDither != 0, &quant);
+    status = Quantize_Rgba(scaled->pixels, scaled->width, scaled->height, scaled->stride,
+                           context->sixelDither != 0, &quant);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -45684,8 +46822,18 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         return status;
     }
 
-    if (!Buffer_InitLimited(&payload, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (padLastBand)
+    {
+        uint32_t y;
+        const uint8_t *lastRow = indices + (size_t)(contentH - 1U) * (size_t)rasterW;
+
+        for (y = contentH; y < rasterH; ++y)
+        {
+            memcpy(indices + (size_t)y * (size_t)rasterW, lastRow, (size_t)rasterW);
+        }
+    }
+
+    if (!Buffer_InitLimited(&payload, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         free(indices);
         Image_Destroy(scaled);
@@ -45697,8 +46845,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
     /* SIXEL starts at the terminal's current cursor. Placement coordinates
      * are a sizing/alignment result, not screen coordinates; an absolute CUP
      * here would overwrite the caller's existing text or scrollback. */
-    status = Sixel_EncodeGraphicsAlloc(&payload, &quant, scaled->width,
-                                        scaled->height);
+    status = Sixel_EncodeGraphicsAlloc(&payload, &quant, rasterW, rasterH);
 
     if (status != TERMAGE_STATUS_OK)
     {
@@ -45728,8 +46875,7 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
         else if (Sixel_IsScroller())
         {
             gridRows = Sixel_QueryGridRows(context);
-            haveCursor = gridRows > 0u &&
-                         Sixel_QueryCursor(context, &cursorRow, &cursorCol);
+            haveCursor = gridRows > 0u && Sixel_QueryCursor(context, &cursorRow, &cursorCol);
         }
 
         if (haveCursor && gridRows > 0u)
@@ -45737,17 +46883,15 @@ static termage_status Sixel_Draw(Context *context, const Image *image,
             /* CNL scrolls only the excess lines, then CUU returns the cursor
              * to the top row that can contain the complete image. Build the
              * prefix separately: it must precede, not follow, the graphic. */
-            if (!Buffer_InitLimited(&prefix, 64U,
-                                    TERMAGE_WRITER_MAX_PACKET_BYTES))
+            if (!Buffer_InitLimited(&prefix, 64U, TERMAGE_WRITER_MAX_PACKET_BYTES))
             {
                 status = TERMAGE_STATUS_OUT_OF_MEMORY;
                 goto fail;
             }
 
             prefixInited = true;
-            status = Sixel_AppendScrollCompensation(
-                &prefix, cursorRow, cursorCol, scaled->height, cellH,
-                gridRows);
+            status = Sixel_AppendScrollCompensation(&prefix, cursorRow, cursorCol, rasterH, cellH,
+                                                    gridRows);
 
             if (status != TERMAGE_STATUS_OK)
             {
@@ -45804,8 +46948,7 @@ static termage_status Sixel_EmitCString(Context *context, const char *text)
     return Context_Emit(context, text, strlen(text));
 }
 
-static termage_status Sixel_EmitCUP(Context *context, uint32_t row,
-                                    uint32_t col)
+static termage_status Sixel_EmitCUP(Context *context, uint32_t row, uint32_t col)
 {
     char seq[64];
     int length;
@@ -45839,8 +46982,7 @@ static termage_status Sixel_ClearScreen(Context *context)
     return Sixel_EmitCString(context, "\x1b[H");
 }
 
-static termage_status Sixel_ClearRegion(Context *context, uint32_t col,
-                                        uint32_t row, uint32_t cols,
+static termage_status Sixel_ClearRegion(Context *context, uint32_t col, uint32_t row, uint32_t cols,
                                         uint32_t rows)
 {
     uint32_t r;
@@ -45893,17 +47035,15 @@ static termage_status Sixel_DeleteAll(Context *context)
     return TERMAGE_STATUS_OK;
 }
 
-static const BackendVTable s_sixelVTable = {
-    TERMAGE_PROTOCOL_SIXEL,
-    Sixel_Draw,
-    Sixel_ClearScreen,
-    Sixel_ClearRegion,
-    Sixel_DeleteAll,
-    {false, false, false, false, true, false, false, false, false, false,
-     false, false, false},
-    Sixel_PrepareSession,
-    Sixel_StopSession
-};
+static const BackendVTable s_sixelVTable = {TERMAGE_PROTOCOL_SIXEL,
+                                            Sixel_Draw,
+                                            Sixel_ClearScreen,
+                                            Sixel_ClearRegion,
+                                            Sixel_DeleteAll,
+                                            {false, false, false, false, true, false, false, false,
+                                             false, false, false, false, false, false},
+                                            Sixel_PrepareSession,
+                                            Sixel_StopSession};
 
 const BackendVTable *Sixel_GetVTable(void)
 {
@@ -53158,8 +54298,6 @@ void Buffer_Clear(Buffer *buffer)
 /* Color depth helpers for halfblock (and other text backends).
  * ColorSpec is the portable description consumed when emitting SGR. */
 
-
-
 /* VGA / xterm base 16 (indices 0..15). */
 static const uint8_t s_palette16[16][3] = {
     {0x00, 0x00, 0x00}, /* 0  black */
@@ -53235,7 +54373,7 @@ static uint32_t Color_LumaDist(uint8_t r0, uint8_t g0, uint8_t b0, uint8_t r1,
     return 30U * dr + 59U * dg + 11U * db;
 }
 
-void Color_ToSpec24(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec)
+void Color_ToSpec24(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec)
 {
     if (spec == NULL)
     {
@@ -53249,7 +54387,7 @@ void Color_ToSpec24(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec)
     spec->idx = 0;
 }
 
-void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec)
+void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec)
 {
     uint32_t bestDist;
     uint8_t bestIdx;
@@ -53352,7 +54490,7 @@ void Color_ToSpec256(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec)
     spec->idx = bestIdx;
 }
 
-void Color_ToSpec16(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec)
+void Color_ToSpec16(uint8_t r, uint8_t g, uint8_t b, TermageColorSpec *spec)
 {
     uint8_t bestIdx = 0;
     uint32_t bestDist = UINT32_MAX;
@@ -53387,8 +54525,7 @@ void Color_ToSpec16(uint8_t r, uint8_t g, uint8_t b, ColorSpec *spec)
 
 
 
-static void Context_KittyGraphics_UnlinkImageEntry(
-    KittyGraphicsLiveId *entry)
+static void Context_KittyGraphics_UnlinkImageEntry(KittyGraphicsLiveId *entry)
 {
     KittyGraphicsLiveId **cursor;
 
@@ -53414,8 +54551,7 @@ static void Context_KittyGraphics_UnlinkImageEntry(
     entry->image = NULL;
 }
 
-static void Context_KittyGraphics_UnlinkContextEntry(
-    Context *context, KittyGraphicsLiveId *entry)
+static void Context_KittyGraphics_UnlinkContextEntry(Context *context, KittyGraphicsLiveId *entry)
 {
     KittyGraphicsLiveId **cursor;
 
@@ -53440,8 +54576,7 @@ static void Context_KittyGraphics_UnlinkContextEntry(
     entry->nextContext = NULL;
 }
 
-static void Context_KittyGraphics_RemoveEntry(Context *context,
-                                              KittyGraphicsLiveId *entry)
+static void Context_KittyGraphics_RemoveEntry(Context *context, KittyGraphicsLiveId *entry)
 {
     if (context == NULL || entry == NULL)
     {
@@ -53492,8 +54627,7 @@ bool Context_KittyGraphics_HasId(const Context *context, uint32_t id)
         return false;
     }
 
-    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
-         entry = entry->nextContext)
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL; entry = entry->nextContext)
     {
         if (entry->id == id)
         {
@@ -53504,8 +54638,7 @@ bool Context_KittyGraphics_HasId(const Context *context, uint32_t id)
     return false;
 }
 
-uint32_t Context_KittyGraphics_FindImageId(const Context *context,
-                                           const Image *image)
+uint32_t Context_KittyGraphics_FindImageId(const Context *context, const Image *image)
 {
     const KittyGraphicsLiveId *entry;
 
@@ -53514,8 +54647,7 @@ uint32_t Context_KittyGraphics_FindImageId(const Context *context,
         return 0U;
     }
 
-    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
-         entry = entry->nextContext)
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL; entry = entry->nextContext)
     {
         if (entry->image == image)
         {
@@ -53526,8 +54658,7 @@ uint32_t Context_KittyGraphics_FindImageId(const Context *context,
     return 0U;
 }
 
-termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id,
-                                                Image *image)
+termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id, Image *image)
 {
     KittyGraphicsLiveId *entry;
 
@@ -53536,13 +54667,11 @@ termage_status Context_KittyGraphics_RegisterId(Context *context, uint32_t id,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
-         entry = entry->nextContext)
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL; entry = entry->nextContext)
     {
         if (entry->id == id)
         {
-            return entry->image == image ? TERMAGE_STATUS_OK
-                                         : TERMAGE_STATUS_INVALID_ARGUMENT;
+            return entry->image == image ? TERMAGE_STATUS_OK : TERMAGE_STATUS_INVALID_ARGUMENT;
         }
     }
 
@@ -53579,8 +54708,7 @@ void Context_KittyGraphics_UnregisterId(Context *context, uint32_t id)
         return;
     }
 
-    for (entry = context->kittyGraphicsLiveIds; entry != NULL;
-         entry = entry->nextContext)
+    for (entry = context->kittyGraphicsLiveIds; entry != NULL; entry = entry->nextContext)
     {
         if (entry->id == id)
         {
@@ -53652,16 +54780,13 @@ static termage_status Context_ValidateConfig(const termage_config *config)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (config->protocol_override < 0 ||
-        config->protocol_override > (int)TERMAGE_PROTOCOL_KITTY_GRAPHICS)
+    if (config->protocol_override < 0 || config->protocol_override > (int)TERMAGE_PROTOCOL_DOT_CELL)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (config->color_depth_hint != 0 &&
-        config->color_depth_hint != 24 &&
-        config->color_depth_hint != 256 &&
-        config->color_depth_hint != 16)
+    if (config->color_depth_hint != 0 && config->color_depth_hint != 24
+        && config->color_depth_hint != 256 && config->color_depth_hint != 16)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -53672,6 +54797,67 @@ static termage_status Context_ValidateConfig(const termage_config *config)
     }
 
     return TERMAGE_STATUS_OK;
+}
+
+static void Context_ResolveCellConfig(Context *context, const termage_config *config)
+{
+    termage_cell_resolution resolution = TERMAGE_CELL_RESOLUTION_HIGH;
+    termage_cell_dither dither = TERMAGE_CELL_DITHER_OFF;
+    termage_blockfit_glyphs glyphs = TERMAGE_BLOCKFIT_GLYPHS_STANDARD;
+    uint32_t grid = 8U;
+
+    if (config != NULL && config->cell_resolution >= TERMAGE_CELL_RESOLUTION_LOW
+        && config->cell_resolution <= TERMAGE_CELL_RESOLUTION_EXTRA)
+    {
+        resolution = config->cell_resolution;
+        context->cellResolutionExplicit = true;
+    }
+
+    switch (resolution)
+    {
+    case TERMAGE_CELL_RESOLUTION_LOW:
+        grid = 2U;
+        glyphs = TERMAGE_BLOCKFIT_GLYPHS_MINIMAL;
+        break;
+    case TERMAGE_CELL_RESOLUTION_MEDIUM:
+        grid = 4U;
+        glyphs = TERMAGE_BLOCKFIT_GLYPHS_STANDARD;
+        break;
+    case TERMAGE_CELL_RESOLUTION_EXTRA:
+        glyphs = TERMAGE_BLOCKFIT_GLYPHS_FULL;
+        dither = TERMAGE_CELL_DITHER_FS;
+        break;
+    case TERMAGE_CELL_RESOLUTION_HIGH:
+    default:
+        glyphs = TERMAGE_BLOCKFIT_GLYPHS_STANDARD;
+        break;
+    }
+
+    if (config != NULL
+        && (config->cell_dither == TERMAGE_CELL_DITHER_OFF
+            || config->cell_dither == TERMAGE_CELL_DITHER_FS))
+    {
+        dither = config->cell_dither;
+        context->cellDitherExplicit = true;
+    }
+    if (config != NULL
+        && (config->blockfit_grid == 2U || config->blockfit_grid == 4U
+            || config->blockfit_grid == 8U))
+    {
+        grid = config->blockfit_grid;
+        context->blockfitGridExplicit = true;
+    }
+    if (config != NULL && config->blockfit_glyphs >= TERMAGE_BLOCKFIT_GLYPHS_MINIMAL
+        && config->blockfit_glyphs <= TERMAGE_BLOCKFIT_GLYPHS_FULL)
+    {
+        glyphs = config->blockfit_glyphs;
+        context->blockfitGlyphsExplicit = true;
+    }
+
+    context->cellResolution = resolution;
+    context->cellDither = dither;
+    context->blockfitGrid = grid;
+    context->blockfitGlyphs = glyphs;
 }
 
 termage_status Context_Init(Context *context, const termage_config *config)
@@ -53691,6 +54877,7 @@ termage_status Context_Init(Context *context, const termage_config *config)
     context->backend = Backend_Get(TERMAGE_PROTOCOL_NONE);
     context->sixelPolicy = SixelPolicy_Auto;
     context->iterm2PngCompressionLevel = 0;
+    Context_ResolveCellConfig(context, config);
 
     if (config != NULL)
     {
@@ -53704,10 +54891,8 @@ termage_status Context_Init(Context *context, const termage_config *config)
         context->writeFd = config->write_fd;
         context->writeFn = config->write_fn;
         context->writeUserData = config->write_user_data;
-        context->probeTimeoutMs =
-            config->probe_timeout_ms == 0
-                ? TERMAGE_DEFAULT_PROBE_TIMEOUT_MS
-                : config->probe_timeout_ms;
+        context->probeTimeoutMs = config->probe_timeout_ms == 0 ? TERMAGE_DEFAULT_PROBE_TIMEOUT_MS
+                                                                : config->probe_timeout_ms;
         context->protocolOverride = config->protocol_override;
         context->colorDepthHint = config->color_depth_hint;
 
@@ -53719,14 +54904,12 @@ termage_status Context_Init(Context *context, const termage_config *config)
         context->sixelDither = config->sixel_dither;
     }
 
-    if (!Buffer_InitLimited(&context->emitBuffer, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&context->emitBuffer, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    if (!Buffer_InitLimited(&context->writerWrappedPending, 0U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&context->writerWrappedPending, 0U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Buffer_Destroy(&context->emitBuffer);
         return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -53739,7 +54922,22 @@ termage_status Context_Init(Context *context, const termage_config *config)
         return TERMAGE_STATUS_OUT_OF_MEMORY;
     }
 
-    context->backend = Backend_Get(context->protocol);
+    if (context->protocolOverride != TERMAGE_PROTOCOL_NONE)
+    {
+        status = Context_ResolveBackend(context);
+
+        if (status != TERMAGE_STATUS_OK)
+        {
+            Buffer_Destroy(&context->probePassthrough);
+            Buffer_Destroy(&context->writerWrappedPending);
+            Buffer_Destroy(&context->emitBuffer);
+            return status;
+        }
+    }
+    else
+    {
+        context->backend = Backend_Get(context->protocol);
+    }
 
     return TERMAGE_STATUS_OK;
 }
@@ -53751,15 +54949,15 @@ void Context_Deinit(Context *context)
         return;
     }
 
-    if (context->rendererSessionActive && context->backend != NULL &&
-        context->backend->StopSession != NULL)
+    if (context->rendererSessionActive && context->backend != NULL
+        && context->backend->StopSession != NULL)
     {
         context->backend->StopSession(context);
         context->rendererSessionActive = false;
     }
 
-    if (context->backend != NULL && context->backend->DeleteAll != NULL &&
-        context->protocolResolved)
+    if (context->backend != NULL && context->backend->DeleteAll != NULL
+        && context->protocolResolved)
     {
         (void)context->backend->DeleteAll(context);
     }
@@ -53802,9 +55000,8 @@ termage_status Context_Emit(Context *context, const void *data, size_t size)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (context->emitBuffer.count > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES ||
-        size > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES -
-                   context->emitBuffer.count)
+    if (context->emitBuffer.count > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES
+        || size > (size_t)TERMAGE_WRITER_MAX_PACKET_BYTES - context->emitBuffer.count)
     {
         return TERMAGE_STATUS_IO;
     }
@@ -53835,11 +55032,11 @@ void Context_ApplyBackendCapabilities(Context *context)
      * successful still-image (a=q) reply is not enough. When no Kitty probe
      * bits are present (protocol_override / skipped probe), keep the vtable
      * default so explicit overrides still expose the backend's full record. */
-    if ((context->probeResolvedMask &
-         (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_GRAPHICS_ERROR |
-          PROBE_RESOLVED_KITTY_ANIMATION |
-          PROBE_RESOLVED_KITTY_ANIMATION_ERROR)) != 0 &&
-        (context->probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) == 0)
+    if ((context->probeResolvedMask
+         & (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_GRAPHICS_ERROR
+            | PROBE_RESOLVED_KITTY_ANIMATION | PROBE_RESOLVED_KITTY_ANIMATION_ERROR))
+            != 0
+        && (context->probeResolvedMask & PROBE_RESOLVED_KITTY_ANIMATION) == 0)
     {
         context->capabilities.kittyGraphicsAnimation = false;
     }
@@ -54253,8 +55450,7 @@ static uint32_t Place_ClampDim(uint32_t value)
     return value;
 }
 
-static uint32_t Place_MulDivRound(uint32_t numerA, uint32_t numerB,
-                                  uint32_t denom)
+static uint32_t Place_MulDivRound(uint32_t numerA, uint32_t numerB, uint32_t denom)
 {
     uint64_t product;
     uint64_t quotient;
@@ -54316,8 +55512,28 @@ static uint32_t Place_BoxAxis(uint32_t cells, uint32_t cellPx)
     return (uint32_t)box;
 }
 
-static void Place_FitAspect(uint32_t imageW, uint32_t imageH, uint32_t boxW,
-                            uint32_t boxH, uint32_t *outW, uint32_t *outH)
+static uint32_t Place_GridSpan(uint32_t start, uint32_t cells, uint32_t pixels, uint32_t grid)
+{
+    uint64_t first;
+    uint64_t last;
+
+    if (cells == 0U || pixels == 0U || grid == 0U || start > grid || cells > grid - start)
+    {
+        return 0U;
+    }
+
+    first = (uint64_t)start * pixels / grid;
+    last = ((uint64_t)(start + cells) * pixels) / grid;
+    if (last <= first || last - first > TERMAGE_MAX_IMAGE_DIMENSION)
+    {
+        return last <= first ? 0U : TERMAGE_MAX_IMAGE_DIMENSION;
+    }
+
+    return (uint32_t)(last - first);
+}
+
+static void Place_FitAspect(uint32_t imageW, uint32_t imageH, uint32_t boxW, uint32_t boxH,
+                            uint32_t *outW, uint32_t *outH)
 {
     /* Compare imageW/boxW vs imageH/boxH via cross-multiply to pick the
      * limiting axis, then round-nearest the free axis. */
@@ -54361,8 +55577,7 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (input->imageW > TERMAGE_MAX_IMAGE_DIMENSION ||
-        input->imageH > TERMAGE_MAX_IMAGE_DIMENSION)
+    if (input->imageW > TERMAGE_MAX_IMAGE_DIMENSION || input->imageH > TERMAGE_MAX_IMAGE_DIMENSION)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
@@ -54382,6 +55597,24 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
 
     boxW = Place_BoxAxis(input->targetCols, cellW);
     boxH = Place_BoxAxis(input->targetRows, cellH);
+    if (input->windowPixelWidth > 0U && input->windowGridCols > 0U)
+    {
+        uint32_t exact =
+            Place_GridSpan(0U, input->targetCols, input->windowPixelWidth, input->windowGridCols);
+        if (exact > 0U)
+        {
+            boxW = exact;
+        }
+    }
+    if (input->windowPixelHeight > 0U && input->windowGridRows > 0U)
+    {
+        uint32_t exact =
+            Place_GridSpan(0U, input->targetRows, input->windowPixelHeight, input->windowGridRows);
+        if (exact > 0U)
+        {
+            boxH = exact;
+        }
+    }
 
     if (input->targetCols == 0U && input->targetRows == 0U)
     {
@@ -54417,8 +55650,7 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
     }
     else if (input->preserveAspect)
     {
-        Place_FitAspect(input->imageW, input->imageH, boxW, boxH, &outWpx,
-                        &outHpx);
+        Place_FitAspect(input->imageW, input->imageH, boxW, boxH, &outWpx, &outHpx);
     }
     else
     {
@@ -54429,14 +55661,29 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
     outWpx = Place_ClampDim(outWpx);
     outHpx = Place_ClampDim(outHpx);
 
-    if ((uint64_t)outWpx * (uint64_t)outHpx >
-        (uint64_t)TERMAGE_MAX_IMAGE_PIXELS)
+    if ((uint64_t)outWpx * (uint64_t)outHpx > (uint64_t)TERMAGE_MAX_IMAGE_PIXELS)
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
     cellCols = Place_CeilDiv(outWpx, cellW);
     cellRows = Place_CeilDiv(outHpx, cellH);
+
+    if (input->targetCols > 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U &&
+        (outWpx == boxW ||
+         (!input->preserveAspect && Place_GridSpan(0U, input->targetCols, input->windowPixelWidth,
+                                                   input->windowGridCols) > 0U)))
+    {
+        cellCols = input->targetCols;
+    }
+
+    if (input->targetRows > 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U &&
+        (outHpx == boxH ||
+         (!input->preserveAspect && Place_GridSpan(0U, input->targetRows, input->windowPixelHeight,
+                                                   input->windowGridRows) > 0U)))
+    {
+        cellRows = input->targetRows;
+    }
 
     if (cellCols < 1U)
     {
@@ -54506,6 +55753,33 @@ termage_status Place_Compute(const Place_Input *input, Place_Result *out)
         {
             cellRow = (slack / 2U) + 1U;
         }
+    }
+
+    if (input->targetCols != 0U && input->windowPixelWidth > 0U && input->windowGridCols > 0U &&
+        (!input->preserveAspect || outWpx == boxW))
+    {
+        uint32_t exact =
+            Place_GridSpan(cellCol - 1U, cellCols, input->windowPixelWidth, input->windowGridCols);
+        if (exact > 0U)
+        {
+            outWpx = exact;
+        }
+    }
+
+    if (input->targetRows != 0U && input->windowPixelHeight > 0U && input->windowGridRows > 0U &&
+        (!input->preserveAspect || outHpx == boxH))
+    {
+        uint32_t exact =
+            Place_GridSpan(cellRow - 1U, cellRows, input->windowPixelHeight, input->windowGridRows);
+        if (exact > 0U)
+        {
+            outHpx = exact;
+        }
+    }
+
+    if ((uint64_t)outWpx * (uint64_t)outHpx > (uint64_t)TERMAGE_MAX_IMAGE_PIXELS)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
     out->outWpx = outWpx;
@@ -56223,8 +57497,7 @@ void Composite_OverBg(Image *image, uint32_t bgRgba)
 
 enum
 {
-    ANIMATION_RENDERER_MAX_CHUNK_B64 =
-        ((TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW + 2U) / 3U) * 4U
+    ANIMATION_RENDERER_MAX_CHUNK_B64 = ((TERMAGE_KITTY_GRAPHICS_MAX_CHUNK_RAW + 2U) / 3U) * 4U
 };
 
 static void AnimationRenderer_DestroySessionImage(AnimationRenderer *renderer)
@@ -56280,29 +57553,25 @@ static bool AnimationRenderer_InitBuffers(AnimationRenderer *renderer)
         return false;
     }
 
-    if (!Buffer_InitLimited(&renderer->scratch, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&renderer->scratch, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         return false;
     }
 
-    if (!Buffer_InitLimited(&renderer->payloadBuf, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&renderer->payloadBuf, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Buffer_Destroy(&renderer->scratch);
         return false;
     }
 
-    if (!Buffer_InitLimited(&renderer->compressedBuf, 4096U,
-                            TERMAGE_WRITER_MAX_PACKET_BYTES))
+    if (!Buffer_InitLimited(&renderer->compressedBuf, 4096U, TERMAGE_WRITER_MAX_PACKET_BYTES))
     {
         Buffer_Destroy(&renderer->payloadBuf);
         Buffer_Destroy(&renderer->scratch);
         return false;
     }
 
-    if (!Buffer_InitLimited(&renderer->b64Buf,
-                            ANIMATION_RENDERER_MAX_CHUNK_B64 + 16U,
+    if (!Buffer_InitLimited(&renderer->b64Buf, ANIMATION_RENDERER_MAX_CHUNK_B64 + 16U,
                             ANIMATION_RENDERER_MAX_CHUNK_B64 + 16U))
     {
         Buffer_Destroy(&renderer->compressedBuf);
@@ -56311,8 +57580,7 @@ static bool AnimationRenderer_InitBuffers(AnimationRenderer *renderer)
         return false;
     }
 
-    if (!Buffer_InitLimited(&renderer->previousFrame, 0U,
-                            TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES))
+    if (!Buffer_InitLimited(&renderer->previousFrame, 0U, TERMAGE_MAX_PNG_UNCOMPRESSED_BYTES))
     {
         Buffer_Destroy(&renderer->b64Buf);
         Buffer_Destroy(&renderer->compressedBuf);
@@ -56326,8 +57594,7 @@ static bool AnimationRenderer_InitBuffers(AnimationRenderer *renderer)
     return true;
 }
 
-static void AnimationRenderer_ClearKittyImageId(AnimationRenderer *renderer,
-                                                Animation *animation)
+static void AnimationRenderer_ClearKittyImageId(AnimationRenderer *renderer, Animation *animation)
 {
     uint32_t imageId;
     uint8_t slot;
@@ -56382,8 +57649,8 @@ static void AnimationRenderer_ClearKittyImageId(AnimationRenderer *renderer,
     renderer->kittyDbPrepared = false;
 }
 
-static termage_status AnimationRenderer_BindKittyImageId(
-    AnimationRenderer *renderer, Animation *animation)
+static termage_status AnimationRenderer_BindKittyImageId(AnimationRenderer *renderer,
+                                                         Animation *animation)
 {
     uint32_t imageId;
     termage_status status;
@@ -56399,8 +57666,7 @@ static termage_status AnimationRenderer_BindKittyImageId(
     }
 
     if (animation->kittyGraphicsImageId != 0U &&
-        Context_KittyGraphics_HasId(renderer->context,
-                                    animation->kittyGraphicsImageId))
+        Context_KittyGraphics_HasId(renderer->context, animation->kittyGraphicsImageId))
     {
         renderer->kittyImageId = animation->kittyGraphicsImageId;
         return TERMAGE_STATUS_OK;
@@ -56425,8 +57691,8 @@ static termage_status AnimationRenderer_BindKittyImageId(
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status AnimationRenderer_ComputeTarget(
-    AnimationRenderer *renderer, const Animation *animation)
+static termage_status AnimationRenderer_ComputeTarget(AnimationRenderer *renderer,
+                                                      const Animation *animation)
 {
     Place_Input input;
     Place_Result result;
@@ -56455,6 +57721,10 @@ static termage_status AnimationRenderer_ComputeTarget(
     input.metrics.cell_height_px = cellH;
     input.metrics.grid_cols = renderer->context->metrics.grid_cols;
     input.metrics.grid_rows = renderer->context->metrics.grid_rows;
+    input.windowPixelWidth = renderer->context->windowPixelWidth;
+    input.windowPixelHeight = renderer->context->windowPixelHeight;
+    input.windowGridCols = renderer->context->windowGridCols;
+    input.windowGridRows = renderer->context->windowGridRows;
 
     status = Place_Compute(&input, &result);
 
@@ -56476,6 +57746,9 @@ static termage_status AnimationRenderer_ComputeTarget(
     renderer->context->rendererTargetCellCols = result.cellCols;
     renderer->context->rendererTargetCellRows = result.cellRows;
     renderer->context->rendererTargetValid = true;
+    renderer->context->rendererTargetExactStretch = renderer->placement.cols != 0U &&
+                                                    renderer->placement.rows != 0U &&
+                                                    renderer->placement.preserve_aspect == 0;
     return TERMAGE_STATUS_OK;
 }
 
@@ -56484,8 +57757,7 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     AnimationRenderer *renderer;
     termage_status status;
 
-    if (animation == NULL || animation->context == NULL ||
-        animation->context->backend == NULL ||
+    if (animation == NULL || animation->context == NULL || animation->context->backend == NULL ||
         (animation->frameCount == 0U && !animation->streaming))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
@@ -56550,10 +57822,8 @@ termage_status AnimationRenderer_Prepare(Animation *animation)
     renderer->originCaptured = true;
     renderer->context->rendererSessionActive = true;
 
-    renderer->context->rendererSourceBytes =
-        animation->streaming ? NULL : animation->sourceBytes;
-    renderer->context->rendererSourceSize =
-        animation->streaming ? 0U : animation->sourceSize;
+    renderer->context->rendererSourceBytes = animation->streaming ? NULL : animation->sourceBytes;
+    renderer->context->rendererSourceSize = animation->streaming ? 0U : animation->sourceSize;
     renderer->context->rendererSourceFormat =
         animation->streaming ? ImageFormat_Unknown : animation->sourceFormat;
     renderer->context->rendererSourceWidth = animation->width;
@@ -56641,8 +57911,7 @@ termage_status AnimationRenderer_Submit(Animation *animation)
     size_t start;
     termage_status status;
 
-    if (animation == NULL || animation->renderer == NULL ||
-        animation->context == NULL ||
+    if (animation == NULL || animation->renderer == NULL || animation->context == NULL ||
         (animation->frameCount == 0U && !animation->streaming))
     {
         return TERMAGE_STATUS_INVALID_ARGUMENT;
@@ -56678,7 +57947,9 @@ termage_status AnimationRenderer_Submit(Animation *animation)
     start = renderer->context->emitBuffer.count;
     Buffer_Clear(&renderer->scratch);
 
-    status = Writer_EmitCursorRestore(renderer->context);
+    status = renderer->backend->capabilities.cellText
+                 ? TERMAGE_STATUS_OK
+                 : Writer_EmitCursorRestore(renderer->context);
 
     if (status == TERMAGE_STATUS_OK)
     {
@@ -56702,8 +57973,7 @@ termage_status AnimationRenderer_Submit(Animation *animation)
         if (status == TERMAGE_STATUS_OK)
         {
             renderer->context->rendererSubmitting = true;
-            status = renderer->backend->Draw(renderer->context, image,
-                                              &renderer->placement);
+            status = renderer->backend->Draw(renderer->context, image, &renderer->placement);
             renderer->context->rendererSubmitting = false;
         }
     }
@@ -56770,8 +58040,8 @@ termage_status AnimationRenderer_Stop(Animation *animation)
     }
     else if (renderer->kittyImageId != 0U && renderer->context != NULL)
     {
-        termage_status deleteStatus = KittyGraphicsAnim_DeleteImage(
-            renderer->context, renderer->kittyImageId);
+        termage_status deleteStatus =
+            KittyGraphicsAnim_DeleteImage(renderer->context, renderer->kittyImageId);
 
         if (status == TERMAGE_STATUS_OK)
         {
@@ -56790,8 +58060,8 @@ termage_status AnimationRenderer_Stop(Animation *animation)
 
     if (renderer->sessionImage != NULL)
     {
-        termage_status imageStatus = KittyGraphics_DestroyImage(
-            renderer->context, renderer->sessionImage);
+        termage_status imageStatus =
+            KittyGraphics_DestroyImage(renderer->context, renderer->sessionImage);
 
         if (status == TERMAGE_STATUS_OK)
         {
@@ -59030,8 +60300,7 @@ termage_status Writer_EndSynchronized(Context *context)
 
 extern char **environ;
 
-static bool Detect_EnvValue(char *const *envp, const char *name,
-                            const char **value)
+static bool Detect_EnvValue(char *const *envp, const char *name, const char **value)
 {
     size_t nameLength;
     size_t index;
@@ -59052,12 +60321,9 @@ static bool Detect_EnvValue(char *const *envp, const char *name,
     {
         const char *entry = envp[index];
         const char *equals = strchr(entry, '=');
-        size_t entryNameLength = equals == NULL
-                                     ? strlen(entry)
-                                     : (size_t)(equals - entry);
+        size_t entryNameLength = equals == NULL ? strlen(entry) : (size_t)(equals - entry);
 
-        if (entryNameLength == nameLength &&
-            memcmp(entry, name, nameLength) == 0)
+        if (entryNameLength == nameLength && memcmp(entry, name, nameLength) == 0)
         {
             *value = equals == NULL ? "" : equals + 1;
             return true;
@@ -59098,8 +60364,7 @@ static bool Detect_EndsWith(const char *text, const char *suffix)
     textLength = strlen(text);
     suffixLength = strlen(suffix);
 
-    return textLength >= suffixLength &&
-           strcmp(text + textLength - suffixLength, suffix) == 0;
+    return textLength >= suffixLength && strcmp(text + textLength - suffixLength, suffix) == 0;
 }
 
 static bool Detect_Contains(const char *text, const char *needle)
@@ -59121,18 +60386,14 @@ static bool Detect_EqualsIgnoreCase(const char *left, const char *right)
         unsigned char leftByte = (unsigned char)left[index];
         unsigned char rightByte = (unsigned char)right[index];
 
-        if (leftByte >= (unsigned char)'A' &&
-            leftByte <= (unsigned char)'Z')
+        if (leftByte >= (unsigned char)'A' && leftByte <= (unsigned char)'Z')
         {
-            leftByte = (unsigned char)(leftByte +
-                                       ((unsigned char)'a' - (unsigned char)'A'));
+            leftByte = (unsigned char)(leftByte + ((unsigned char)'a' - (unsigned char)'A'));
         }
 
-        if (rightByte >= (unsigned char)'A' &&
-            rightByte <= (unsigned char)'Z')
+        if (rightByte >= (unsigned char)'A' && rightByte <= (unsigned char)'Z')
         {
-            rightByte = (unsigned char)(rightByte +
-                                        ((unsigned char)'a' - (unsigned char)'A'));
+            rightByte = (unsigned char)(rightByte + ((unsigned char)'a' - (unsigned char)'A'));
         }
 
         if (leftByte != rightByte)
@@ -59178,8 +60439,7 @@ static bool Detect_ParseU32(const char *text, size_t size, uint32_t *out)
     return true;
 }
 
-static bool Detect_ParseCell(const char *text, uint32_t *width,
-                             uint32_t *height)
+static bool Detect_ParseCell(const char *text, uint32_t *width, uint32_t *height)
 {
     const char *separator;
     size_t widthLength;
@@ -59207,9 +60467,9 @@ static bool Detect_ParseCell(const char *text, uint32_t *width,
     widthLength = (size_t)(separator - text);
     heightLength = strlen(separator + 1);
 
-    if (!Detect_ParseU32(text, widthLength, &parsedWidth) ||
-        !Detect_ParseU32(separator + 1, heightLength, &parsedHeight) ||
-        parsedWidth == 0u || parsedHeight == 0u)
+    if (!Detect_ParseU32(text, widthLength, &parsedWidth)
+        || !Detect_ParseU32(separator + 1, heightLength, &parsedHeight) || parsedWidth == 0u
+        || parsedHeight == 0u)
     {
         return false;
     }
@@ -59225,7 +60485,7 @@ static termage_protocol Detect_ParseOverride(const char *value, bool *valid)
 
     if (Detect_EqualsIgnoreCase(value, "auto"))
     {
-        /* Explicit auto: valid, but not an override — detection runs. */
+        /* Explicit auto is valid, but detection still runs. */
         return TERMAGE_PROTOCOL_NONE;
     }
 
@@ -59249,9 +60509,14 @@ static termage_protocol Detect_ParseOverride(const char *value, bool *valid)
         return TERMAGE_PROTOCOL_HALFBLOCK;
     }
 
-    if (Detect_EqualsIgnoreCase(value, "none"))
+    if (Detect_EqualsIgnoreCase(value, "blockfit"))
     {
-        return TERMAGE_PROTOCOL_NONE;
+        return TERMAGE_PROTOCOL_BLOCKFIT;
+    }
+
+    if (Detect_EqualsIgnoreCase(value, "dot-cell"))
+    {
+        return TERMAGE_PROTOCOL_DOT_CELL;
     }
 
     *valid = false;
@@ -59265,6 +60530,7 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
     const char *colorTerm = NULL;
     const char *overrideValue = NULL;
     const char *cellValue = NULL;
+    const char *settingValue = NULL;
     bool overrideValid;
     bool alacritty;
 
@@ -59278,12 +60544,11 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
 
     if (Detect_EnvValue(envp, "TERMAGE_PROTOCOL", &overrideValue))
     {
-        out->overrideProtocol = Detect_ParseOverride(overrideValue,
-                                                     &overrideValid);
+        out->overrideProtocol = Detect_ParseOverride(overrideValue, &overrideValid);
 
         if (overrideValid)
         {
-            /* "auto" is valid but means "no override" — leave overrideSet 0
+            /* "auto" is valid but means "no override": leave overrideSet 0
              * so env scan + probes still run. */
             if (!Detect_EqualsIgnoreCase(overrideValue, "auto"))
             {
@@ -59292,24 +60557,119 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
         }
         else
         {
-            fprintf(stderr,
-                    "termage: invalid TERMAGE_PROTOCOL value '%s'; ignoring\n",
+            fprintf(stderr, "termage: invalid TERMAGE_PROTOCOL value '%s'; ignoring\n",
                     overrideValue);
         }
     }
 
     if (Detect_EnvValue(envp, "TERMAGE_CELL", &cellValue))
     {
-        if (Detect_ParseCell(cellValue, &out->cellWidthPx,
-                             &out->cellHeightPx))
+        if (Detect_ParseCell(cellValue, &out->cellWidthPx, &out->cellHeightPx))
         {
             out->cellOverrideSet = 1;
         }
         else
         {
-            fprintf(stderr,
-                    "termage: invalid TERMAGE_CELL value '%s'; ignoring\n",
-                    cellValue);
+            fprintf(stderr, "termage: invalid TERMAGE_CELL value '%s'; ignoring\n", cellValue);
+        }
+    }
+
+    if (Detect_EnvValue(envp, "TERMAGE_RES", &settingValue))
+    {
+        if (Detect_EqualsIgnoreCase(settingValue, "low"))
+        {
+            out->cellResolution = TERMAGE_CELL_RESOLUTION_LOW;
+            out->cellResolutionSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "medium"))
+        {
+            out->cellResolution = TERMAGE_CELL_RESOLUTION_MEDIUM;
+            out->cellResolutionSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "high"))
+        {
+            out->cellResolution = TERMAGE_CELL_RESOLUTION_HIGH;
+            out->cellResolutionSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "extra"))
+        {
+            out->cellResolution = TERMAGE_CELL_RESOLUTION_EXTRA;
+            out->cellResolutionSet = 1;
+        }
+        else
+        {
+            fprintf(stderr, "termage: invalid TERMAGE_RES value '%s'; ignoring\n", settingValue);
+        }
+    }
+
+    if (Detect_EnvValue(envp, "TERMAGE_DITHER", &settingValue))
+    {
+        if (Detect_EqualsIgnoreCase(settingValue, "off"))
+        {
+            out->cellDither = TERMAGE_CELL_DITHER_OFF;
+            out->cellDitherSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "fs"))
+        {
+            out->cellDither = TERMAGE_CELL_DITHER_FS;
+            out->cellDitherSet = 1;
+        }
+        else
+        {
+            fprintf(stderr, "termage: invalid TERMAGE_DITHER value '%s'; ignoring\n", settingValue);
+        }
+    }
+
+    if (Detect_EnvValue(envp, "TERMAGE_DEPTH", &settingValue))
+    {
+        if (Detect_Equals(settingValue, "16") || Detect_Equals(settingValue, "256")
+            || Detect_Equals(settingValue, "24"))
+        {
+            out->colorDepth = settingValue[0] == '1' ? 16 : settingValue[1] == '5' ? 256 : 24;
+            out->colorDepthSet = 1;
+        }
+        else
+        {
+            fprintf(stderr, "termage: invalid TERMAGE_DEPTH value '%s'; ignoring\n", settingValue);
+        }
+    }
+
+    if (Detect_EnvValue(envp, "TERMAGE_BLOCKFIT_GRID", &settingValue))
+    {
+        if (Detect_Equals(settingValue, "2") || Detect_Equals(settingValue, "4")
+            || Detect_Equals(settingValue, "8"))
+        {
+            out->blockfitGrid = (uint32_t)(settingValue[0] - '0');
+            out->blockfitGridSet = 1;
+        }
+        else
+        {
+            fprintf(stderr, "termage: invalid TERMAGE_BLOCKFIT_GRID value '%s'; ignoring\n",
+                    settingValue);
+        }
+    }
+
+    if (Detect_EnvValue(envp, "TERMAGE_BLOCKFIT_GLYPHS", &settingValue))
+    {
+        if (Detect_EqualsIgnoreCase(settingValue, "minimal"))
+        {
+            out->blockfitGlyphs = TERMAGE_BLOCKFIT_GLYPHS_MINIMAL;
+            out->blockfitGlyphsSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "standard"))
+        {
+            out->blockfitGlyphs = TERMAGE_BLOCKFIT_GLYPHS_STANDARD;
+            out->blockfitGlyphsSet = 1;
+        }
+        else if (Detect_EqualsIgnoreCase(settingValue, "full"))
+        {
+            out->blockfitGlyphs = TERMAGE_BLOCKFIT_GLYPHS_FULL;
+            out->blockfitGlyphsSet = 1;
+        }
+        else
+        {
+            fprintf(stderr, "termage: invalid TERMAGE_BLOCKFIT_GLYPHS value '%s'; ignoring\n",
+                    settingValue);
         }
     }
 
@@ -59317,8 +60677,8 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
     (void)Detect_EnvValue(envp, "TERM_PROGRAM", &termProgram);
     (void)Detect_EnvValue(envp, "COLORTERM", &colorTerm);
 
-    alacritty = Detect_EnvValue(envp, "ALACRITTY_WINDOW_ID", &cellValue) ||
-                Detect_StartsWith(term, "alacritty");
+    alacritty = Detect_EnvValue(envp, "ALACRITTY_WINDOW_ID", &cellValue)
+                || Detect_StartsWith(term, "alacritty");
 
     if (alacritty)
     {
@@ -59326,37 +60686,36 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
     }
     else
     {
-        if (Detect_EnvValue(envp, "KITTY_WINDOW_ID", &cellValue) ||
-            Detect_Equals(term, "xterm-kitty") ||
-            Detect_Contains(term, "kitty"))
+        if (Detect_EnvValue(envp, "KITTY_WINDOW_ID", &cellValue)
+            || Detect_Equals(term, "xterm-kitty") || Detect_Contains(term, "kitty"))
         {
             out->kittyGraphicsCandidate = 1;
         }
 
-        if (Detect_EnvValue(envp, "GHOSTTY_RESOURCES_PATH", &cellValue) ||
-            Detect_Equals(termProgram, "ghostty"))
+        if (Detect_EnvValue(envp, "GHOSTTY_RESOURCES_PATH", &cellValue)
+            || Detect_Equals(termProgram, "ghostty"))
         {
             out->kittyGraphicsCandidate = 1;
         }
 
-        if (Detect_EnvValue(envp, "WEZTERM_EXECUTABLE", &cellValue) ||
-            Detect_Equals(termProgram, "WezTerm"))
+        if (Detect_EnvValue(envp, "WEZTERM_EXECUTABLE", &cellValue)
+            || Detect_Equals(termProgram, "WezTerm"))
         {
             out->kittyGraphicsCandidate = 1;
             out->iterm2Candidate = 1;
             out->sixelCandidate = 1;
         }
 
-        if (Detect_EnvValue(envp, "ITERM_SESSION_ID", &cellValue) ||
-            Detect_Equals(termProgram, "iTerm.app"))
+        if (Detect_EnvValue(envp, "ITERM_SESSION_ID", &cellValue)
+            || Detect_Equals(termProgram, "iTerm.app"))
         {
             out->iterm2Candidate = 1;
         }
 
         /* Konsole speaks the Kitty graphics protocol (preferred), SIXEL, and
          * iTerm2. Rank Kitty graphics first. */
-        if (Detect_Equals(termProgram, "konsole") ||
-            Detect_EnvValue(envp, "KONSOLE_VERSION", &cellValue))
+        if (Detect_Equals(termProgram, "konsole")
+            || Detect_EnvValue(envp, "KONSOLE_VERSION", &cellValue))
         {
             out->kittyGraphicsCandidate = 1;
         }
@@ -59372,14 +60731,17 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
         }
     }
 
-    if (Detect_EqualsIgnoreCase(colorTerm, "truecolor") ||
-        Detect_EqualsIgnoreCase(colorTerm, "24bit"))
+    if (out->colorDepthSet == 0)
     {
-        out->colorDepth = 24;
-    }
-    else if (Detect_EndsWith(term, "-256color"))
-    {
-        out->colorDepth = 256;
+        if (Detect_EqualsIgnoreCase(colorTerm, "truecolor")
+            || Detect_EqualsIgnoreCase(colorTerm, "24bit"))
+        {
+            out->colorDepth = 24;
+        }
+        else if (Detect_EndsWith(term, "-256color"))
+        {
+            out->colorDepth = 256;
+        }
     }
 
     if (Detect_EnvValue(envp, "TMUX", &cellValue))
@@ -59397,10 +60759,8 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
     return TERMAGE_STATUS_OK;
 }
 
-static termage_protocol Detect_SelectProtocol(const Context *ctx,
-                                              const EnvResult *env,
-                                              int kittyGraphicsProbed,
-                                              int sixelProbed)
+static termage_protocol Detect_SelectProtocol(const Context *ctx, const EnvResult *env,
+                                              int kittyGraphicsProbed, int sixelProbed)
 {
     if (env != NULL && env->overrideSet != 0)
     {
@@ -59450,14 +60810,79 @@ static termage_protocol Detect_SelectProtocol(const Context *ctx,
         }
     }
 
-    return TERMAGE_PROTOCOL_HALFBLOCK;
+    return TERMAGE_PROTOCOL_BLOCKFIT;
 }
 
-termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env,
-                                int kittyGraphicsProbed, int sixelProbed)
+static void Detect_ApplyCellSettings(Context *ctx, const EnvResult *env)
+{
+    termage_cell_resolution resolution;
+
+    if (ctx == NULL || env == NULL)
+    {
+        return;
+    }
+
+    if (ctx->colorDepthHint == 0 && env->colorDepthSet != 0)
+    {
+        ctx->colorDepthHint = env->colorDepth;
+    }
+
+    if (ctx->cellResolutionExplicit || env->cellResolutionSet == 0)
+    {
+        resolution = ctx->cellResolution;
+    }
+    else
+    {
+        resolution = env->cellResolution;
+        ctx->cellResolution = resolution;
+    }
+
+    if (!ctx->blockfitGridExplicit && env->blockfitGridSet == 0)
+    {
+        if (!ctx->cellResolutionExplicit && env->cellResolutionSet != 0)
+        {
+            ctx->blockfitGrid = resolution == TERMAGE_CELL_RESOLUTION_LOW      ? 2U
+                                : resolution == TERMAGE_CELL_RESOLUTION_MEDIUM ? 4U
+                                                                               : 8U;
+        }
+    }
+    else if (!ctx->blockfitGridExplicit && env->blockfitGridSet != 0)
+    {
+        ctx->blockfitGrid = env->blockfitGrid;
+    }
+
+    if (!ctx->blockfitGlyphsExplicit && env->blockfitGlyphsSet != 0)
+    {
+        ctx->blockfitGlyphs = env->blockfitGlyphs;
+    }
+    else if (!ctx->blockfitGlyphsExplicit && env->cellResolutionSet != 0)
+    {
+        ctx->blockfitGlyphs =
+            resolution == TERMAGE_CELL_RESOLUTION_LOW      ? TERMAGE_BLOCKFIT_GLYPHS_MINIMAL
+            : resolution == TERMAGE_CELL_RESOLUTION_EXTRA ? TERMAGE_BLOCKFIT_GLYPHS_FULL
+                                                          : TERMAGE_BLOCKFIT_GLYPHS_STANDARD;
+    }
+
+    if (!ctx->cellDitherExplicit && env->cellDitherSet != 0)
+    {
+        ctx->cellDither = env->cellDither;
+    }
+    else if (!ctx->cellDitherExplicit && env->cellResolutionSet != 0)
+    {
+        ctx->cellDither = resolution == TERMAGE_CELL_RESOLUTION_EXTRA ? TERMAGE_CELL_DITHER_FS
+                                                                      : TERMAGE_CELL_DITHER_OFF;
+    }
+}
+
+termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env, int kittyGraphicsProbed,
+                                int sixelProbed)
 {
     termage_protocol protocol;
     termage_cell_metrics probedMetrics;
+    uint32_t probedWindowPixelWidth = 0U;
+    uint32_t probedWindowPixelHeight = 0U;
+    uint32_t probedWindowGridCols = 0U;
+    uint32_t probedWindowGridRows = 0U;
     int hasCellMetrics = 0;
     int hasGridMetrics = 0;
 
@@ -59466,10 +60891,12 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env,
     if (ctx != NULL)
     {
         probedMetrics = ctx->metrics;
-        hasCellMetrics =
-            (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
-        hasGridMetrics =
-            (ctx->probeResolvedMask & PROBE_RESOLVED_GRID) != 0;
+        probedWindowPixelWidth = ctx->windowPixelWidth;
+        probedWindowPixelHeight = ctx->windowPixelHeight;
+        probedWindowGridCols = ctx->windowGridCols;
+        probedWindowGridRows = ctx->windowGridRows;
+        hasCellMetrics = (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
+        hasGridMetrics = (ctx->probeResolvedMask & PROBE_RESOLVED_GRID) != 0;
     }
 
     if (ctx != NULL)
@@ -59479,20 +60906,32 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env,
         ctx->metrics.grid_cols = 80u;
         ctx->metrics.grid_rows = 24u;
         ctx->metricsExact = false;
+        ctx->windowPixelWidth = 0U;
+        ctx->windowPixelHeight = 0U;
+        ctx->windowGridCols = 0U;
+        ctx->windowGridRows = 0U;
 
-        if (hasCellMetrics != 0 && probedMetrics.cell_width_px > 0u &&
-            probedMetrics.cell_height_px > 0u)
+        if (hasCellMetrics != 0 && probedMetrics.cell_width_px > 0u
+            && probedMetrics.cell_height_px > 0u)
         {
             ctx->metrics.cell_width_px = probedMetrics.cell_width_px;
             ctx->metrics.cell_height_px = probedMetrics.cell_height_px;
             ctx->metricsExact = true;
         }
 
-        if (hasGridMetrics != 0 && probedMetrics.grid_cols > 0u &&
-            probedMetrics.grid_rows > 0u)
+        if (hasGridMetrics != 0 && probedMetrics.grid_cols > 0u && probedMetrics.grid_rows > 0u)
         {
             ctx->metrics.grid_cols = probedMetrics.grid_cols;
             ctx->metrics.grid_rows = probedMetrics.grid_rows;
+        }
+
+        if (probedWindowPixelWidth > 0U && probedWindowPixelHeight > 0U && probedWindowGridCols > 0U
+            && probedWindowGridRows > 0U)
+        {
+            ctx->windowPixelWidth = probedWindowPixelWidth;
+            ctx->windowPixelHeight = probedWindowPixelHeight;
+            ctx->windowGridCols = probedWindowGridCols;
+            ctx->windowGridRows = probedWindowGridRows;
         }
     }
 
@@ -59514,13 +60953,14 @@ termage_protocol Detect_Resolve(Context *ctx, const EnvResult *env,
         ctx->metricsExact = true;
     }
 
+    Detect_ApplyCellSettings(ctx, env);
+
     return protocol;
 }
 
 static bool Detect_HasOverride(const Context *ctx, const EnvResult *env)
 {
-    return (env != NULL && env->overrideSet != 0) ||
-           (ctx != NULL && ctx->protocolOverride != 0);
+    return (env != NULL && env->overrideSet != 0) || (ctx != NULL && ctx->protocolOverride != 0);
 }
 
 /* Short deadline for Tier B Kitty graphics verification probes. Internal only;
@@ -59553,22 +60993,23 @@ static bool Detect_IsSingleProtocolTierA(const EnvResult *env)
 
     /* Tier A: env names a single conclusive protocol; still send a cell
      * query so Place_Compute gets real metrics (iterm2 / halfblock /
-     * foot-SIXEL). Kitty graphics alone is Tier B — the environment can lie
+     * foot-SIXEL). Kitty graphics alone is Tier B: the environment can lie
      * via SSH SendEnv. */
     if (protocols != 1 || env->kittyGraphicsCandidate != 0)
     {
         return false;
     }
 
-    return env->iterm2Candidate != 0 || env->halfblockCandidate != 0 ||
-           env->sixelCandidate != 0;
+    return env->iterm2Candidate != 0 || env->halfblockCandidate != 0 || env->sixelCandidate != 0;
 }
 
 DetectProbeMode Detect_ProbeMode(const Context *ctx, const EnvResult *env)
 {
     if (Detect_HasOverride(ctx, env))
     {
-        return DETECT_PROBE_SKIP;
+        /* A forced renderer still needs the terminal's cell geometry. An
+         * explicit cell override already supplies it. */
+        return env != NULL && env->cellOverrideSet != 0 ? DETECT_PROBE_SKIP : DETECT_PROBE_CELL;
     }
 
     if (env == NULL)
@@ -59576,7 +61017,7 @@ DetectProbeMode Detect_ProbeMode(const Context *ctx, const EnvResult *env)
         return DETECT_PROBE_FULL;
     }
 
-    /* tmux scrubs outer env — treat as inconclusive and fully probe. */
+    /* tmux scrubs outer env, so treat it as inconclusive and fully probe. */
     if (env->tmux != 0)
     {
         return DETECT_PROBE_FULL;
@@ -59612,9 +61053,8 @@ static void Detect_ApplyEnvOverride(Context *ctx, const EnvResult *env)
     }
 }
 
-static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env,
-                                    DetectProbeMode mode, int *savedTimeout,
-                                    int *savedMask, int *savedSkip)
+static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env, DetectProbeMode mode,
+                                    int *savedTimeout, int *savedMask, int *savedSkip)
 {
     *savedTimeout = ctx->probeTimeoutMs;
     *savedMask = ctx->probeQueryMask;
@@ -59622,17 +61062,17 @@ static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env,
 
     if (mode == DETECT_PROBE_CELL)
     {
-        /* Tier A: protocol from env; only fetch cell metrics. */
-        ctx->probeQueryMask = PROBE_QUERY_CELL;
+        /* Tier A: protocol from env; fetch cell and terminal geometry. */
+        ctx->probeQueryMask = PROBE_QUERY_CELL | PROBE_QUERY_GRID | PROBE_QUERY_WINDOW;
         ctx->probeSkipKittyGraphicsWait = 0;
     }
     else if (mode == DETECT_PROBE_KITTY_GRAPHICS)
     {
-        /* Tier B: verify Kitty graphics and fetch cell metrics (and DA1 for
-         * SIXEL evidence). Short deadline; Kitty graphics expected so no
+        /* Tier B: verify Kitty graphics and fetch terminal geometry (and DA1
+         * for SIXEL evidence). Short deadline; Kitty graphics expected so no
          * skip-wait. */
-        ctx->probeQueryMask =
-            PROBE_QUERY_KITTY_GRAPHICS | PROBE_QUERY_DA1 | PROBE_QUERY_CELL;
+        ctx->probeQueryMask = PROBE_QUERY_KITTY_GRAPHICS | PROBE_QUERY_DA1 | PROBE_QUERY_CELL
+                              | PROBE_QUERY_GRID | PROBE_QUERY_WINDOW;
         ctx->probeTimeoutMs = k_kittyGraphicsEnvProbeTimeoutMs;
         ctx->probeSkipKittyGraphicsWait = 0;
     }
@@ -59643,13 +61083,11 @@ static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env,
          * graphics (including
          * WezTerm, which sets kittyGraphicsCandidate). */
         ctx->probeQueryMask = 0;
-        ctx->probeSkipKittyGraphicsWait = (env != NULL && env->kittyGraphicsCandidate == 0) ? 1
-                                                                            : 0;
+        ctx->probeSkipKittyGraphicsWait = (env != NULL && env->kittyGraphicsCandidate == 0) ? 1 : 0;
     }
 }
 
-static void Detect_RestoreProbePolicy(Context *ctx, int savedTimeout,
-                                      int savedMask, int savedSkip)
+static void Detect_RestoreProbePolicy(Context *ctx, int savedTimeout, int savedMask, int savedSkip)
 {
     ctx->probeTimeoutMs = savedTimeout;
     ctx->probeQueryMask = savedMask;
@@ -59680,9 +61118,7 @@ termage_status termage_detect(termage_context *context, int tty_fd)
     ctx->tmuxWrap = env.tmux != 0;
     Probe_Discard(ctx);
     probeMode = Detect_ProbeMode(ctx, &env);
-    canProbe = tty_fd >= 0 && isatty(tty_fd) != 0 &&
-               !Detect_HasOverride(ctx, &env) &&
-               probeMode != DETECT_PROBE_SKIP;
+    canProbe = tty_fd >= 0 && isatty(tty_fd) != 0 && probeMode != DETECT_PROBE_SKIP;
 
     if (canProbe && Termios_SaveRaw(tty_fd, &saved))
     {
@@ -59693,8 +61129,7 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         int savedSkip;
         int waitedForKittyGraphics;
 
-        Detect_ApplyProbePolicy(ctx, &env, probeMode, &savedTimeout,
-                                &savedMask, &savedSkip);
+        Detect_ApplyProbePolicy(ctx, &env, probeMode, &savedTimeout, &savedMask, &savedSkip);
         waitedForKittyGraphics = ctx->probeSkipKittyGraphicsWait == 0;
 
         if (useTtyFd)
@@ -59710,10 +61145,41 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         /* Kitty graphics verification miss: the environment can lie (SSH
          * SendEnv). Drop the candidate so resolution falls through (WezTerm
          * → iTerm2). */
-        if (waitedForKittyGraphics &&
-            (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
+        if (waitedForKittyGraphics && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
         {
             env.kittyGraphicsCandidate = 0;
+        }
+    }
+
+    /* Some ttys provide pixel and character dimensions through winsize even
+     * when they do not answer CSI 16 t. Prefer a protocol reply when present. */
+    if (tty_fd >= 0)
+    {
+        struct winsize window;
+
+        memset(&window, 0, sizeof window);
+        if (ioctl(tty_fd, TIOCGWINSZ, &window) == 0 && window.ws_col > 0 && window.ws_row > 0
+            && window.ws_xpixel >= window.ws_col && window.ws_ypixel >= window.ws_row)
+        {
+            if ((ctx->probeResolvedMask & PROBE_RESOLVED_CELL) == 0 && env.cellOverrideSet == 0)
+            {
+                ctx->metrics.cell_width_px =
+                    ((uint32_t)window.ws_xpixel + window.ws_col / 2u) / window.ws_col;
+                ctx->metrics.cell_height_px =
+                    ((uint32_t)window.ws_ypixel + window.ws_row / 2u) / window.ws_row;
+                ctx->probeResolvedMask |= PROBE_RESOLVED_CELL;
+            }
+            if ((ctx->probeResolvedMask & (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
+                != (PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW))
+            {
+                ctx->windowPixelWidth = (uint32_t)window.ws_xpixel;
+                ctx->windowPixelHeight = (uint32_t)window.ws_ypixel;
+                ctx->windowGridCols = (uint32_t)window.ws_col;
+                ctx->windowGridRows = (uint32_t)window.ws_row;
+                ctx->metrics.grid_cols = (uint32_t)window.ws_col;
+                ctx->metrics.grid_rows = (uint32_t)window.ws_row;
+                ctx->probeResolvedMask |= PROBE_RESOLVED_GRID | PROBE_RESOLVED_WINDOW;
+            }
         }
     }
 
@@ -59752,14 +61218,12 @@ termage_status termage_probe_begin(termage_context *context)
     return Probe_Begin(ctx);
 }
 
-termage_status termage_probe_feed(termage_context *context, const void *data,
-                                  size_t size)
+termage_status termage_probe_feed(termage_context *context, const void *data, size_t size)
 {
     return Probe_Feed((Context *)context, data, size);
 }
 
-termage_status termage_probe_end(termage_context *context,
-                                  termage_protocol *protocol)
+termage_status termage_probe_end(termage_context *context, termage_protocol *protocol)
 {
     Context *ctx = (Context *)context;
     EnvResult env;
@@ -59791,8 +61255,8 @@ termage_status termage_probe_end(termage_context *context,
     /* A negative Kitty reply is an explicit capability answer.  Do not let a
      * stale TERM/KITTY_WINDOW_ID claim Kitty graphics after the terminal has
      * rejected the query in a host-driven probe. */
-    if ((ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0 &&
-        (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
+    if ((ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS_ERROR) != 0
+        && (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) == 0)
     {
         env.kittyGraphicsCandidate = 0;
     }
@@ -59812,8 +61276,7 @@ termage_status termage_probe_end(termage_context *context,
     return TERMAGE_STATUS_OK;
 }
 
-termage_status termage_probe_read_passthrough(termage_context *context,
-                                              void *data, size_t capacity,
+termage_status termage_probe_read_passthrough(termage_context *context, void *data, size_t capacity,
                                               size_t *size)
 {
     return Probe_ReadPassthrough((Context *)context, data, capacity, size);
@@ -59824,14 +61287,11 @@ termage_status termage_probe_read_passthrough(termage_context *context,
 
 
 
-static const char k_kittyGraphicsQuery[] =
-    "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+static const char k_kittyGraphicsQuery[] = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
 /* After still-image a=q OK: quiet 1x1 base image, then a=f frame that expects
  * a Gi=31 reply. Same image id as the still-image query (31). */
-static const char k_kittyAnimCreate[] =
-    "\x1b_Gi=31,s=1,v=1,a=T,t=d,f=24,q=2;AAAA\x1b\\";
-static const char k_kittyAnimFrame[] =
-    "\x1b_Gi=31,s=1,v=1,a=f,t=d,f=24;AAAA\x1b\\";
+static const char k_kittyAnimCreate[] = "\x1b_Gi=31,s=1,v=1,a=T,t=d,f=24,q=2;AAAA\x1b\\";
+static const char k_kittyAnimFrame[] = "\x1b_Gi=31,s=1,v=1,a=f,t=d,f=24;AAAA\x1b\\";
 static const char k_kittyAnimCleanup[] = "\x1b_Ga=d,d=i,i=31,q=2\x1b\\";
 static const char k_da1Query[] = "\x1b[c";
 static const char k_cellQuery[] = "\x1b[16t";
@@ -59858,8 +61318,7 @@ static bool Probe_AppendQuery(Context *ctx, const char *query);
 
 static bool Probe_SendKittyAnimationProbe(Context *ctx)
 {
-    if (!Probe_AppendQuery(ctx, k_kittyAnimCreate) ||
-        !Probe_AppendQuery(ctx, k_kittyAnimFrame))
+    if (!Probe_AppendQuery(ctx, k_kittyAnimCreate) || !Probe_AppendQuery(ctx, k_kittyAnimFrame))
     {
         return false;
     }
@@ -59901,8 +61360,7 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
             Probe_SendKittyAnimationCleanup(ctx);
         }
         else if ((ctx->probeResolvedMask &
-                  (PROBE_RESOLVED_KITTY_GRAPHICS |
-                   PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
+                  (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
         {
             ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_GRAPHICS;
 
@@ -59921,8 +61379,7 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
             Probe_SendKittyAnimationCleanup(ctx);
         }
         else if ((ctx->probeResolvedMask &
-                  (PROBE_RESOLVED_KITTY_GRAPHICS |
-                   PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
+                  (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
         {
             ctx->probeResolvedMask |= PROBE_RESOLVED_KITTY_GRAPHICS_ERROR;
         }
@@ -59947,10 +61404,14 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
     {
         ctx->metrics.grid_rows = event->a;
         ctx->metrics.grid_cols = event->b;
+        ctx->windowGridRows = event->a;
+        ctx->windowGridCols = event->b;
         ctx->probeResolvedMask |= PROBE_RESOLVED_GRID;
     }
     else if (event->kind == RespEvent_WindowPx)
     {
+        ctx->windowPixelHeight = event->a;
+        ctx->windowPixelWidth = event->b;
         ctx->probeResolvedMask |= PROBE_RESOLVED_WINDOW;
     }
     else if (event->kind == RespEvent_Xtgettcap)
@@ -59961,6 +61422,7 @@ static void Probe_ConsumeEvent(Context *ctx, const RespEvent *event)
     {
         ctx->probeResolvedMask |= PROBE_RESOLVED_CURSOR;
     }
+
 }
 
 static termage_status Probe_DrainParser(Context *ctx)
@@ -60029,14 +61491,12 @@ bool Probe_IsComplete(const Context *ctx)
 
         if ((mask & (unsigned)PROBE_QUERY_KITTY_GRAPHICS) != 0u &&
             (ctx->probeResolvedMask &
-             (PROBE_RESOLVED_KITTY_GRAPHICS |
-              PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
+             (PROBE_RESOLVED_KITTY_GRAPHICS | PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) == 0)
         {
             return false;
         }
 
-        if ((mask & (unsigned)PROBE_QUERY_DA1) != 0u &&
-            !RespParser_Da1Seen(ctx->probeParser))
+        if ((mask & (unsigned)PROBE_QUERY_DA1) != 0u && !RespParser_Da1Seen(ctx->probeParser))
         {
             return false;
         }
@@ -60076,24 +61536,19 @@ bool Probe_IsComplete(const Context *ctx)
     if (ctx->probeSkipKittyGraphicsWait != 0)
     {
         haveCell = (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
-        bool haveSixel =
-            (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
+        bool haveSixel = (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
 
-        return RespParser_Da1Seen(ctx->probeParser) &&
-               (haveCell || haveSixel);
+        return RespParser_Da1Seen(ctx->probeParser) && (haveCell || haveSixel);
     }
 
     /* Kitty graphics expected (full probe or Tier B Kitty graphics|DA1|cell):
      * need Kitty graphics +
      * cell + DA1. Do not early-exit on DA1+cell alone. */
-    haveKittyGraphics =
-        (ctx->probeResolvedMask &
-         (PROBE_RESOLVED_KITTY_GRAPHICS |
-          PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) != 0;
+    haveKittyGraphics = (ctx->probeResolvedMask & (PROBE_RESOLVED_KITTY_GRAPHICS |
+                                                   PROBE_RESOLVED_KITTY_GRAPHICS_ERROR)) != 0;
     haveCell = (ctx->probeResolvedMask & PROBE_RESOLVED_CELL) != 0;
 
-    return haveKittyGraphics && haveCell &&
-           RespParser_Da1Seen(ctx->probeParser);
+    return haveKittyGraphics && haveCell && RespParser_Da1Seen(ctx->probeParser);
 }
 
 static bool Probe_AppendQuery(Context *ctx, const char *query)
@@ -60111,8 +61566,7 @@ static bool Probe_Clock(struct timespec *out)
     return clock_gettime(CLOCK_MONOTONIC, out) == 0;
 }
 
-static struct timespec Probe_Deadline(const struct timespec *start,
-                                      int timeoutMs)
+static struct timespec Probe_Deadline(const struct timespec *start, int timeoutMs)
 {
     struct timespec deadline = *start;
     time_t seconds = (time_t)(timeoutMs / 1000);
@@ -60130,16 +61584,14 @@ static struct timespec Probe_Deadline(const struct timespec *start,
     return deadline;
 }
 
-static int Probe_RemainingMs(const struct timespec *now,
-                             const struct timespec *deadline)
+static int Probe_RemainingMs(const struct timespec *now, const struct timespec *deadline)
 {
     int64_t seconds;
     int64_t nanoseconds;
     int64_t milliseconds;
 
     if (now->tv_sec > deadline->tv_sec ||
-        (now->tv_sec == deadline->tv_sec &&
-         now->tv_nsec >= deadline->tv_nsec))
+        (now->tv_sec == deadline->tv_sec && now->tv_nsec >= deadline->tv_nsec))
     {
         return 0;
     }
@@ -60163,16 +61615,13 @@ static int Probe_RemainingMs(const struct timespec *now,
     return (int)milliseconds;
 }
 
-static bool Probe_BeforeDeadline(const struct timespec *now,
-                                 const struct timespec *deadline)
+static bool Probe_BeforeDeadline(const struct timespec *now, const struct timespec *deadline)
 {
     return now->tv_sec < deadline->tv_sec ||
-           (now->tv_sec == deadline->tv_sec &&
-            now->tv_nsec < deadline->tv_nsec);
+           (now->tv_sec == deadline->tv_sec && now->tv_nsec < deadline->tv_nsec);
 }
 
-static termage_status Probe_ReadAvailable(Context *ctx, int fd,
-                                          const struct timespec *deadline,
+static termage_status Probe_ReadAvailable(Context *ctx, int fd, const struct timespec *deadline,
                                           bool *sawEnd)
 {
     uint8_t data[4096];
@@ -60271,18 +61720,14 @@ termage_status Probe_Begin(Context *ctx)
 
         if (((mask & (unsigned)PROBE_QUERY_KITTY_GRAPHICS) != 0u &&
              !Probe_AppendQuery(ctx, k_kittyGraphicsQuery)) ||
-            ((mask & (unsigned)PROBE_QUERY_DA1) != 0u &&
-             !Probe_AppendQuery(ctx, k_da1Query)) ||
-            ((mask & (unsigned)PROBE_QUERY_CELL) != 0u &&
-             !Probe_AppendQuery(ctx, k_cellQuery)) ||
-            ((mask & (unsigned)PROBE_QUERY_GRID) != 0u &&
-             !Probe_AppendQuery(ctx, k_gridQuery)) ||
+            ((mask & (unsigned)PROBE_QUERY_DA1) != 0u && !Probe_AppendQuery(ctx, k_da1Query)) ||
+            ((mask & (unsigned)PROBE_QUERY_CELL) != 0u && !Probe_AppendQuery(ctx, k_cellQuery)) ||
+            ((mask & (unsigned)PROBE_QUERY_GRID) != 0u && !Probe_AppendQuery(ctx, k_gridQuery)) ||
             ((mask & (unsigned)PROBE_QUERY_WINDOW) != 0u &&
              !Probe_AppendQuery(ctx, k_windowQuery)) ||
             ((mask & (unsigned)PROBE_QUERY_XTGETTCAP) != 0u &&
              !Probe_AppendQuery(ctx, k_xtgettcapQuery)) ||
-            ((mask & (unsigned)PROBE_QUERY_CURSOR) != 0u &&
-             !Probe_AppendQuery(ctx, k_cursorQuery)))
+            ((mask & (unsigned)PROBE_QUERY_CURSOR) != 0u && !Probe_AppendQuery(ctx, k_cursorQuery)))
         {
             Probe_Discard(ctx);
             return TERMAGE_STATUS_OUT_OF_MEMORY;
@@ -60368,10 +61813,13 @@ void Probe_Discard(Context *ctx)
     ctx->probeActive = 0;
     ctx->probeResolvedMask = 0;
     ctx->probeKittyAnimWaiting = 0;
+    ctx->windowPixelWidth = 0U;
+    ctx->windowPixelHeight = 0U;
+    ctx->windowGridCols = 0U;
+    ctx->windowGridRows = 0U;
 }
 
-termage_status Probe_ReadPassthrough(Context *ctx, void *data, size_t capacity,
-                                     size_t *size)
+termage_status Probe_ReadPassthrough(Context *ctx, void *data, size_t capacity, size_t *size)
 {
     size_t count;
 
@@ -60380,14 +61828,12 @@ termage_status Probe_ReadPassthrough(Context *ctx, void *data, size_t capacity,
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    count = ctx->probePassthrough.count < capacity ? ctx->probePassthrough.count
-                                                    : capacity;
+    count = ctx->probePassthrough.count < capacity ? ctx->probePassthrough.count : capacity;
 
     if (count > 0u)
     {
         memcpy(data, ctx->probePassthrough.data, count);
-        memmove(ctx->probePassthrough.data,
-                ctx->probePassthrough.data + count,
+        memmove(ctx->probePassthrough.data, ctx->probePassthrough.data + count,
                 ctx->probePassthrough.count - count);
         ctx->probePassthrough.count -= count;
     }
@@ -60442,8 +61888,7 @@ termage_status Probe_Run(Context *ctx, int fd)
 
     flagsChanged = false;
 
-    if ((originalFlags & O_NONBLOCK) == 0 &&
-        fcntl(fd, F_SETFL, originalFlags | O_NONBLOCK) != 0)
+    if ((originalFlags & O_NONBLOCK) == 0 && fcntl(fd, F_SETFL, originalFlags | O_NONBLOCK) != 0)
     {
         (void)Probe_End(ctx);
         return TERMAGE_STATUS_IO;
@@ -60487,10 +61932,8 @@ termage_status Probe_Run(Context *ctx, int fd)
 
             timeout = Probe_RemainingMs(&now, &deadline);
 
-            if (timeout == 0 &&
-                (now.tv_sec > deadline.tv_sec ||
-                 (now.tv_sec == deadline.tv_sec &&
-                  now.tv_nsec >= deadline.tv_nsec)))
+            if (timeout == 0 && (now.tv_sec > deadline.tv_sec || (now.tv_sec == deadline.tv_sec &&
+                                                                  now.tv_nsec >= deadline.tv_nsec)))
             {
                 status = TERMAGE_STATUS_OK;
                 break;
@@ -60522,11 +61965,9 @@ termage_status Probe_Run(Context *ctx, int fd)
             {
                 status = Probe_ReadAvailable(ctx, fd, &deadline, &sawEnd);
 
-                if (status != TERMAGE_STATUS_OK || sawEnd ||
-                    Probe_IsComplete(ctx))
+                if (status != TERMAGE_STATUS_OK || sawEnd || Probe_IsComplete(ctx))
                 {
-                    if (status == TERMAGE_STATUS_OK && !sawEnd &&
-                        Probe_IsComplete(ctx))
+                    if (status == TERMAGE_STATUS_OK && !sawEnd && Probe_IsComplete(ctx))
                     {
                         earlyComplete = true;
                     }
@@ -60541,10 +61982,8 @@ termage_status Probe_Run(Context *ctx, int fd)
          * arrives. Drain briefly
          * so late replies upgrade detection and leave the pty empty. One grace
          * window from drain start (also capped by the original deadline). */
-        if (status == TERMAGE_STATUS_OK && earlyComplete &&
-            ctx->probeActive != 0 &&
-            (Probe_EffectiveQueryMask(ctx) & (unsigned)PROBE_QUERY_KITTY_GRAPHICS) !=
-                0u)
+        if (status == TERMAGE_STATUS_OK && earlyComplete && ctx->probeActive != 0 &&
+            (Probe_EffectiveQueryMask(ctx) & (unsigned)PROBE_QUERY_KITTY_GRAPHICS) != 0u)
         {
             struct timespec drainStart;
             struct timespec drainDeadline;
@@ -60555,8 +61994,7 @@ termage_status Probe_Run(Context *ctx, int fd)
             }
             else
             {
-                drainDeadline =
-                    Probe_Deadline(&drainStart, k_probeDrainGraceMs);
+                drainDeadline = Probe_Deadline(&drainStart, k_probeDrainGraceMs);
 
                 /* Never extend past the original probe deadline. */
                 if (drainDeadline.tv_sec > deadline.tv_sec ||
@@ -60608,14 +62046,12 @@ termage_status Probe_Run(Context *ctx, int fd)
                         break;
                     }
 
-                    if ((pollFd.revents &
-                         (POLLIN | POLLHUP | POLLERR | POLLNVAL)) == 0)
+                    if ((pollFd.revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) == 0)
                     {
                         break;
                     }
 
-                    status =
-                        Probe_ReadAvailable(ctx, fd, &deadline, &sawEnd);
+                    status = Probe_ReadAvailable(ctx, fd, &deadline, &sawEnd);
 
                     if (status != TERMAGE_STATUS_OK || sawEnd)
                     {

@@ -848,6 +848,7 @@ static int Test_StopAndDestroyAfterWriterError(void)
     Capture capture;
     Context *raw;
     uint8_t pixels[4] = {200U, 100U, 50U, 255U};
+    uint8_t secondPixels[4] = {201U, 100U, 50U, 255U};
     uint64_t nextDue = 0U;
 
     memset(&capture, 0, sizeof capture);
@@ -866,7 +867,7 @@ static int Test_StopAndDestroyAfterWriterError(void)
     CHECK(termage_animation_create(context, &animation) == TERMAGE_STATUS_OK);
     CHECK(termage_animation_feed_frame(animation, pixels, 1U, 1U, 4U, 1U) ==
           TERMAGE_STATUS_OK);
-    CHECK(termage_animation_feed_frame(animation, pixels, 1U, 1U, 4U, 1U) ==
+    CHECK(termage_animation_feed_frame(animation, secondPixels, 1U, 1U, 4U, 1U) ==
           TERMAGE_STATUS_OK);
     CHECK(termage_animation_play(animation, NULL, 0U, &nextDue) ==
           TERMAGE_STATUS_OK);

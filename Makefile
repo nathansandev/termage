@@ -13,7 +13,7 @@
 IMG  ?= samples/data/chicky_512.png
 COLS ?= 40
 
-.PHONY: lib c-sample-build c-sample-run c-gallery-build c-gallery-run cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync go-version go-sample-build go-sample-run bundle release help
+.PHONY: lib c-sample-build c-sample-run c-gallery-build c-gallery-run c-gallery-matrix cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync go-version go-sample-build go-sample-run bundle release help
 
 # Refresh version metadata and build libtermage.a via CMake.
 lib:
@@ -59,6 +59,20 @@ c-gallery-run: c-gallery-build
 		samples/data/butterfly.jpg \
 		samples/data/lena.jpg \
 		$(GALLERY_DIMENSIONS)
+
+# Run the gallery once for each cell-rendering strategy.
+c-gallery-matrix: c-gallery-build
+	@for strategy in blockfit dot-cell halfblock; do \
+		echo "gallery strategy: $$strategy"; \
+		TERMAGE_PROTOCOL=$$strategy build/gallery_c \
+			samples/data/building.jpg \
+			samples/data/fruits.jpg \
+			samples/data/chicky_512.png \
+			samples/data/home.jpg \
+			samples/data/butterfly.jpg \
+			samples/data/lena.jpg \
+			$(GALLERY_DIMENSIONS) || exit $$?; \
+	done
 
 # Build the C++ showpng sample -> build/showpng_cpp
 cpp-sample-build: lib
@@ -123,6 +137,7 @@ help:
 	@echo "  c-sample-run   - run the C sample: build/showpng_c \$$(IMG) \$$(COLS)"
 	@echo "  c-gallery-build - build the C 4+2 gallery sample -> build/gallery_c"
 	@echo "  c-gallery-run   - run the 4+2 gallery with bundled photos"
+	@echo "  c-gallery-matrix - run the gallery with BlockFit, Dot-cell, and half-block"
 	@echo "                     set both GALLERY_COLS and GALLERY_ROWS or neither"
 	@echo "  cpp-sample-build - build the C++ showpng sample -> build/showpng_cpp"
 	@echo "  cpp-sample-run   - run the C++ sample: build/showpng_cpp \$$(IMG) \$$(COLS)"

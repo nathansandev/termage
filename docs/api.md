@@ -89,16 +89,42 @@ Discriminants are stable. Unknown values stringify as a fallback in
 ## `termage_protocol`
 
 ```c
+typedef enum termage_cell_resolution {
+    TERMAGE_CELL_RESOLUTION_AUTO = 0,
+    TERMAGE_CELL_RESOLUTION_LOW = 1,
+    TERMAGE_CELL_RESOLUTION_MEDIUM = 2,
+    TERMAGE_CELL_RESOLUTION_HIGH = 3,
+    TERMAGE_CELL_RESOLUTION_EXTRA = 4
+} termage_cell_resolution;
+
+typedef enum termage_cell_dither {
+    TERMAGE_CELL_DITHER_INHERIT = 0,
+    TERMAGE_CELL_DITHER_OFF = 1,
+    TERMAGE_CELL_DITHER_FS = 2
+} termage_cell_dither;
+
+typedef enum termage_blockfit_glyphs {
+    TERMAGE_BLOCKFIT_GLYPHS_INHERIT = 0,
+    TERMAGE_BLOCKFIT_GLYPHS_MINIMAL = 1,
+    TERMAGE_BLOCKFIT_GLYPHS_STANDARD = 2,
+    TERMAGE_BLOCKFIT_GLYPHS_FULL = 3
+} termage_blockfit_glyphs;
+
 typedef enum termage_protocol {
     TERMAGE_PROTOCOL_NONE = 0,
     TERMAGE_PROTOCOL_HALFBLOCK = 1,
     TERMAGE_PROTOCOL_SIXEL = 2,
     TERMAGE_PROTOCOL_ITERM2 = 3,
-    TERMAGE_PROTOCOL_KITTY_GRAPHICS = 4
+    TERMAGE_PROTOCOL_KITTY_GRAPHICS = 4,
+    TERMAGE_PROTOCOL_BLOCKFIT = 5,
+    TERMAGE_PROTOCOL_DOT_CELL = 6
 } termage_protocol;
 ```
 
-Auto-detect rank: Kitty graphics protocol > iTerm2 > SIXEL > halfblock.
+Detection prefers confirmed Kitty graphics or SIXEL probes and conclusive
+environment candidates. The `screen` path resolves to halfblock; if no
+candidate resolves, BlockFit is selected. Dot-cell is available by explicit
+selection, not automatic fallback. See [Cell renderers](renderers.md).
 
 ---
 
@@ -132,6 +158,10 @@ typedef struct termage_config {
     int color_depth_hint;
     uint32_t background_rgba;
     int sixel_dither;
+    termage_cell_resolution cell_resolution;
+    termage_cell_dither cell_dither;
+    uint32_t blockfit_grid;
+    termage_blockfit_glyphs blockfit_glyphs;
 } termage_config;
 ```
 
@@ -145,9 +175,20 @@ typedef struct termage_config {
 | `color_depth_hint` | 0 = auto | 24 / 256 / 16 |
 | `background_rgba` | opaque black | Alpha composite target |
 | `sixel_dither` | 0 off | 1 on |
+| `cell_resolution` | `TERMAGE_CELL_RESOLUTION_AUTO` (0) | Preset: LOW, MEDIUM, HIGH, or EXTRA; default HIGH |
+| `cell_dither` | `TERMAGE_CELL_DITHER_INHERIT` (0) | OFF or FS; inherit allows the resolution preset or `TERMAGE_DITHER` |
+| `blockfit_grid` | 0 inherit | 2, 4, or 8 samples per cell dimension |
+| `blockfit_glyphs` | `TERMAGE_BLOCKFIT_GLYPHS_INHERIT` (0) | MINIMAL, STANDARD, or FULL candidate set |
 
-Layout is frozen for 0.1.x; new fields may only append in a later minor
-with zero-meaning defaults.
+The cell renderer environment variables are `TERMAGE_RES`, `TERMAGE_DITHER`,
+`TERMAGE_DEPTH`, `TERMAGE_BLOCKFIT_GRID`, and `TERMAGE_BLOCKFIT_GLYPHS`.
+Explicit non-inherit configuration values take precedence over environment
+values. Presets supply inherited grid, glyph-set, and dithering defaults. See
+[Cell renderers](renderers.md) for accepted values and preset details.
+
+The config grew by appending these four fields. Consumers that allocate and
+initialize `termage_config` should compile against the matching public header;
+zero-valued new fields preserve inherited defaults.
 
 ---
 
@@ -565,6 +606,18 @@ cursor (no absolute CUP on the first row); each cell row ends with
 `SGR 0` + newline so BCE terminals do not bleed the background. Callers
 should `termage_flush` after draw. Exact streams are pinned by
 `tests/unit/test_halfblock.c` and `tests/golden/halfblock/`.
+
+**BlockFit:** fits block-family Unicode glyphs and foreground/background
+colors to each cell, using a configurable sample grid and candidate glyph set.
+`cell_resolution`, `blockfit_grid`, `blockfit_glyphs`, `cell_dither`, and
+`color_depth_hint` control its sampling, glyph search, dithering, and color
+output. The accepted values and resolution presets are listed in
+[Cell renderers](renderers.md).
+
+**Dot-cell:** maps image samples to Unicode Braille Patterns characters and
+foreground/background SGR colors. `cell_resolution` selects the sampling grid;
+`cell_dither` and `color_depth_hint` control dithering and color output. The
+renderer requires a font with suitable Braille glyphs.
 
 **iTerm2 / OSC 1337:** an image loaded from PNG or JPEG bytes is sent with
 those original encoded bytes, base64-encoded exactly once. This avoids a local

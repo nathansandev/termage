@@ -2,7 +2,10 @@
 
 Graphics APCs/OSC bytes only reach the outer terminal when tmux allows
 passthrough. termage auto-detects nested multiplexers and enables Kitty
-`U=1` placeholders under tmux wrap so the text grid stays aligned.
+`U=1` placeholders under tmux wrap so the text grid stays aligned. Cell
+renderers emit Unicode and SGR text, so they do not require graphics
+passthrough. The `screen`/tmux detection path selects halfblock; BlockFit and
+Dot-cell can be selected explicitly.
 
 ## Deterministic checks
 
@@ -43,7 +46,8 @@ set -g allow-passthrough on
 ```
 
 tmux 3.3+ preferred. Without passthrough, Kitty/iTerm2/SIXEL draws are
-swallowed; halfblock still works as plain text.
+swallowed; BlockFit, Dot-cell, and halfblock still work as plain text, subject
+to the outer terminal font's glyph coverage.
 
 ## Live sign-off checklist
 

@@ -23,15 +23,14 @@ namespace
 
 int g_failures = 0;
 
-#define CHECK(cond)                                                            \
-    do                                                                         \
-    {                                                                          \
-        if (!(cond))                                                           \
-        {                                                                      \
-            std::fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__,      \
-                         #cond);                                               \
-            ++g_failures;                                                      \
-        }                                                                      \
+#define CHECK(cond)                                                                                \
+    do                                                                                             \
+    {                                                                                              \
+        if (!(cond))                                                                               \
+        {                                                                                          \
+            std::fprintf(stderr, "FAIL: %s:%d: %s\n", __FILE__, __LINE__, #cond);                  \
+            ++g_failures;                                                                          \
+        }                                                                                          \
     } while (0)
 
 struct Capture
@@ -114,12 +113,7 @@ void TestVersionAndStatus()
     CHECK(version != nullptr);
     CHECK(version[0] != '\0');
 
-    char expected[32];
-    const int n = std::snprintf(expected, sizeof(expected), "%d.%d.%d",
-                                termage::k_versionMajor, termage::k_versionMinor,
-                                termage::k_versionPatch);
-    CHECK(n > 0);
-    CHECK(std::strcmp(version, expected) == 0);
+    CHECK(std::strcmp(version, TERMAGE_VERSION_STRING) == 0);
 
     CHECK(termage::k_versionMajor == TERMAGE_VERSION_MAJOR);
     CHECK(termage::k_versionMinor == TERMAGE_VERSION_MINOR);
@@ -216,8 +210,7 @@ void TestLoadCorruptIsDecode()
     CHECK(ctxResult.Ok());
     termage::Context context = std::move(ctxResult).Value();
 
-    termage::Result<termage::Image> jpegCorrupt =
-        context.LoadFile("tests/golden/jpeg/corrupt.jpg");
+    termage::Result<termage::Image> jpegCorrupt = context.LoadFile("tests/golden/jpeg/corrupt.jpg");
     CHECK(!jpegCorrupt.Ok());
     CHECK(jpegCorrupt.GetStatus() == termage::Status::Decode);
 
@@ -230,24 +223,21 @@ void TestLoadCorruptIsDecode()
 void TestCreateRgbaDrawHalfblock()
 {
     Capture capture;
-    termage::Config config =
-        MakeCaptureConfig(termage::Protocol::Halfblock, &capture);
+    termage::Config config = MakeCaptureConfig(termage::Protocol::Halfblock, &capture);
 
-    termage::Result<termage::Context> ctxResult =
-        termage::Context::Create(config);
+    termage::Result<termage::Context> ctxResult = termage::Context::Create(config);
     CHECK(ctxResult.Ok());
     termage::Context context = std::move(ctxResult).Value();
     CHECK(context.IsValid());
 
     termage::Result<termage::Protocol> protocol = context.GetProtocol();
     CHECK(protocol.Ok());
-    CHECK(protocol.Value() == termage::Protocol::None);
+    CHECK(protocol.Value() == termage::Protocol::Halfblock);
 
     uint8_t pixels[4 * 2 * 4];
     FillRgbaBands4x2(pixels);
 
-    termage::Result<termage::Image> rgbaResult =
-        context.CreateRgba(pixels, 4, 2, 16);
+    termage::Result<termage::Image> rgbaResult = context.CreateRgba(pixels, 4, 2, 16);
     CHECK(rgbaResult.Ok());
     termage::Image rgbaImage = std::move(rgbaResult).Value();
     CHECK(rgbaImage.IsValid());
@@ -271,15 +261,12 @@ void TestProtocolOverrideDraws()
 
     {
         Capture capture;
-        termage::Config config =
-            MakeCaptureConfig(termage::Protocol::KittyGraphics, &capture);
-        termage::Result<termage::Context> ctxResult =
-            termage::Context::Create(config);
+        termage::Config config = MakeCaptureConfig(termage::Protocol::KittyGraphics, &capture);
+        termage::Result<termage::Context> ctxResult = termage::Context::Create(config);
         CHECK(ctxResult.Ok());
         termage::Context context = std::move(ctxResult).Value();
 
-        termage::Result<termage::Image> imageResult =
-            context.CreateRgba(pixel, 1, 1, 4);
+        termage::Result<termage::Image> imageResult = context.CreateRgba(pixel, 1, 1, 4);
         CHECK(imageResult.Ok());
         termage::Image image = std::move(imageResult).Value();
 
@@ -292,15 +279,12 @@ void TestProtocolOverrideDraws()
 
     {
         Capture capture;
-        termage::Config config =
-            MakeCaptureConfig(termage::Protocol::Sixel, &capture);
-        termage::Result<termage::Context> ctxResult =
-            termage::Context::Create(config);
+        termage::Config config = MakeCaptureConfig(termage::Protocol::Sixel, &capture);
+        termage::Result<termage::Context> ctxResult = termage::Context::Create(config);
         CHECK(ctxResult.Ok());
         termage::Context context = std::move(ctxResult).Value();
 
-        termage::Result<termage::Image> imageResult =
-            context.CreateRgba(pixel, 1, 1, 4);
+        termage::Result<termage::Image> imageResult = context.CreateRgba(pixel, 1, 1, 4);
         CHECK(imageResult.Ok());
         termage::Image image = std::move(imageResult).Value();
 
@@ -313,15 +297,12 @@ void TestProtocolOverrideDraws()
 
     {
         Capture capture;
-        termage::Config config =
-            MakeCaptureConfig(termage::Protocol::Iterm2, &capture);
-        termage::Result<termage::Context> ctxResult =
-            termage::Context::Create(config);
+        termage::Config config = MakeCaptureConfig(termage::Protocol::Iterm2, &capture);
+        termage::Result<termage::Context> ctxResult = termage::Context::Create(config);
         CHECK(ctxResult.Ok());
         termage::Context context = std::move(ctxResult).Value();
 
-        termage::Result<termage::Image> imageResult =
-            context.CreateRgba(pixel, 1, 1, 4);
+        termage::Result<termage::Image> imageResult = context.CreateRgba(pixel, 1, 1, 4);
         CHECK(imageResult.Ok());
         termage::Image image = std::move(imageResult).Value();
 
@@ -339,14 +320,12 @@ void TestUndetectedDrawUnsupported()
     termage::Config config;
     config.WriteFd(-1).WriteFn(CaptureWrite, &capture);
 
-    termage::Result<termage::Context> ctxResult =
-        termage::Context::Create(config);
+    termage::Result<termage::Context> ctxResult = termage::Context::Create(config);
     CHECK(ctxResult.Ok());
     termage::Context context = std::move(ctxResult).Value();
 
     const uint8_t pixel[4] = {1, 2, 3, 255};
-    termage::Result<termage::Image> imageResult =
-        context.CreateRgba(pixel, 1, 1, 4);
+    termage::Result<termage::Image> imageResult = context.CreateRgba(pixel, 1, 1, 4);
     CHECK(imageResult.Ok());
     termage::Image image = std::move(imageResult).Value();
 
@@ -378,21 +357,38 @@ void TestPlacementToCRoundTrip()
     CHECK(c.offset_y_px == 11U);
 }
 
+void TestConfigCellOptionsToCRoundTrip()
+{
+    const termage_config defaults = termage::Config().ToC();
+    CHECK(defaults.cell_resolution == TERMAGE_CELL_RESOLUTION_AUTO);
+    CHECK(defaults.cell_dither == TERMAGE_CELL_DITHER_INHERIT);
+    CHECK(defaults.blockfit_grid == 0U);
+    CHECK(defaults.blockfit_glyphs == TERMAGE_BLOCKFIT_GLYPHS_INHERIT);
+
+    const termage_config config = termage::Config()
+                                      .CellResolution(termage::CellResolution::Extra)
+                                      .CellDither(termage::CellDither::Fs)
+                                      .BlockfitGrid(8U)
+                                      .BlockfitGlyphs(termage::BlockfitGlyphs::Minimal)
+                                      .ToC();
+    CHECK(config.cell_resolution == TERMAGE_CELL_RESOLUTION_EXTRA);
+    CHECK(config.cell_dither == TERMAGE_CELL_DITHER_FS);
+    CHECK(config.blockfit_grid == 8U);
+    CHECK(config.blockfit_glyphs == TERMAGE_BLOCKFIT_GLYPHS_MINIMAL);
+}
+
 void TestMoveSemantics()
 {
     Capture capture;
-    termage::Config config =
-        MakeCaptureConfig(termage::Protocol::Halfblock, &capture);
+    termage::Config config = MakeCaptureConfig(termage::Protocol::Halfblock, &capture);
 
-    termage::Result<termage::Context> ctxResult =
-        termage::Context::Create(config);
+    termage::Result<termage::Context> ctxResult = termage::Context::Create(config);
     CHECK(ctxResult.Ok());
     termage::Context context = std::move(ctxResult).Value();
     CHECK(context.IsValid());
 
     const uint8_t pixel[4] = {255, 0, 0, 255};
-    termage::Result<termage::Image> imageResult =
-        context.CreateRgba(pixel, 1, 1, 4);
+    termage::Result<termage::Image> imageResult = context.CreateRgba(pixel, 1, 1, 4);
     CHECK(imageResult.Ok());
     termage::Image image = std::move(imageResult).Value();
     CHECK(image.IsValid());
@@ -419,11 +415,9 @@ void TestAnimation()
 {
     /* Play resolves a backend; use halfblock + capture (no tty). */
     Capture capture;
-    termage::Config config =
-        MakeCaptureConfig(termage::Protocol::Halfblock, &capture);
+    termage::Config config = MakeCaptureConfig(termage::Protocol::Halfblock, &capture);
 
-    termage::Result<termage::Context> ctxResult =
-        termage::Context::Create(config);
+    termage::Result<termage::Context> ctxResult = termage::Context::Create(config);
     CHECK(ctxResult.Ok());
     termage::Context context = std::move(ctxResult).Value();
 
@@ -471,11 +465,9 @@ void TestAnimation()
 void TestClearAndFlush()
 {
     Capture capture;
-    termage::Config config =
-        MakeCaptureConfig(termage::Protocol::Halfblock, &capture);
+    termage::Config config = MakeCaptureConfig(termage::Protocol::Halfblock, &capture);
 
-    termage::Result<termage::Context> ctxResult =
-        termage::Context::Create(config);
+    termage::Result<termage::Context> ctxResult = termage::Context::Create(config);
     CHECK(ctxResult.Ok());
     termage::Context context = std::move(ctxResult).Value();
 
@@ -487,17 +479,14 @@ void TestClearAndFlush()
 void TestWriteCallbackCapture()
 {
     Capture capture;
-    termage::Config config =
-        MakeCaptureConfig(termage::Protocol::Halfblock, &capture);
+    termage::Config config = MakeCaptureConfig(termage::Protocol::Halfblock, &capture);
 
-    termage::Result<termage::Context> ctxResult =
-        termage::Context::Create(config);
+    termage::Result<termage::Context> ctxResult = termage::Context::Create(config);
     CHECK(ctxResult.Ok());
     termage::Context context = std::move(ctxResult).Value();
 
     const uint8_t pixel[4] = {255, 128, 0, 255};
-    termage::Result<termage::Image> imageResult =
-        context.CreateRgba(pixel, 1, 1, 4);
+    termage::Result<termage::Image> imageResult = context.CreateRgba(pixel, 1, 1, 4);
     CHECK(imageResult.Ok());
     termage::Image image = std::move(imageResult).Value();
 
@@ -524,6 +513,7 @@ int main()
     TestProtocolOverrideDraws();
     TestUndetectedDrawUnsupported();
     TestPlacementToCRoundTrip();
+    TestConfigCellOptionsToCRoundTrip();
     TestMoveSemantics();
     TestAnimation();
     TestClearAndFlush();

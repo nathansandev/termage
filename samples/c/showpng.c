@@ -38,8 +38,7 @@ typedef enum show_format
     SHOW_FORMAT_QOI
 } show_format;
 
-typedef termage_status (*show_loader)(termage_context *context,
-                                      const void *data, size_t size,
+typedef termage_status (*show_loader)(termage_context *context, const void *data, size_t size,
                                       termage_image **image);
 
 static const char *protocol_name(termage_protocol protocol)
@@ -54,6 +53,10 @@ static const char *protocol_name(termage_protocol protocol)
         return "sixel";
     case TERMAGE_PROTOCOL_HALFBLOCK:
         return "halfblock";
+    case TERMAGE_PROTOCOL_BLOCKFIT:
+        return "blockfit";
+    case TERMAGE_PROTOCOL_DOT_CELL:
+        return "dot-cell";
     case TERMAGE_PROTOCOL_NONE:
         return "none";
     }
@@ -134,8 +137,7 @@ static int parse_dimension(const char *text, uint32_t *value)
     errno = 0;
     parsed = strtoul(text, &end, 10);
 
-    if (errno != 0 || end == text || *end != '\0' ||
-        parsed > (unsigned long)UINT32_MAX)
+    if (errno != 0 || end == text || *end != '\0' || parsed > (unsigned long)UINT32_MAX)
     {
         return 0;
     }
@@ -144,8 +146,7 @@ static int parse_dimension(const char *text, uint32_t *value)
     return 1;
 }
 
-static termage_status read_file(const char *path, uint8_t **data,
-                                size_t *size)
+static termage_status read_file(const char *path, uint8_t **data, size_t *size)
 {
     int descriptor;
     struct stat information;
@@ -165,9 +166,9 @@ static termage_status read_file(const char *path, uint8_t **data,
         return TERMAGE_STATUS_IO;
     }
 
-    if (fstat(descriptor, &information) < 0 || information.st_size < 0 ||
-        (uintmax_t)information.st_size > (uintmax_t)SHOWPNG_MAX_FILE_BYTES ||
-        (uintmax_t)information.st_size > (uintmax_t)SIZE_MAX)
+    if (fstat(descriptor, &information) < 0 || information.st_size < 0
+        || (uintmax_t)information.st_size > (uintmax_t)SHOWPNG_MAX_FILE_BYTES
+        || (uintmax_t)information.st_size > (uintmax_t)SIZE_MAX)
     {
         (void)close(descriptor);
         return TERMAGE_STATUS_IO;
@@ -216,8 +217,8 @@ static termage_status read_file(const char *path, uint8_t **data,
     return TERMAGE_STATUS_OK;
 }
 
-static termage_status load_pinned(termage_context *context, const char *path,
-                                  show_format format, termage_image **image)
+static termage_status load_pinned(termage_context *context, const char *path, show_format format,
+                                  termage_image **image)
 {
     uint8_t *data = NULL;
     size_t size = 0u;
@@ -260,8 +261,7 @@ static termage_status load_pinned(termage_context *context, const char *path,
         return TERMAGE_STATUS_DECODE;
     }
 
-    if (format == SHOW_FORMAT_QOI &&
-        memcmp(data, "qoif", 4u) != 0)
+    if (format == SHOW_FORMAT_QOI && memcmp(data, "qoif", 4u) != 0)
     {
         free(data);
         return TERMAGE_STATUS_DECODE;
@@ -298,8 +298,7 @@ int main(int argc, char **argv)
         {
             if (!parse_format(argument + 9u, &format))
             {
-                fprintf(stderr, "showpng: unsupported format: %s\n",
-                        argument + 9u);
+                fprintf(stderr, "showpng: unsupported format: %s\n", argument + 9u);
                 return 1;
             }
         }
@@ -309,17 +308,14 @@ int main(int argc, char **argv)
         }
         else if (strcmp(argument, "--format") == 0)
         {
-            if (index + 1 >= argc ||
-                !parse_format(argv[++index], &format))
+            if (index + 1 >= argc || !parse_format(argv[++index], &format))
             {
-                fprintf(stderr,
-                        "showpng: --format requires auto, png, jpeg, webp, "
-                        "gif, or qoi\n");
+                fprintf(stderr, "showpng: --format requires auto, png, jpeg, webp, "
+                                "gif, or qoi\n");
                 return 1;
             }
         }
-        else if (strcmp(argument, "--help") == 0 ||
-                 strcmp(argument, "-h") == 0)
+        else if (strcmp(argument, "--help") == 0 || strcmp(argument, "-h") == 0)
         {
             printf("usage: showpng [--dither] "
                    "[--format=auto|png|jpeg|webp|gif|qoi] "
@@ -359,10 +355,9 @@ int main(int argc, char **argv)
 
     if (path == NULL)
     {
-        fprintf(stderr,
-                "usage: showpng [--dither] "
-                "[--format=auto|png|jpeg|webp|gif|qoi] "
-                "<file> [cols] [rows]\n");
+        fprintf(stderr, "usage: showpng [--dither] "
+                        "[--format=auto|png|jpeg|webp|gif|qoi] "
+                        "<file> [cols] [rows]\n");
         return 1;
     }
 
@@ -376,8 +371,7 @@ int main(int argc, char **argv)
 
     if (status != TERMAGE_STATUS_OK)
     {
-        fprintf(stderr, "showpng: context create failed: %s\n",
-                termage_status_string(status));
+        fprintf(stderr, "showpng: context create failed: %s\n", termage_status_string(status));
         return 1;
     }
 
@@ -391,9 +385,8 @@ int main(int argc, char **argv)
      * - env set: honor resolved protocol; NONE → halfblock fallback.
      * - env unset: detect; fallback if detect failed, resolved NONE, or
      *   stdout is not a tty. Keep halfblock when it was genuinely detected. */
-    if (protocol == TERMAGE_PROTOCOL_NONE ||
-        (env_protocol == NULL &&
-         (status != TERMAGE_STATUS_OK || !isatty(STDOUT_FILENO))))
+    if (protocol == TERMAGE_PROTOCOL_NONE
+        || (env_protocol == NULL && (status != TERMAGE_STATUS_OK || !isatty(STDOUT_FILENO))))
     {
         termage_context_destroy(context);
         context = NULL;
@@ -403,8 +396,7 @@ int main(int argc, char **argv)
 
         if (status != TERMAGE_STATUS_OK)
         {
-            fprintf(stderr, "showpng: context create failed: %s\n",
-                    termage_status_string(status));
+            fprintf(stderr, "showpng: context create failed: %s\n", termage_status_string(status));
             return 1;
         }
 
@@ -420,8 +412,7 @@ int main(int argc, char **argv)
         source = "detected";
     }
 
-    fprintf(stderr, "showpng: protocol: %s (%s)\n", protocol_name(protocol),
-            source);
+    fprintf(stderr, "showpng: protocol: %s (%s)\n", protocol_name(protocol), source);
     if (format != SHOW_FORMAT_AUTO)
     {
         fprintf(stderr, "showpng: format: %s\n", format_name(format));
@@ -442,8 +433,7 @@ int main(int argc, char **argv)
 
     if (status != TERMAGE_STATUS_OK)
     {
-        fprintf(stderr, "showpng: load failed: %s\n",
-                termage_status_string(status));
+        fprintf(stderr, "showpng: load failed: %s\n", termage_status_string(status));
         termage_context_destroy(context);
         return 1;
     }
@@ -461,8 +451,7 @@ int main(int argc, char **argv)
 
     if (status != TERMAGE_STATUS_OK)
     {
-        fprintf(stderr, "showpng: draw failed: %s\n",
-                termage_status_string(status));
+        fprintf(stderr, "showpng: draw failed: %s\n", termage_status_string(status));
         termage_image_destroy(image);
         termage_context_destroy(context);
         return 1;
@@ -472,8 +461,7 @@ int main(int argc, char **argv)
 
     if (status != TERMAGE_STATUS_OK)
     {
-        fprintf(stderr, "showpng: flush failed: %s\n",
-                termage_status_string(status));
+        fprintf(stderr, "showpng: flush failed: %s\n", termage_status_string(status));
         termage_image_destroy(image);
         termage_context_destroy(context);
         return 1;

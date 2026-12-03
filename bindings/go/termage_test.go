@@ -50,6 +50,67 @@ func TestNewContextInvalidOverride(t *testing.T) {
 	}
 }
 
+func TestCellConfigProjectionAndProtocolNames(t *testing.T) {
+	blockfit, err := termage.NewContext(&termage.Config{
+		WriteFD:          -1,
+		ProtocolOverride: termage.ProtocolBlockfit,
+		CellResolution:   99,
+		CellDither:       99,
+		BlockfitGrid:     3,
+		BlockfitGlyphs:   99,
+	})
+	if err != nil {
+		t.Fatalf("NewContext(blockfit): %v", err)
+	}
+	got, err := blockfit.Protocol()
+	if err != nil || got != termage.ProtocolBlockfit {
+		t.Fatalf("Protocol() = %v, %v, want %v", got, err, termage.ProtocolBlockfit)
+	}
+	if gotName := got.String(); gotName != "blockfit" {
+		t.Fatalf("Protocol.String() = %q, want %q", gotName, "blockfit")
+	}
+	if err := blockfit.Close(); err != nil {
+		t.Fatalf("Close(blockfit): %v", err)
+	}
+
+	for _, protocol := range []struct {
+		value termage.Protocol
+		name  string
+	}{
+		{termage.ProtocolDotCell, "dot-cell"},
+	} {
+		ctx, err := termage.NewContext(&termage.Config{
+			WriteFD:          -1,
+			ProtocolOverride: protocol.value,
+			CellResolution:   99,
+			CellDither:       99,
+			BlockfitGrid:     3,
+			BlockfitGlyphs:   99,
+		})
+		if err != nil {
+			t.Fatalf("NewContext(%s): %v", protocol.name, err)
+		}
+		got, err := ctx.Protocol()
+		if err != nil || got != protocol.value {
+			t.Fatalf("Protocol() = %v, %v, want %v", got, err, protocol.value)
+		}
+		if gotName := got.String(); gotName != protocol.name {
+			t.Fatalf("Protocol.String() = %q, want %q", gotName, protocol.name)
+		}
+		if err := ctx.Close(); err != nil {
+			t.Fatalf("Close(%s): %v", protocol.name, err)
+		}
+	}
+
+	defaults, err := termage.NewContext(&termage.Config{WriteFD: -1})
+	if err != nil {
+		t.Fatalf("NewContext(default config): %v", err)
+	}
+	if err := defaults.Close(); err != nil {
+		t.Fatalf("Close(default config): %v", err)
+	}
+}
+
 func TestCreateRGBADrawHalfblock(t *testing.T) {
 	var out bytes.Buffer
 	ctx, err := termage.NewContext(&termage.Config{
@@ -257,7 +318,7 @@ func TestAnimationPushFrameRefWrapperRejections(t *testing.T) {
 
 func TestAnimationPushFrameRefCRejectionBeforeTransfer(t *testing.T) {
 	ctx, err := termage.NewContext(&termage.Config{
-		WriteFD:          -1,
+		WriteFD: -1,
 		WriteFunc: func(p []byte) error {
 			return nil
 		},
@@ -422,7 +483,7 @@ func newStreamingAnimation(t *testing.T) (*termage.Context, *termage.Animation) 
 	t.Helper()
 	var out bytes.Buffer
 	ctx, err := termage.NewContext(&termage.Config{
-		WriteFD:          -1,
+		WriteFD: -1,
 		WriteFunc: func(p []byte) error {
 			_, err := out.Write(p)
 			return err
