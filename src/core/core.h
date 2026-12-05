@@ -196,6 +196,7 @@ extern "C"
         int probeTimeoutMs;
         int protocolOverride; /* termage_protocol or 0 */
         int colorDepthHint;   /* 0 auto, 24, 256, 16 */
+        bool colorDepthExplicit;
         uint32_t backgroundRgba;
         int sixelDither;
         termage_cell_resolution cellResolution;

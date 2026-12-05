@@ -5,8 +5,8 @@ scripts or manual checks against the listed version band. Empty cells mean
 not applicable.
 
 Detection prefers confirmed Kitty graphics or SIXEL probes, followed by
-conclusive environment candidates. The `screen`/tmux path selects halfblock;
-when no candidate resolves, the fallback is BlockFit. Dot-cell is opt-in and is
+conclusive environment candidates. GNU Screen sessions identified by `STY`
+select halfblock. When no candidate resolves, the fallback is BlockFit. Dot-cell is opt-in and is
 not an automatic fallback. See [Cell renderers](renderers.md).
 
 Override with `TERMAGE_PROTOCOL=kitty|iterm2|sixel|halfblock|blockfit|dot-cell|auto`
@@ -29,7 +29,7 @@ to detection; `none` is not a documented environment value.
 | mintty | 3.6+ | — | yes | yes | yes | yes | yes | Windows terminal under POSIX builds is out of scope; mintty on Cygwin/MSYS is best-effort |
 | Konsole | 22.12+ | yes | yes | yes | yes | yes | yes | Detected as supporting the Kitty graphics protocol (env: `TERM_PROGRAM=konsole` / `KONSOLE_VERSION`); SIXEL support varies by build flags |
 | tmux (outer) | 3.2+ | passthrough | passthrough | passthrough | yes | yes | yes | Requires `allow-passthrough on` (or equivalent) for graphics APCs/OSC |
-| VS Code integrated terminal | stable | — | yes | — | yes | yes | yes | Halfblock by default; explicitly select iTerm2 for OSC 1337 and enable `terminal.integrated.enableImages` |
+| VS Code integrated terminal | stable | — | yes | — | yes | yes | yes | Falls back to BlockFit if no candidate resolves. For OSC 1337, select iTerm2 and enable `terminal.integrated.enableImages`. |
 | Linux console (tty1) | — | — | — | — | yes | yes | yes | Unicode glyph rendering depends on the console font |
 
 `—` = not offered by the terminal. “partial” = sequences may be stripped
@@ -117,8 +117,7 @@ terminal version band here when a human verifies placement/z/U.
   is unanswered, pixel dimensions from `TIOCGWINSZ` are used when available,
   followed by the 8×16 fallback.
 - Detected-as mapping: xterm → SIXEL (probe-verified; env alone is
-  inconclusive), Konsole → Kitty graphics protocol, VS Code
-  (`TERM_PROGRAM=vscode`) → halfblock, alacritty → halfblock. Set
+  inconclusive), Konsole → Kitty graphics protocol, Alacritty → halfblock. Set
   `TERMAGE_PROTOCOL=iterm2` or `protocol_override` to select iTerm2 explicitly
   in VS Code.
 
@@ -153,9 +152,9 @@ The reusable profiles are:
 
 | Profile | Environment | Assertions |
 | --- | --- | --- |
-| `non-scroller` | `TERM=xterm-256color` | Full query set, required cell/grid replies, optional XTGETTCAP may be silent, mixed input and final partial `ESC` preservation; SIXEL draw has no cursor query |
+| `non-scroller` | `TERM=xterm-256color` | Full query set, required cell/grid replies, optional XTGETTCAP may be silent, BlockFit fallback, mixed input and final partial `ESC` preservation; SIXEL draw has no cursor query |
 | `scroller` | `TERM=screen`, `STY=screen-session` | Cell-only probe and halfblock resolution; direct SIXEL draw gets a cursor reply and alignment prefix |
-| `kitty-error` | `TERM=xterm-kitty` | Kitty `E…` reply sets `kitty_graphics_error`, does not select Kitty, mixed input survives; output surfaces the error flag for probecap parity |
+| `kitty-error` | `TERM=xterm-kitty` | Kitty `E…` reply sets `kitty_graphics_error` and selects the BlockFit fallback. Mixed input survives and output surfaces the error flag for probecap parity. |
 
 Optional protocol scripts (fake harness first, live smoke when tools/tty allow;
 exit 77 + `SKIP:` otherwise):

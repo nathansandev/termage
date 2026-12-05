@@ -103,7 +103,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
 # The shared-library ABI series is independent from the Git-derived release version.
-set(TERMAGE_SOVERSION 1)
+set(TERMAGE_SOVERSION 2)
 
 option(TERMAGE_BUILD_TESTS "Build unit tests" ON)
 option(TERMAGE_FUZZING "Build fuzz targets" OFF)

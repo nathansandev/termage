@@ -17,5 +17,6 @@ bool CellCommon_IsDense(size_t changed, size_t count);
 termage_status CellCommon_AppendSgr(Buffer *buffer, const CellColorSpec *fg,
                                     const CellColorSpec *bg);
 termage_status CellCommon_AppendMove(Buffer *buffer, uint32_t row, uint32_t col);
+termage_status CellCommon_AppendNextRow(Buffer *buffer, uint32_t cols);
 
 #endif

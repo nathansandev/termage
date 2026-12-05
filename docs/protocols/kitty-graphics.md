@@ -106,7 +106,7 @@ What the fake parser and unit suite validate, and what stays conservative:
 | Partial rectangles / composition | `a=f,f=…,s=…,v=…,t=d,i=…,c=N,x=…,y=…,X=1` when `kittyGraphicsPartialFrames` and the cost heuristic prefers | Full-frame `a=f` sequence |
 | Placement ids / synchronized double-buffer | Strategy D: two session image ids, stable `p=` ids when `kittyPlacementIds`, `?2026` atomic swap when `synchronizedOutput` | Place-then-delete (brief flicker possible, conservative) |
 | Shared memory / file transport | `t=s` capability kept off; animation is `t=d` only | n/a |
-| Direct TTY / mux / forced profiles | Direct TTY probes; tmux/screen resolve halfblock (`scroller`); `protocol_override` keeps the vtable default record (`kitty-forced`) | n/a |
+| Direct TTY / mux / forced profiles | Direct TTY probes; GNU Screen resolves halfblock (`scroller`); `protocol_override` keeps the vtable default record (`kitty-forced`) | n/a |
 
 Cleanup/stop semantics are bounded: `stop` emits `a=a,i=<id>,s=1`; destroy
 emits one `a=d,d=i,i=<id>` per registered id (never `d=a`); the double-buffer

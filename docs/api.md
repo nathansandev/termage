@@ -24,11 +24,10 @@ header and Rust adapter. `termage_version()` reports the version compiled into
 the C library. CMake watches the current Git ref and tag paths and reconfigures
 when they change. The `make lib` wrapper also reconfigures before each build.
 
-The shared-library ABI series is separate: CMake currently sets `SOVERSION` to
-`1`, independently of the tag-derived release version. Thus a release tag
-`v2.3.4` still has SONAME `libtermage.so.1` until CMake's SOVERSION setting
-changes. Do not infer ABI compatibility or the SONAME from the release version
-components.
+The shared-library ABI series uses CMake's `SOVERSION`, independently of release
+tags. The cell-renderer configuration fields changed the layout of
+`termage_config`, so the current ABI series is `2` (`libtermage.so.2` on Linux).
+Rebuild clients against the matching header before linking to ABI series 2.
 
 The baseline symbol list is `scripts/abi-baseline.txt`. The configured ABI
 check verifies header symbols on all supported CI runners and shared exports on

@@ -303,3 +303,24 @@ termage_status CellCommon_AppendMove(Buffer *buffer, uint32_t row, uint32_t col)
     }
     return CellCommon_AppendRelative(buffer, 'C', col - 1U);
 }
+
+termage_status CellCommon_AppendNextRow(Buffer *buffer, uint32_t cols)
+{
+    termage_status status;
+
+    if (buffer == NULL || cols == 0U)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+    if (!Buffer_AppendCString(buffer, "\x1b[0m"))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    status = CellCommon_AppendRelative(buffer, 'D', cols);
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
+    return Buffer_AppendCString(buffer, "\x1b" "D") ? TERMAGE_STATUS_OK
+                                                       : TERMAGE_STATUS_OUT_OF_MEMORY;
+}

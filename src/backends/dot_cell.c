@@ -225,10 +225,11 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
                 goto done;
             }
         }
-        if (row + 1U < result.cellRows && !Buffer_AppendCString(&frame, "\x1b[0m\r\n"))
+        if (row + 1U < result.cellRows)
         {
-            status = TERMAGE_STATUS_OUT_OF_MEMORY;
-            goto done;
+            status = CellCommon_AppendNextRow(&frame, result.cellCols);
+            if (status != TERMAGE_STATUS_OK)
+                goto done;
         }
     }
     if (!Buffer_AppendCString(&frame, "\x1b[0m\n"))

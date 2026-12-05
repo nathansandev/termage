@@ -22,15 +22,8 @@ for the CMake install workflow. Demo images are in `samples/data/`, with
 language samples under `samples/`.
 
 Run the 4+2 gallery in an interactive terminal with `./scripts/gallery.sh`.
-Set `TERMAGE_PROTOCOL=kitty`, `iterm2`, `sixel`, or `halfblock` to compare
-renderers. The gallery detects terminal cell size automatically when the
-terminal reports it; `./scripts/gallery.sh --help` lists layout options.
-
-The screenshot below is the gallery rendered with Kitty graphics in Konsole.
-See the [gallery example guide](docs/gallery.md) for screenshots of
-all four rendering protocols and commands to run each one.
-
-![The 4+2 termage gallery rendered with Kitty graphics](docs/images/gallery-kitty.png)
+The gallery detects terminal cell size when the terminal reports it.
+Use `./scripts/gallery.sh --help` for layout options and renderer names.
 
 ## Load and display an image
 
@@ -91,7 +84,8 @@ cc -Iinclude show-image.c build/libtermage.a -lm -o show-image
 - [Embedding, event loops, and animation](docs/embedding.md)
 - [Terminal support and protocol guides](docs/terminals.md), [SIXEL](docs/protocols/sixel.md), [iTerm2](docs/protocols/iterm2.md), [Kitty graphics](docs/protocols/kitty-graphics.md), and [tmux](docs/protocols/tmux.md)
 - [Supported image formats](docs/formats.md)
-- [Interactive gallery example and protocol screenshots](docs/gallery.md)
+- [Text-cell renderers and settings](docs/renderers.md)
+- [Interactive gallery example](docs/gallery.md)
 
 Language-specific details are available in the [Go](bindings/go/README.md),
 [Rust](bindings/rust/README.md), and [C++](bindings/cpp/README.md) binding guides.

@@ -12,6 +12,7 @@
 
 IMG  ?= samples/data/chicky_512.png
 COLS ?= 40
+GO   ?= go
 
 .PHONY: lib c-sample-build c-sample-run c-gallery-build c-gallery-run c-gallery-matrix cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync go-version go-sample-build go-sample-run bundle release help
 
@@ -37,7 +38,7 @@ c-gallery-build: lib
 GALLERY_COLS ?=
 GALLERY_ROWS ?=
 
-ifneq ($(filter c-gallery-run,$(MAKECMDGOALS)),)
+ifneq ($(filter c-gallery-run c-gallery-matrix,$(MAKECMDGOALS)),)
 ifneq ($(strip $(GALLERY_COLS)),)
 ifeq ($(strip $(GALLERY_ROWS)),)
 $(error Set both GALLERY_COLS and GALLERY_ROWS, or leave both unset)
@@ -57,7 +58,7 @@ c-gallery-run: c-gallery-build
 		samples/data/chicky_512.png \
 		samples/data/home.jpg \
 		samples/data/butterfly.jpg \
-		samples/data/lena.jpg \
+		samples/data/gradient.png \
 		$(GALLERY_DIMENSIONS)
 
 # Run the gallery once for each cell-rendering strategy.
@@ -70,7 +71,7 @@ c-gallery-matrix: c-gallery-build
 			samples/data/chicky_512.png \
 			samples/data/home.jpg \
 			samples/data/butterfly.jpg \
-			samples/data/lena.jpg \
+			samples/data/gradient.png \
 			$(GALLERY_DIMENSIONS) || exit $$?; \
 	done
 
@@ -115,7 +116,7 @@ go-version:
 go-sample-build:
 	$(MAKE) go-version
 	mkdir -p build
-	cd samples/go/showpng && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false $(HOME)/.local/bin/go build -tags termage_version_generated -o ../../../build/showpng_go .
+	cd samples/go/showpng && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false $(GO) build -tags termage_version_generated -o ../../../build/showpng_go .
 
 # Run the Go sample: build/showpng_go $(IMG) $(COLS)
 go-sample-run: go-sample-build

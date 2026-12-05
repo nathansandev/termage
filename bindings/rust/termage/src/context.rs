@@ -359,24 +359,6 @@ impl Drop for Context {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Context;
-    use crate::{Config, Protocol};
-
-    #[test]
-    fn c_accepts_and_normalizes_invalid_cell_options() {
-        let config = Config::new()
-            .protocol_override(Protocol::Blockfit)
-            .cell_resolution(99)
-            .cell_dither(99)
-            .blockfit_grid(3)
-            .blockfit_glyphs(99);
-        let context = Context::new(config).expect("invalid option values are normalized by C");
-        assert_eq!(context.protocol().expect("protocol"), Protocol::Blockfit);
-    }
-}
-
 /// FFI trampoline: catch panics so they never unwind into C.
 ///
 /// # Safety
@@ -418,4 +400,22 @@ fn path_to_cstring(path: &Path) -> Result<CString> {
         .to_str()
         .ok_or_else(|| crate::Error::from_status(crate::Status::InvalidArgument))?;
     CString::new(s).map_err(|_| crate::Error::from_status(crate::Status::InvalidArgument))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Context;
+    use crate::{Config, Protocol};
+
+    #[test]
+    fn c_accepts_and_normalizes_invalid_cell_options() {
+        let config = Config::new()
+            .protocol_override(Protocol::Blockfit)
+            .cell_resolution(99)
+            .cell_dither(99)
+            .blockfit_grid(3)
+            .blockfit_glyphs(99);
+        let context = Context::new(config).expect("invalid option values are normalized by C");
+        assert_eq!(context.protocol().expect("protocol"), Protocol::Blockfit);
+    }
 }

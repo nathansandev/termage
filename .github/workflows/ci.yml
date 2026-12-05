@@ -136,7 +136,7 @@ jobs:
       - name: Build harness + tools + unit contracts
         run: |
           cmake --build build -j --target \
-            termage_fake_terminal probecap test_kitty_graphics
+            termage_fake_terminal probecap test_kitty_graphics termage_shared
       - name: Fake PTY profiles
         run: ctest --test-dir build -L conformance --output-on-failure
       - name: Protocol conformance scripts (offline legs)
@@ -284,6 +284,7 @@ jobs:
             docs/STYLE.md \
             docs/api.md \
             docs/embedding.md \
+            docs/renderers.md \
             docs/terminals.md \
             docs/system-integration.md \
             docs/bindings.md \

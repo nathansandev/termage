@@ -37,7 +37,7 @@ environment into a pipe.
   themselves when stdout is not a tty (see `samples/*/showpng`).
 - If nothing conclusive is found, resolution falls back to BlockFit. Dot-cell
   is available as an explicit selection, but is not an automatic fallback.
-  The screen/tmux path resolves to halfblock. See [terminals.md](terminals.md)
+  GNU Screen sessions identified by `STY` select halfblock. See [terminals.md](terminals.md)
   for terminal behavior and [renderers.md](renderers.md) for cell-renderer
   configuration and font considerations.
 

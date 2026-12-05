@@ -4,8 +4,9 @@ Graphics APCs/OSC bytes only reach the outer terminal when tmux allows
 passthrough. termage auto-detects nested multiplexers and enables Kitty
 `U=1` placeholders under tmux wrap so the text grid stays aligned. Cell
 renderers emit Unicode and SGR text, so they do not require graphics
-passthrough. The `screen`/tmux detection path selects halfblock; BlockFit and
-Dot-cell can be selected explicitly.
+passthrough. In tmux, automatic detection can select a graphics protocol when
+the probe succeeds. BlockFit is the fallback when no candidate resolves.
+GNU Screen sessions identified by `STY` select halfblock.
 
 ## Deterministic checks
 

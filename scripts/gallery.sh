@@ -7,7 +7,7 @@ usage() {
     printf '       %s --margin N --gap N [--sixel-dither] [COLS [ROWS]]\n' "${0##*/}"
     printf '\n'
     printf 'Build and run a two-row terminal image gallery of bundled sample photos.\n'
-    printf 'Images: building.jpg, fruits.jpg, chicky_512.png, home.jpg, butterfly.jpg, lena.jpg\n'
+    printf 'Images: building.jpg, fruits.jpg, chicky_512.png, home.jpg, butterfly.jpg, gradient.png\n'
     printf 'under samples/data/.\n'
     printf '\n'
     printf 'COLS and ROWS set the exact size of every top image. Images in each\n'
@@ -22,7 +22,7 @@ usage() {
     printf '\n'
     printf 'Prerequisites: make, CMake, and a C compiler. Run in an interactive\n'
     printf 'terminal for native graphics protocols (Kitty, iTerm2, SIXEL).\n'
-    printf 'Set TERMAGE_PROTOCOL=kitty, iterm2, sixel, halfblock, auto, or none.\n'
+    printf 'Set TERMAGE_PROTOCOL=kitty, iterm2, sixel, halfblock, blockfit, dot-cell, or auto.\n'
     printf 'For example: TERMAGE_PROTOCOL=halfblock %s\n' "${0##*/}"
     printf 'Use auto for normal detection; a forced graphics protocol requires a\n'
     printf 'terminal that supports that protocol.\n'
@@ -125,8 +125,8 @@ if [ -n "$rows" ]; then
     esac
 fi
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 data_dir=$repo_root/samples/data
 
 images=(
@@ -135,7 +135,7 @@ images=(
     "$data_dir/chicky_512.png"
     "$data_dir/home.jpg"
     "$data_dir/butterfly.jpg"
-    "$data_dir/lena.jpg"
+    "$data_dir/gradient.png"
 )
 
 for image in "${images[@]}"; do
@@ -143,7 +143,7 @@ for image in "${images[@]}"; do
 done
 
 if [ ! -t 0 ] || [ ! -t 1 ]; then
-    printf 'gallery: stdin or stdout is not a TTY; automatic detection will use halfblock; set TERMAGE_PROTOCOL to force a protocol\n' >&2
+    printf 'gallery: stdin or stdout is not a TTY; set TERMAGE_PROTOCOL=halfblock, blockfit, or dot-cell to force text output\n' >&2
 fi
 
 make -C "$repo_root" c-gallery-build

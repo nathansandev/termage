@@ -663,6 +663,7 @@ extern "C"
         int probeTimeoutMs;
         int protocolOverride; /* termage_protocol or 0 */
         int colorDepthHint;   /* 0 auto, 24, 256, 16 */
+        bool colorDepthExplicit;
         uint32_t backgroundRgba;
         int sixelDither;
         termage_cell_resolution cellResolution;
@@ -1175,6 +1176,7 @@ bool CellCommon_IsDense(size_t changed, size_t count);
 termage_status CellCommon_AppendSgr(Buffer *buffer, const CellColorSpec *fg,
                                     const CellColorSpec *bg);
 termage_status CellCommon_AppendMove(Buffer *buffer, uint32_t row, uint32_t col);
+termage_status CellCommon_AppendNextRow(Buffer *buffer, uint32_t cols);
 
 #endif
 
@@ -39553,9 +39555,9 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
         }
         if (!session && index + 1U < cellCount && (index + 1U) % cols == 0U)
         {
-            if (!Buffer_AppendCString(&context->blockfitFrame, "\x1b[0m\r\n"))
+            status = CellCommon_AppendNextRow(&context->blockfitFrame, cols);
+            if (status != TERMAGE_STATUS_OK)
             {
-                status = TERMAGE_STATUS_OUT_OF_MEMORY;
                 goto done;
             }
             haveSgr = false;
@@ -40101,6 +40103,27 @@ termage_status CellCommon_AppendMove(Buffer *buffer, uint32_t row, uint32_t col)
     return CellCommon_AppendRelative(buffer, 'C', col - 1U);
 }
 
+termage_status CellCommon_AppendNextRow(Buffer *buffer, uint32_t cols)
+{
+    termage_status status;
+
+    if (buffer == NULL || cols == 0U)
+    {
+        return TERMAGE_STATUS_INVALID_ARGUMENT;
+    }
+    if (!Buffer_AppendCString(buffer, "\x1b[0m"))
+    {
+        return TERMAGE_STATUS_OUT_OF_MEMORY;
+    }
+    status = CellCommon_AppendRelative(buffer, 'D', cols);
+    if (status != TERMAGE_STATUS_OK)
+    {
+        return status;
+    }
+    return Buffer_AppendCString(buffer, "\x1b" "D") ? TERMAGE_STATUS_OK
+                                                       : TERMAGE_STATUS_OUT_OF_MEMORY;
+}
+
 /* ---- src/backends/dot_cell.c ---- */
 
 
@@ -40326,10 +40349,11 @@ static termage_status DotCell_Draw(Context *context, const Image *image,
                 goto done;
             }
         }
-        if (row + 1U < result.cellRows && !Buffer_AppendCString(&frame, "\x1b[0m\r\n"))
+        if (row + 1U < result.cellRows)
         {
-            status = TERMAGE_STATUS_OUT_OF_MEMORY;
-            goto done;
+            status = CellCommon_AppendNextRow(&frame, result.cellCols);
+            if (status != TERMAGE_STATUS_OK)
+                goto done;
         }
     }
     if (!Buffer_AppendCString(&frame, "\x1b[0m\n"))
@@ -54895,6 +54919,7 @@ termage_status Context_Init(Context *context, const termage_config *config)
                                                                 : config->probe_timeout_ms;
         context->protocolOverride = config->protocol_override;
         context->colorDepthHint = config->color_depth_hint;
+        context->colorDepthExplicit = config->color_depth_hint != 0;
 
         if (config->background_rgba != 0)
         {
@@ -55052,13 +55077,13 @@ termage_status Context_ResolveBackend(Context *context)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (context->protocolOverride != 0)
-    {
-        protocol = (termage_protocol)context->protocolOverride;
-    }
-    else if (context->protocolResolved)
+    if (context->protocolResolved)
     {
         protocol = context->protocol;
+    }
+    else if (context->protocolOverride != 0)
+    {
+        protocol = (termage_protocol)context->protocolOverride;
     }
 
     backend = Backend_Get(protocol);
@@ -60720,11 +60745,6 @@ termage_status Detect_EnvScan(char *const *envp, EnvResult *out)
             out->kittyGraphicsCandidate = 1;
         }
 
-        /* VS Code (TERM_PROGRAM=vscode): do not claim iTerm2, Kitty graphics,
-         * or SIXEL.
-         * Fall through like a portable terminal → halfblock. Users who want
-         * a graphics protocol can set TERMAGE_PROTOCOL explicitly. */
-
         if (Detect_StartsWith(term, "foot"))
         {
             out->sixelCandidate = 1;
@@ -60822,43 +60842,34 @@ static void Detect_ApplyCellSettings(Context *ctx, const EnvResult *env)
         return;
     }
 
-    if (ctx->colorDepthHint == 0 && env->colorDepthSet != 0)
+    if (!ctx->colorDepthExplicit)
     {
-        ctx->colorDepthHint = env->colorDepth;
+        ctx->colorDepthHint = env->colorDepthSet != 0 ? env->colorDepth : 0;
     }
 
-    if (ctx->cellResolutionExplicit || env->cellResolutionSet == 0)
+    if (!ctx->cellResolutionExplicit)
     {
-        resolution = ctx->cellResolution;
+        ctx->cellResolution =
+            env->cellResolutionSet != 0 ? env->cellResolution : TERMAGE_CELL_RESOLUTION_HIGH;
     }
-    else
-    {
-        resolution = env->cellResolution;
-        ctx->cellResolution = resolution;
-    }
+    resolution = ctx->cellResolution;
 
-    if (!ctx->blockfitGridExplicit && env->blockfitGridSet == 0)
+    if (!ctx->blockfitGridExplicit)
     {
-        if (!ctx->cellResolutionExplicit && env->cellResolutionSet != 0)
-        {
-            ctx->blockfitGrid = resolution == TERMAGE_CELL_RESOLUTION_LOW      ? 2U
-                                : resolution == TERMAGE_CELL_RESOLUTION_MEDIUM ? 4U
-                                                                               : 8U;
-        }
-    }
-    else if (!ctx->blockfitGridExplicit && env->blockfitGridSet != 0)
-    {
-        ctx->blockfitGrid = env->blockfitGrid;
+        ctx->blockfitGrid = env->blockfitGridSet != 0                      ? env->blockfitGrid
+                            : resolution == TERMAGE_CELL_RESOLUTION_LOW    ? 2U
+                            : resolution == TERMAGE_CELL_RESOLUTION_MEDIUM ? 4U
+                                                                           : 8U;
     }
 
     if (!ctx->blockfitGlyphsExplicit && env->blockfitGlyphsSet != 0)
     {
         ctx->blockfitGlyphs = env->blockfitGlyphs;
     }
-    else if (!ctx->blockfitGlyphsExplicit && env->cellResolutionSet != 0)
+    else if (!ctx->blockfitGlyphsExplicit)
     {
         ctx->blockfitGlyphs =
-            resolution == TERMAGE_CELL_RESOLUTION_LOW      ? TERMAGE_BLOCKFIT_GLYPHS_MINIMAL
+            resolution == TERMAGE_CELL_RESOLUTION_LOW     ? TERMAGE_BLOCKFIT_GLYPHS_MINIMAL
             : resolution == TERMAGE_CELL_RESOLUTION_EXTRA ? TERMAGE_BLOCKFIT_GLYPHS_FULL
                                                           : TERMAGE_BLOCKFIT_GLYPHS_STANDARD;
     }
@@ -60867,7 +60878,7 @@ static void Detect_ApplyCellSettings(Context *ctx, const EnvResult *env)
     {
         ctx->cellDither = env->cellDither;
     }
-    else if (!ctx->cellDitherExplicit && env->cellResolutionSet != 0)
+    else if (!ctx->cellDitherExplicit)
     {
         ctx->cellDither = resolution == TERMAGE_CELL_RESOLUTION_EXTRA ? TERMAGE_CELL_DITHER_FS
                                                                       : TERMAGE_CELL_DITHER_OFF;
@@ -61042,17 +61053,6 @@ DetectProbeMode Detect_ProbeMode(const Context *ctx, const EnvResult *env)
     return DETECT_PROBE_FULL;
 }
 
-static void Detect_ApplyEnvOverride(Context *ctx, const EnvResult *env)
-{
-    if (ctx != NULL && env != NULL && env->overrideSet != 0)
-    {
-        /* Context_ResolveBackend predates the environment override and uses
-         * protocolOverride as its persistent override. Keep that cache
-         * consistent, including the explicit NONE value (zero). */
-        ctx->protocolOverride = (int)env->overrideProtocol;
-    }
-}
-
 static void Detect_ApplyProbePolicy(Context *ctx, const EnvResult *env, DetectProbeMode mode,
                                     int *savedTimeout, int *savedMask, int *savedSkip)
 {
@@ -61188,7 +61188,6 @@ termage_status termage_detect(termage_context *context, int tty_fd)
         int sixelProbed = (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
 
         (void)Detect_Resolve(ctx, &env, kittyGraphicsProbed, sixelProbed);
-        Detect_ApplyEnvOverride(ctx, &env);
     }
 
     ctx->protocolResolved = true;
@@ -61263,7 +61262,6 @@ termage_status termage_probe_end(termage_context *context, termage_protocol *pro
     kittyGraphicsProbed = (ctx->probeResolvedMask & PROBE_RESOLVED_KITTY_GRAPHICS) != 0;
     sixelProbed = (ctx->probeResolvedMask & PROBE_RESOLVED_SIXEL) != 0;
     resolved = Detect_Resolve(ctx, &env, kittyGraphicsProbed, sixelProbed);
-    Detect_ApplyEnvOverride(ctx, &env);
     ctx->protocol = resolved;
     ctx->protocolResolved = true;
     ctx->backend = Backend_Get(resolved);

@@ -1,4 +1,5 @@
 #include "core.h"
+#include "backends/cell_common.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -72,10 +73,25 @@ static int TestInvalidValuesUseDefaults(void)
     return 0;
 }
 
+static int TestNextRowKeepsStartingColumn(void)
+{
+    static const uint8_t expected[] = "\x1b[0m\x1b[3D\x1b" "D";
+    Buffer buffer = {0};
+
+    CHECK(Buffer_Init(&buffer, 0U));
+    CHECK(CellCommon_AppendNextRow(&buffer, 3U) == TERMAGE_STATUS_OK);
+    CHECK(buffer.count == sizeof expected - 1U);
+    CHECK(memcmp(buffer.data, expected, sizeof expected - 1U) == 0);
+    CHECK(CellCommon_AppendNextRow(&buffer, 0U) == TERMAGE_STATUS_INVALID_ARGUMENT);
+    Buffer_Destroy(&buffer);
+    return 0;
+}
+
 int main(void)
 {
     CHECK(TestDefaults() == 0);
     CHECK(TestPresetAndGranularValues() == 0);
     CHECK(TestInvalidValuesUseDefaults() == 0);
+    CHECK(TestNextRowKeepsStartingColumn() == 0);
     return 0;
 }

@@ -1,9 +1,7 @@
 # Interactive gallery example
 
-The C gallery demonstrates termage's image rendering in a real terminal. It
-uses the same six bundled photos in a 4+2 layout and can render them through
-Kitty graphics, iTerm2, SIXEL, or half-block characters. These are terminal
-captures of the running example.
+The C gallery displays six bundled images in a 4+2 layout and supports all
+six renderers.
 
 ## Run it
 
@@ -21,6 +19,8 @@ TERMAGE_PROTOCOL=kitty ./scripts/gallery.sh
 TERMAGE_PROTOCOL=iterm2 ./scripts/gallery.sh
 TERMAGE_PROTOCOL=sixel ./scripts/gallery.sh
 TERMAGE_PROTOCOL=halfblock ./scripts/gallery.sh
+TERMAGE_PROTOCOL=blockfit ./scripts/gallery.sh
+TERMAGE_PROTOCOL=dot-cell ./scripts/gallery.sh
 ```
 
 The terminal must support the selected protocol. Omit `TERMAGE_PROTOCOL` to
@@ -34,30 +34,13 @@ canvases to 18 by 10 cells, run:
 
 The two feature images remain larger.
 
-## Protocol comparison
+## Rendering differences
 
-All four screenshots use the same gallery layout. Kitty, iTerm2, and SIXEL
-draw bitmap graphics. Half-block mode represents each pair of vertical pixels
-with terminal text cells, so its fine detail and color reproduction differ.
-Terminal implementations can also vary in palette and image placement.
-
-### Kitty graphics
-
-![The gallery rendered with Kitty graphics in Konsole](images/gallery-kitty.png)
-
-### iTerm2
-
-![The gallery rendered with the iTerm2 image protocol in Konsole](images/gallery-iterm2.png)
-
-### SIXEL
-
-![The gallery rendered with SIXEL in Konsole](images/gallery-sixel.png)
+Kitty, iTerm2, and SIXEL draw bitmap graphics. Halfblock, BlockFit, and
+Dot-cell draw colored text cells. See [Cell renderers](renderers.md) for
+glyph and color settings.
 
 SIXEL uses raster bands that may extend up to five pixels below the requested
 image height. The gallery repaints each caption strip after drawing so the
 label background remains consistent. See the [SIXEL protocol notes](protocols/sixel.md)
 for details.
-
-### Half-block
-
-![The gallery rendered with half-block characters in Konsole](images/gallery-halfblock.png)

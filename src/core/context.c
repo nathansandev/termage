@@ -379,6 +379,7 @@ termage_status Context_Init(Context *context, const termage_config *config)
                                                                 : config->probe_timeout_ms;
         context->protocolOverride = config->protocol_override;
         context->colorDepthHint = config->color_depth_hint;
+        context->colorDepthExplicit = config->color_depth_hint != 0;
 
         if (config->background_rgba != 0)
         {
@@ -536,13 +537,13 @@ termage_status Context_ResolveBackend(Context *context)
         return TERMAGE_STATUS_INVALID_ARGUMENT;
     }
 
-    if (context->protocolOverride != 0)
-    {
-        protocol = (termage_protocol)context->protocolOverride;
-    }
-    else if (context->protocolResolved)
+    if (context->protocolResolved)
     {
         protocol = context->protocol;
+    }
+    else if (context->protocolOverride != 0)
+    {
+        protocol = (termage_protocol)context->protocolOverride;
     }
 
     backend = Backend_Get(protocol);

@@ -1049,8 +1049,8 @@ int main(int argc, char **argv)
 
     {
         static const char *const labels[GALLERY_IMAGE_COUNT] = {"[01] BUILDING",  "[02] FRUITS",
-                                                                "[03] CHICKY",    "[04] HOME",
-                                                                "[05] BUTTERFLY", "[06] LENA"};
+                                                                "[03] DOG",    "[04] HOME",
+                                                                "[05] BUTTERFLY", "[06] GRADIENT"};
         for (index = 0u; index < GALLERY_IMAGE_COUNT; ++index)
         {
             uint32_t label_row;

@@ -1,8 +1,11 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "core/core.h"
 #include "detect/detect.h"
 #include "detect/probe.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CHECK(cond)                                                                                \
@@ -622,6 +625,49 @@ static int TestCellSettingPrecedence(void)
     return 0;
 }
 
+static int TestRedetectAfterEnvironmentChanges(void)
+{
+    termage_config config = {0};
+    Context context;
+
+    config.write_fd = -1;
+    config.protocol_override = (int)TERMAGE_PROTOCOL_HALFBLOCK;
+    CHECK(Context_Init(&context, &config) == TERMAGE_STATUS_OK);
+
+    CHECK(setenv("TERMAGE_PROTOCOL", "dot-cell", 1) == 0);
+    CHECK(setenv("TERMAGE_RES", "extra", 1) == 0);
+    CHECK(setenv("TERMAGE_DEPTH", "16", 1) == 0);
+    CHECK(setenv("TERMAGE_BLOCKFIT_GRID", "2", 1) == 0);
+    CHECK(setenv("TERMAGE_BLOCKFIT_GLYPHS", "minimal", 1) == 0);
+    CHECK(setenv("TERMAGE_DITHER", "fs", 1) == 0);
+    CHECK(termage_detect((termage_context *)&context, -1) == TERMAGE_STATUS_OK);
+    CHECK(Context_ResolveBackend(&context) == TERMAGE_STATUS_OK);
+    CHECK(context.protocol == TERMAGE_PROTOCOL_DOT_CELL);
+    CHECK(context.cellResolution == TERMAGE_CELL_RESOLUTION_EXTRA);
+    CHECK(context.colorDepthHint == 16);
+    CHECK(context.blockfitGrid == 2U);
+    CHECK(context.blockfitGlyphs == TERMAGE_BLOCKFIT_GLYPHS_MINIMAL);
+    CHECK(context.cellDither == TERMAGE_CELL_DITHER_FS);
+
+    CHECK(setenv("TERMAGE_PROTOCOL", "auto", 1) == 0);
+    CHECK(unsetenv("TERMAGE_RES") == 0);
+    CHECK(setenv("TERMAGE_DEPTH", "256", 1) == 0);
+    CHECK(unsetenv("TERMAGE_BLOCKFIT_GRID") == 0);
+    CHECK(unsetenv("TERMAGE_BLOCKFIT_GLYPHS") == 0);
+    CHECK(unsetenv("TERMAGE_DITHER") == 0);
+    CHECK(termage_detect((termage_context *)&context, -1) == TERMAGE_STATUS_OK);
+    CHECK(Context_ResolveBackend(&context) == TERMAGE_STATUS_OK);
+    CHECK(context.protocol == TERMAGE_PROTOCOL_HALFBLOCK);
+    CHECK(context.cellResolution == TERMAGE_CELL_RESOLUTION_HIGH);
+    CHECK(context.colorDepthHint == 256);
+    CHECK(context.blockfitGrid == 8U);
+    CHECK(context.blockfitGlyphs == TERMAGE_BLOCKFIT_GLYPHS_STANDARD);
+    CHECK(context.cellDither == TERMAGE_CELL_DITHER_OFF);
+
+    Context_Deinit(&context);
+    return 0;
+}
+
 int main(void)
 {
     CHECK(TestEnv() == 0);
@@ -630,5 +676,6 @@ int main(void)
     CHECK(TestKittyAnimationCapabilities() == 0);
     CHECK(TestResolve() == 0);
     CHECK(TestCellSettingPrecedence() == 0);
+    CHECK(TestRedetectAfterEnvironmentChanges() == 0);
     return 0;
 }

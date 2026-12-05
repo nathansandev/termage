@@ -29,13 +29,13 @@ detection. A named selector forces that renderer, including `blockfit`,
 selected glyphs or support the selected image protocol. `none` is not a valid
 selector. An invalid value is ignored by the environment scan.
 
-Without an override, the resolver prefers a detected screen/tmux environment's
-halfblock path, then a successful Kitty graphics probe, then a successful
+Without an override, the resolver prefers halfblock when `STY` identifies a
+GNU Screen session, then a successful Kitty graphics probe, then a successful
 SIXEL probe, then conclusive environment candidates for Kitty, iTerm2, SIXEL,
 and halfblock. If no candidate resolves, it selects BlockFit. In particular,
-automatic detection does not select Dot-cell. The `screen`/tmux detection path
-resolves to halfblock to preserve text output. A supplied `tty_fd` controls
-active probing; environment scanning still occurs when probing is unavailable.
+automatic detection does not select Dot-cell. In tmux, a suitable TTY enables
+graphics probing through passthrough. Environment scanning still runs when
+active probing is unavailable.
 See [Terminal matrix](terminals.md) for terminal-specific detection behavior.
 
 ## Cell-renderer configuration
@@ -95,19 +95,19 @@ TERMAGE_PROTOCOL=halfblock ./build/showpng_c samples/data/chicky_512.png 40 12
 Run the gallery with each cell strategy, preset, or granular setting:
 
 ```sh
-TERMAGE_PROTOCOL=blockfit ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=dot-cell ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=halfblock ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=blockfit TERMAGE_RES=low ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=blockfit TERMAGE_RES=medium ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=blockfit TERMAGE_RES=high ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=blockfit TERMAGE_RES=extra ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=blockfit TERMAGE_BLOCKFIT_GRID=2 TERMAGE_BLOCKFIT_GLYPHS=minimal TERMAGE_DITHER=off TERMAGE_DEPTH=16 ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=blockfit TERMAGE_BLOCKFIT_GRID=4 TERMAGE_BLOCKFIT_GLYPHS=standard TERMAGE_DITHER=fs TERMAGE_DEPTH=256 ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=blockfit TERMAGE_BLOCKFIT_GRID=8 TERMAGE_BLOCKFIT_GLYPHS=full TERMAGE_DITHER=fs TERMAGE_DEPTH=24 ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=kitty ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=iterm2 ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
-TERMAGE_PROTOCOL=sixel ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/lena.jpg
+TERMAGE_PROTOCOL=blockfit ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=dot-cell ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=halfblock ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=blockfit TERMAGE_RES=low ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=blockfit TERMAGE_RES=medium ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=blockfit TERMAGE_RES=high ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=blockfit TERMAGE_RES=extra ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=blockfit TERMAGE_BLOCKFIT_GRID=2 TERMAGE_BLOCKFIT_GLYPHS=minimal TERMAGE_DITHER=off TERMAGE_DEPTH=16 ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=blockfit TERMAGE_BLOCKFIT_GRID=4 TERMAGE_BLOCKFIT_GLYPHS=standard TERMAGE_DITHER=fs TERMAGE_DEPTH=256 ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=blockfit TERMAGE_BLOCKFIT_GRID=8 TERMAGE_BLOCKFIT_GLYPHS=full TERMAGE_DITHER=fs TERMAGE_DEPTH=24 ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=kitty ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=iterm2 ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
+TERMAGE_PROTOCOL=sixel ./build/gallery_c samples/data/building.jpg samples/data/fruits.jpg samples/data/chicky_512.png samples/data/home.jpg samples/data/butterfly.jpg samples/data/gradient.png
 ```
 
 These commands select renderers, but successful output still depends on the
@@ -124,7 +124,7 @@ Unicode glyphs.
 - If a font renders only a limited set of block characters consistently, try
   `TERMAGE_RES=low`. Its BlockFit preset uses the minimal glyph set.
 - If BlockFit glyph coverage is still unsuitable, use `TERMAGE_PROTOCOL=halfblock`.
-  Halfblock uses a single glyph and is the text fallback used for screen/tmux.
+  Halfblock uses a single glyph and is the automatic choice under GNU Screen.
 - Set `TERMAGE_CELL=8x16` (or the measured cell dimensions) when the terminal
   does not report accurate cell dimensions.
 

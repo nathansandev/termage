@@ -27,10 +27,8 @@ Installing directly under `/usr` instead of staging requires appropriate
 permissions. CMake installs `termage.h` under the include directory, static and
 shared libraries under the library directory, and `termage.pc` under
 `pkgconfig/` in the library directory. The shared library `VERSION` is the
-Git-derived release version. `SOVERSION` is currently the independent constant
-`1`, yielding Linux SONAME `libtermage.so.1` regardless of the release version.
-A release tag changes the library version and package metadata, but does not by
-itself change the ABI series.
+Git-derived release version. CMake sets the ABI series independently through
+`SOVERSION`. The current Linux SONAME is `libtermage.so.2`.
 
 ## Codec selection
 

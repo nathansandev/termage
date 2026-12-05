@@ -53,6 +53,8 @@ jobs:
           for artifact in \
               "termage-${version}-amalgamation.tar.gz" \
               "termage-${version}-amalgamation.tar.gz.sha256" \
+              "termage-${version}-bundle.tar.gz" \
+              "termage-${version}-bundle.tar.gz.sha256" \
               "termage-${version}-source.tar.gz" \
               "termage-${version}-source.tar.gz.sha256"; do
             if [[ ! -s "$out/$artifact" ]]; then
@@ -61,7 +63,7 @@ jobs:
             fi
             echo "found: dist/release/$artifact"
           done
-          echo "ok: all four release artifacts present"
+          echo "ok: all six release artifacts present"
       - name: Attach artifacts to GitHub Release
         uses: softprops/action-gh-release@v2
         with:

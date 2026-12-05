@@ -417,9 +417,9 @@ static termage_status Blockfit_Encode(Context *context, const Image *image, uint
         }
         if (!session && index + 1U < cellCount && (index + 1U) % cols == 0U)
         {
-            if (!Buffer_AppendCString(&context->blockfitFrame, "\x1b[0m\r\n"))
+            status = CellCommon_AppendNextRow(&context->blockfitFrame, cols);
+            if (status != TERMAGE_STATUS_OK)
             {
-                status = TERMAGE_STATUS_OUT_OF_MEMORY;
                 goto done;
             }
             haveSgr = false;
