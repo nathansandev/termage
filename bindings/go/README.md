@@ -1,7 +1,7 @@
 # termage Go binding
 
-This package is a Unix-only cgo binding over the public C ABI. The exact
-import is:
+This package is a Unix-only cgo binding over the public C ABI. The exact import
+is:
 
 ```go
 import "github.com/nathansandev/termage/bindings/go"
@@ -24,8 +24,8 @@ env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false \
   go test -tags termage_version_generated ./...
 ```
 
-The generated Go adapter is ignored by Git. A clean checkout can build with
-the committed `0.0.0-dev` fallback; the command above generates the checkout's
+The generated Go adapter is ignored by Git. A clean checkout can build with the
+committed `0.0.0-dev` fallback; the command above generates the checkout's
 resolved version and passes it to the bundled C compilation.
 
 The system-library mode is an explicit opt-in. It uses the installed C library

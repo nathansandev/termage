@@ -41,5 +41,5 @@ c++ -std=c++20 -Ithird_party/termage/include -Ithird_party/termage \
 `Animation` is bound to its creating `Context`. The wrapper tracks bound
 animations and destroys them before the C context during normal scope teardown;
 an explicitly released raw handle remains the caller's responsibility and must
-be destroyed before its context. Images are independent caller-owned handles
-and may outlive their context, but drawing requires a live context.
+be destroyed before its context. Images are independent caller-owned handles and
+may outlive their context, but drawing requires a live context.

@@ -1,5 +1,8 @@
-# Working area — plans, notes, scratch. Never shipped, never committed.
-dev/
+# Track the contributor guides while keeping local plans and notes ignored.
+!/dev/
+/dev/*
+!/dev/docs/
+/dev/docs/decisions.md
 tmp/
 
 # Rust binding build artifacts

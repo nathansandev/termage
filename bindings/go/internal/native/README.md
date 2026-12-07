@@ -17,6 +17,6 @@ Check byte identity and version coupling with:
 bash scripts/check-go-amalgamation.sh
 ```
 
-The snapshot includes code covered by the Apache-2.0 license and vendored
-miniz, stb_image, and libwebp code. Their license notices remain in the
-amalgamated source and the corresponding `vendor/` directories.
+The snapshot includes code covered by the Apache-2.0 license and vendored miniz,
+stb_image, and libwebp code. Their license notices remain in the amalgamated
+source and the corresponding `vendor/` directories.

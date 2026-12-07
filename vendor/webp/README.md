@@ -6,7 +6,8 @@ This directory contains the decode-only source subset from **libwebp v1.4.0**.
 compiled translation units, retained headers, and update policy.
 
 - Pinned version: `v1.4.0`
-- Source URL: <https://github.com/webmproject/libwebp/archive/refs/tags/v1.4.0.tar.gz>
+- Source URL:
+  <https://github.com/webmproject/libwebp/archive/refs/tags/v1.4.0.tar.gz>
 - License: `LICENSE` (BSD-3-Clause, copied from the release's `COPYING` file)
 - Required include directory: `vendor/webp` (the wrapper includes
   `src/webp/decode.h`, and libwebp's internal headers use the same prefix)

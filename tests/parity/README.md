@@ -4,16 +4,16 @@
 including all three frames of `webp/animated.webp` through the animation demux
 API. The vendored and system configurations must have exactly the same
 dimensions, RGBA plane shape, stride, and alpha channel. JPEG IDCT/upsampling
-implementations may differ in low bits, so `compare_parity.py` permits a
-maximum absolute channel difference of **8** and a corpus-record mean absolute
-difference of **1.0**. These thresholds are deliberately fixed here rather
-than discovered per run; a change that exceeds them is a compatibility bug or
+implementations may differ in low bits, so `compare_parity.py` permits a maximum
+absolute channel difference of **8** and a corpus-record mean absolute
+difference of **1.0**. These thresholds are deliberately fixed here rather than
+discovered per run; a change that exceeds them is a compatibility bug or
 requires an explicitly reviewed contract update.
 
 The CI parity job produces one snapshot with `TERMAGE_JPEG=vendor` /
 `TERMAGE_WEBP=vendor` and one with both knobs set to `system`, then invokes the
-comparator. The normal unit test still runs in every individual configuration
-so a missing or malformed corpus cannot silently pass a system build.
+comparator. The normal unit test still runs in every individual configuration so
+a missing or malformed corpus cannot silently pass a system build.
 
 Run the same contract locally from the repository root (with system JPEG/WebP
 development packages and pkg-config available):

@@ -16,8 +16,8 @@ No upstream C source is patched.
 
 This is the complete decode-only + demux list (31 C translation units). CMake
 and the amalgamation generator must stay in lockstep with it. The list is
-intentionally limited to the decoder and animation demux; it does not provide
-a public encoder or mux implementation.
+intentionally limited to the decoder and animation demux; it does not provide a
+public encoder or mux implementation.
 
 ### Decoder (`src/dec/`)
 
@@ -70,20 +70,20 @@ src/demux/anim_decode.c
 src/demux/demux.c
 ```
 
-The two demux files are required by Plan 070's animated-WebP path. The
-vendored backend uses `MODE_RGBA` and sets `use_threads=0` so static and
-animated decoding share the same deterministic scalar path. The system build
-uses the same `webp_backend.h` seam and links `libwebp` plus `libwebpdemux`, so
-selecting system libraries does not remove animation support.
+The two demux files are required by Plan 070's animated-WebP path. The vendored
+backend uses `MODE_RGBA` and sets `use_threads=0` so static and animated
+decoding share the same deterministic scalar path. The system build uses the
+same `webp_backend.h` seam and links `libwebp` plus `libwebpdemux`, so selecting
+system libraries does not remove animation support.
 
 ## Retained but not compiled
 
 Headers needed by the listed translation units are retained, including
 `src/webp/{types.h,mux_types.h,decode.h,demux.h,format_constants.h,config.h}`
-and the decoder/DSP/utility headers. The public encoder/mux declaration
-headers are retained as upstream header dependencies, but no encoder or mux C
-source is compiled. The two encoder headers needed by shared lossless headers
-are also retained:
+and the decoder/DSP/utility headers. The public encoder/mux declaration headers
+are retained as upstream header dependencies, but no encoder or mux C source is
+compiled. The two encoder headers needed by shared lossless headers are also
+retained:
 
 ```text
 src/enc/backward_references_enc.h

@@ -1,29 +1,30 @@
 # termage
 
 **termage** is a Unix-only C library for detecting terminal image protocols,
-decoding common image formats, and rendering images in terminal applications.
-It provides a C ABI with C++, Rust, and Go bindings.
+decoding common image formats, and rendering images in terminal applications. It
+provides a C ABI with C++, Rust, and Go bindings.
 
 ## Quickstart
 
-For application developers, the recommended integration is to vendor
-termage's bundle and compile its amalgamated source with the application. The
-bundle provides `termage.c` and `termage.h`; see [Bindings and consumer
-integration](docs/bindings.md) for how to obtain and use it.
+For application developers, the recommended integration is to vendor termage's
+bundle and compile its amalgamated source with the application. The bundle
+provides `termage.c` and `termage.h`; see
+[Bindings and consumer integration](docs/bindings.md) for how to obtain and use
+it.
 
-For distro packaging or system integration, configure and build the library
-with CMake:
+For distro packaging or system integration, configure and build the library with
+CMake:
 
 `cmake -S . -B build`\
 `cmake --build build -j`
 
-See [System integration and release packaging](docs/system-integration.md)
-for the CMake install workflow. Demo images are in `samples/data/`, with
-language samples under `samples/`.
+See [Build, install, and package Termage](docs/build-install-package.md) for the
+CMake install workflow. Demo images are in `samples/data/`, with language
+samples under `samples/`.
 
-Run the 4+2 gallery in an interactive terminal with `./scripts/gallery.sh`.
-The gallery detects terminal cell size when the terminal reports it.
-Use `./scripts/gallery.sh --help` for layout options and renderer names.
+Run the 4+2 gallery in an interactive terminal with `./scripts/gallery.sh`. The
+gallery detects terminal cell size when the terminal reports it. Use
+`./scripts/gallery.sh --help` for layout options and renderer names.
 
 ## Load and display an image
 
@@ -77,18 +78,34 @@ cc -Iinclude show-image.c build/libtermage.a -lm -o show-image
 
 ## Documentation
 
-- [Bindings and consumer integration](docs/bindings.md)
-- [System integration and release packaging](docs/system-integration.md)
-- [Public API and ABI stability](docs/api.md)
-- [C library usage flow](docs/library-usage.md)
-- [Embedding, event loops, and animation](docs/embedding.md)
-- [Terminal support and protocol guides](docs/terminals.md), [SIXEL](docs/protocols/sixel.md), [iTerm2](docs/protocols/iterm2.md), [Kitty graphics](docs/protocols/kitty-graphics.md), and [tmux](docs/protocols/tmux.md)
-- [Supported image formats](docs/formats.md)
-- [Text-cell renderers and settings](docs/renderers.md)
-- [Interactive gallery example](docs/gallery.md)
+### Display images
+
+- [Draw a still image](docs/embedding.md#draw-a-still-image)
+- [Terminal graphics protocols and text-cell renderers](docs/renderers.md)
+- [Compare renderers with the image gallery](docs/gallery.md)
+- [Terminal compatibility and protocol detection](docs/terminals.md)
+
+### Integrate Termage
+
+- [C, C++, Rust, and Go integration](docs/bindings.md)
+- [Embed Termage in a terminal application](docs/embedding.md)
+- [C API reference](docs/api.md)
+- [Image formats, loaders, and limits](docs/image-formats.md)
+- [Build, install, and package Termage](docs/build-install-package.md)
+
+Static SVG decoding is optional. Enable it in the source CMake build with
+`-DTERMAGE_SVG=ON` and install the SVG runtime libraries listed in the
+[image format guide](docs/image-formats.md#svg).
+
+### Protocol details
+
+- [Kitty graphics](docs/protocols/kitty-graphics.md),
+  [iTerm2](docs/protocols/iterm2.md), [SIXEL](docs/protocols/sixel.md), and
+  [tmux passthrough](docs/protocols/tmux.md)
 
 Language-specific details are available in the [Go](bindings/go/README.md),
-[Rust](bindings/rust/README.md), and [C++](bindings/cpp/README.md) binding guides.
+[Rust](bindings/rust/README.md), and [C++](bindings/cpp/README.md) binding
+guides.
 
 ## License
 

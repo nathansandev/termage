@@ -281,14 +281,23 @@ jobs:
         run: |
           set -euo pipefail
           for f in \
-            docs/STYLE.md \
+            dev/docs/README.md \
+            dev/docs/style.md \
+            dev/docs/testing.md \
+            dev/docs/abi-stability.md \
+            dev/docs/releases.md \
+            dev/docs/terminal-conformance.md \
+            dev/docs/protocols/iterm2.md \
+            dev/docs/protocols/kitty-graphics.md \
+            dev/docs/protocols/sixel.md \
+            dev/docs/protocols/tmux.md \
             docs/api.md \
             docs/embedding.md \
             docs/renderers.md \
             docs/terminals.md \
-            docs/system-integration.md \
+            docs/build-install-package.md \
             docs/bindings.md \
-            docs/formats.md \
+            docs/image-formats.md \
             docs/protocols/sixel.md \
             docs/protocols/iterm2.md \
             docs/protocols/kitty-graphics.md \
@@ -318,34 +327,34 @@ jobs:
           grep -q 'kitty_graphics_error: yes' tests/conformance/fake_terminal.c
           grep -q 'TestTwoContextTeardownIsolation' tests/unit/test_kitty_graphics.c
           grep -q 'a=d,d=i' tests/unit/test_kitty_graphics.c
-          grep -q 'protocol-wide `d=a`' docs/protocols/kitty-graphics.md
-          grep -q 'Two-context isolation' docs/protocols/kitty-graphics.md
-          grep -q 'Feature verification log' docs/terminals.md
+          grep -q 'protocol-wide `d=a`' dev/docs/protocols/kitty-graphics.md
+          grep -q 'Two-context isolation' dev/docs/protocols/kitty-graphics.md
+          grep -q 'Feature verification log' dev/docs/terminal-conformance.md
           test -x scripts/iterm-conformance.sh
           test -x scripts/tmux-conformance.sh
           echo "ok: Plan 040/050 conformance/ABI/perf strings present"
       - name: Plan 045 codec policy docs
         run: |
           set -euo pipefail
-          # formats.md: sniffing order, EXIF knob, CMYK note, system knobs.
-          grep -q 'TERMAGE_EXIF=off' docs/formats.md
-          grep -q 'EXIF orientation' docs/formats.md
-          grep -q 'TERMAGE_JPEG=vendor' docs/formats.md
-          grep -q 'TERMAGE_WEBP=vendor' docs/formats.md
-          grep -q 'CMYK' docs/formats.md
-          grep -q 'FF D8 FF' docs/formats.md
-          grep -q 'qoif' docs/formats.md
-          # system-integration.md: CMake knobs and pkg-config requirements.
-          grep -q 'TERMAGE_JPEG' docs/system-integration.md
-          grep -q 'TERMAGE_WEBP' docs/system-integration.md
-          grep -q 'jpeg_backend' docs/system-integration.md
-          grep -q 'webp_backend' docs/system-integration.md
-          grep -q 'Requires.private' docs/system-integration.md
+          # image-formats.md: sniffing order, EXIF knob, CMYK note, system knobs.
+          grep -q 'TERMAGE_EXIF=off' docs/image-formats.md
+          grep -q 'EXIF orientation' docs/image-formats.md
+          grep -q 'TERMAGE_JPEG=vendor' docs/image-formats.md
+          grep -q 'TERMAGE_WEBP=vendor' docs/image-formats.md
+          grep -q 'CMYK' docs/image-formats.md
+          grep -q 'FF D8 FF' docs/image-formats.md
+          grep -q 'qoif' docs/image-formats.md
+          # build-install-package.md: CMake knobs and pkg-config requirements.
+          grep -q 'TERMAGE_JPEG' docs/build-install-package.md
+          grep -q 'TERMAGE_WEBP' docs/build-install-package.md
+          grep -q 'jpeg_backend' docs/build-install-package.md
+          grep -q 'webp_backend' docs/build-install-package.md
+          grep -q 'Requires.private' docs/build-install-package.md
           # Codec provenance and amalgamation guidance.
-          grep -q 'patch releases' docs/system-integration.md
-          grep -q 'libwebp' docs/system-integration.md
-          grep -q 'SELECTION.md' docs/system-integration.md
-          grep -q 'SOURCELIST.md' docs/system-integration.md
+          grep -q 'patch releases' dev/docs/releases.md
+          grep -q 'libwebp' docs/build-install-package.md
+          grep -q 'SELECTION.md' dev/docs/releases.md
+          grep -q 'SOURCELIST.md' dev/docs/releases.md
           grep -q 'amalgamation' docs/bindings.md
           # Sample keeps the showpng name and documents --format=.
           grep -q -- '--format=auto|png|jpeg|webp' samples/c/showpng.c
@@ -358,28 +367,28 @@ jobs:
         run: |
           set -euo pipefail
           grep -q 'TERMAGE_SVG=ON' README.md
-          grep -q 'TERMAGE_SVG=OFF' docs/formats.md
-          grep -q 'dlopen' docs/system-integration.md
-          grep -q 'premultiplied' docs/formats.md
-          grep -q 'iTerm2' docs/formats.md
+          grep -q 'TERMAGE_SVG=OFF' docs/image-formats.md
+          grep -q 'dlopen' docs/build-install-package.md
+          grep -q 'premultiplied' docs/image-formats.md
+          grep -q 'iTerm2' docs/image-formats.md
           test -f src/codec/svg.c
           test -f src/codec/codec_svg.h
           test -f tests/unit/test_svg.c
           test -f tests/golden/svg/basic.svg
           echo "ok: Plan 055 SVG docs, source, tests, and fixtures present"
-      - name: STYLE.md canonical DStyle links resolve
+      - name: Contributor style guide references DStyle
         run: |
           set -euo pipefail
-          # docs/STYLE.md points at the public DStyle repository on GitHub;
+          # dev/docs/style.md points at the public DStyle repository on GitHub;
           # the termage checkout never contains that tree.
-          test -f docs/STYLE.md
-          grep -q 'github.com/nathansandev/dstyle' docs/STYLE.md || {
-            echo "error: docs/STYLE.md must link github.com/nathansandev/dstyle" >&2
+          test -f dev/docs/style.md
+          grep -q 'github.com/nathansandev/dstyle' dev/docs/style.md || {
+            echo "error: dev/docs/style.md must link github.com/nathansandev/dstyle" >&2
             exit 1
           }
           for name in DStyle-C.md DStyle-C-ABI.md DStyle-C-Ownership.md DStyle-Cpp.md; do
-            grep -q "$name" docs/STYLE.md || {
-              echo "error: docs/STYLE.md must reference $name" >&2
+            grep -q "$name" dev/docs/style.md || {
+              echo "error: dev/docs/style.md must reference $name" >&2
               exit 1
             }
           done

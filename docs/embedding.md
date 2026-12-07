@@ -1,45 +1,78 @@
-# Embedding guide
+# Embed Termage in a terminal application
 
-termage never owns the event loop or the tty lifetime. This guide shows
-how to integrate detection, drawing, and animation into host programs.
+Start by [drawing a still image](#draw-a-still-image). Your application owns
+terminal I/O, the event loop, and terminal state. Use
+[blocking detection](#quick-path-blocking-detect) for a simple program or the
+[probe-feed API](#probe-feed-pattern-host-event-loop) when an event loop already
+reads terminal input. See the [animation host loop](#animation-host-loop) for
+scheduling frames.
 
-## Rules of thumb
+## Draw a still image
 
-1. **You own I/O.** Supply one output sink, `write_fd` or `write_fn`. When
-   using `write_fn`, set `write_fd` to a negative value. Call `termage_flush`
-   when you need bytes on the wire.
-2. **One context per thread.** Contexts are not thread-safe.
-3. **Detect once, re-probe on resize.** Cache stays on the context;
-   `SIGWINCH` → update metrics (re-run detect or probe).
-4. **Restore the terminal.** If you enter raw mode yourself, restore on
-   every exit path. `termage_detect` saves/restores termios around its
-   own probe; the feed API does not change termios.
-5. **Own handles explicitly.** Contexts do not own images or animations. An
+The [`showpng` sample](../samples/c/showpng.c) demonstrates the steps for
+loading and displaying a still image. From the repository root:
+
+```sh
+make lib c-sample-build
+./build/showpng_c samples/data/chicky_512.png 40
+```
+
+The width is in terminal columns. Omit the optional row argument to let Termage
+compute the height. In a terminal without a graphics protocol, use a
+[text-cell renderer](renderers.md#display-images-without-a-graphics-protocol).
+
+1. Create a context with stdout as the output sink and detect the terminal. The
+   sample forces Halfblock if the resolved protocol is `NONE`, or if
+   `TERMAGE_PROTOCOL` is unset and detection fails or stdout is redirected.
+1. Load the file with `termage_image_load_file`. The sample's `--format` option
+   pins the decoder. For QOI, it validates the `qoif` signature and uses the
+   automatic loader. See [Image formats and limits](image-formats.md).
+1. Set the placement, call `termage_draw`, then call `termage_flush` to write
+   the buffered image output. The sample sends diagnostics to stderr.
+1. Destroy the image when finished. An embedded application should also destroy
+   its context during cleanup. The one-shot sample lets the process reclaim its
+   context on success so the Kitty image remains visible after exit. Context
+   teardown would delete the Kitty image IDs it registered.
+
+The [API reference](api.md) documents ownership, drawing, and flushing.
+
+## Host responsibilities
+
+1. **You own I/O.** Supply one output sink, `write_fd` or `write_fn`. When using
+   `write_fn`, set `write_fd` to a negative value. Call `termage_flush` when you
+   need bytes on the wire.
+1. **One context per thread.** Contexts are not thread-safe.
+1. **Detect once, re-probe on resize.** Cache stays on the context; `SIGWINCH` →
+   update metrics (re-run detect or probe).
+1. **Restore the terminal.** If you enter raw mode yourself, restore on every
+   exit path. `termage_detect` saves/restores termios around its own probe; the
+   feed API does not change termios.
+1. **Own handles explicitly.** Contexts do not own images or animations. An
    image may be destroyed before or after its context; animations remain bound
    to their context and should be destroyed before it. Kitty context teardown
    deletes only IDs registered by that context.
 
-## Detection
+## Choose a detection path
 
-- Call `termage_detect` once, right after `termage_context_create`. The
-  resolved protocol and cell metrics are stored on the context and reused
-  by every draw; read them back with `termage_context_get_protocol`.
+- Call `termage_detect` once, right after `termage_context_create`. The resolved
+  protocol and cell metrics are stored on the context and reused by every draw;
+  read them back with `termage_context_get_protocol`.
 - The library reads the `TERMAGE_PROTOCOL` env var
-  (`kitty|iterm2|sixel|halfblock|blockfit|dot-cell|auto`) during detection.
-  Here `kitty` is the short selector for the Kitty graphics protocol. A named
+  (`kitty|iterm2|sixel|halfblock|blockfit|dot-cell|auto`) during detection. Here
+  `kitty` is the short selector for the Kitty graphics protocol. A named
   protocol skips capability selection and is forced; `auto` runs normal
   detection. It is the only value that delegates to detection.
-- Active probing is gated on the `tty_fd` argument (not on whether stdout
-  is a tty). A non-tty `tty_fd` skips probes only; the env scan still runs
-and can resolve the Kitty graphics protocol, iTerm2, or SIXEL from the
-environment into a pipe.
-  Hosts that want deterministic piped output typically force halfblock
-  themselves when stdout is not a tty (see `samples/*/showpng`).
-- If nothing conclusive is found, resolution falls back to BlockFit. Dot-cell
-  is available as an explicit selection, but is not an automatic fallback.
-  GNU Screen sessions identified by `STY` select halfblock. See [terminals.md](terminals.md)
-  for terminal behavior and [renderers.md](renderers.md) for cell-renderer
-  configuration and font considerations.
+- Active probing is gated on the `tty_fd` argument (not on whether stdout is a
+  tty). A non-tty `tty_fd` skips probes only; the env scan still runs and can
+  resolve the Kitty graphics protocol, iTerm2, or SIXEL from the environment
+  into a pipe. Hosts that want deterministic piped output typically force
+  halfblock themselves when stdout is not a tty (see `samples/*/showpng`).
+- If nothing conclusive is found, resolution falls back to BlockFit. Dot-cell is
+  available as an explicit selection, but is not an automatic fallback. GNU
+  Screen sessions identified by `STY` select halfblock. See
+  [terminals.md](terminals.md) for terminal behavior and
+  [renderers.md](renderers.md) for cell-renderer configuration and font
+  considerations.
 
 ## Quick path (blocking detect)
 
@@ -82,16 +115,13 @@ int show_file(const char *path)
 
 ## Probe-feed pattern (host event loop)
 
-Use when the host already reads the tty (editors, multiplexers, async
-apps). termage only emits queries and parses responses you forward.
+Use when the host already reads the tty (editors, multiplexers, async apps).
+termage only emits queries and parses responses you forward.
 
 ### Worked epoll sketch (Linux)
 
 ```c
-/* snippet: embedding-epoll
- * Build: clang -std=c17 -c -Iinclude -o /dev/null -x c - <<'EOF' is done in CI
- * via tools that extract between snippet markers when present.
- */
+/* snippet: embedding-epoll */
 #include "termage.h"
 
 #include <sys/epoll.h>
@@ -233,26 +263,26 @@ The **pattern** (begin → feed until deadline → end, then passthrough) is the
 contract; names match the safe `termage` crate (`Config::write_fn`,
 `Context::new`, `probe_*`).
 
-## Raw-mode etiquette
+## Manage raw mode
 
-| Actor | What it touches |
-| --- | --- |
-| `termage_detect` | Temporarily sets the tty raw/non-canonical for probing; always restores on return (including error paths) |
-| `termage_probe_*` | Does **not** change termios; host must already be able to read responses |
-| Draw / animation | Emits bytes only; no termios |
+| Actor | What it touches | | --- | --- | | `termage_detect` | Temporarily sets
+the tty raw/non-canonical for probing; always restores on return (including
+error paths) | | `termage_probe_*` | Does **not** change termios; host must
+already be able to read responses | | Draw / animation | Emits bytes only; no
+termios |
 
 Host checklist when you own raw mode:
 
 1. Save termios before entering raw.
-2. Install `atexit` / signal-safe restore where practical (best-effort for
+1. Install `atexit` / signal-safe restore where practical (best-effort for
    `SIGTERM`; unavoidable for `SIGKILL`).
-3. On `SIGWINCH`, refresh cell metrics.
-4. Leave alternate screen / mouse / paste modes as you found them —
-   termage does not enable mouse tracking.
+1. On `SIGWINCH`, refresh cell metrics.
+1. Leave alternate screen / mouse / paste modes as you found them — termage does
+   not enable mouse tracking.
 
 When using the feed API, always perform the passthrough hand-off after
-`termage_probe_end`. It preserves keystrokes that arrived in the same read as
-a capability reply, malformed terminal replies, and a final incomplete escape
+`termage_probe_end`. It preserves keystrokes that arrived in the same read as a
+capability reply, malformed terminal replies, and a final incomplete escape
 sequence (including a lone `ESC`).
 
 ## Restore-on-exit checklist
@@ -264,19 +294,19 @@ sequence (including a lone `ESC`).
 - [ ] restore termios if the host changed it
 - [ ] leave the cursor visible if you hid it
 
-## Signals
+## Handle signals
 
-| Signal | Action |
-| --- | --- |
-| `SIGWINCH` | Re-query metrics (`termage_detect` or ioctl + manual metrics if you skip probes) |
-| `SIGINT` / `SIGTERM` | Run the restore checklist; avoid calling non-async-signal-safe APIs from the handler itself — set a flag |
+| Signal | Action | | --- | --- | | `SIGWINCH` | Re-query metrics
+(`termage_detect` or ioctl + manual metrics if you skip probes) | | `SIGINT` /
+`SIGTERM` | Run the restore checklist; avoid calling non-async-signal-safe APIs
+from the handler itself — set a flag |
 
 ## tmux nesting
 
-termage detects outer tmux and wraps graphics sequences with passthrough
-DCS when needed. Host still must ensure the tmux server allows
-passthrough (`allow-passthrough on`). Half-block always works as plain
-text without passthrough.
+termage detects outer tmux and wraps graphics sequences with passthrough DCS
+when needed. Host still must ensure the tmux server allows passthrough
+(`allow-passthrough on`). Half-block always works as plain text without
+passthrough.
 
 ## Animation host loop
 

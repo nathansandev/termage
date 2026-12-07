@@ -1,8 +1,8 @@
 # Release consumer fixtures
 
 The consumer suite builds the generated Termage bundle from a temporary
-workspace. It covers direct C and C++ compilation, CMake `add_subdirectory`,
-and a Rust path dependency without a parent path component.
+workspace. It covers direct C and C++ compilation, CMake `add_subdirectory`, and
+a Rust path dependency without a parent path component.
 
 Run it from the repository root with:
 
