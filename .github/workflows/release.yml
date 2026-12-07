@@ -13,7 +13,7 @@ on:
 
 jobs:
   release:
-    name: release-ubuntu
+    name: Build and publish release
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -41,6 +41,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang python3
+      - name: Refresh Go amalgamation
+        run: bash scripts/sync-go-amalgamation.sh
       - name: Build release artifacts
         run: TERMAGE_SOURCE_TAR=1 TERMAGE_SIGN=0 bash scripts/make-release.sh
       - name: Verify release artifacts
@@ -63,11 +65,20 @@ jobs:
             fi
             echo "found: dist/release/$artifact"
           done
-          echo "ok: all six release artifacts present"
+          cd "$out"
+          sha256sum --check --strict \
+            "termage-${version}-amalgamation.tar.gz.sha256" \
+            "termage-${version}-bundle.tar.gz.sha256" \
+            "termage-${version}-source.tar.gz.sha256"
       - name: Attach artifacts to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release-version.outputs.tag }}
+          fail_on_unmatched_files: true
           files: |
-            dist/release/*.tar.gz
-            dist/release/*.sha256
+            dist/release/termage-${{ steps.release-version.outputs.version }}-amalgamation.tar.gz
+            dist/release/termage-${{ steps.release-version.outputs.version }}-amalgamation.tar.gz.sha256
+            dist/release/termage-${{ steps.release-version.outputs.version }}-bundle.tar.gz
+            dist/release/termage-${{ steps.release-version.outputs.version }}-bundle.tar.gz.sha256
+            dist/release/termage-${{ steps.release-version.outputs.version }}-source.tar.gz
+            dist/release/termage-${{ steps.release-version.outputs.version }}-source.tar.gz.sha256

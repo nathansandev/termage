@@ -1,4 +1,7 @@
+#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && \
+    !defined(_DEFAULT_SOURCE)
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "detect/probe.h"
 

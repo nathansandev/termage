@@ -1,8 +1,15 @@
 # termage
 
-Safe, idiomatic Rust bindings for the [termage](https://github.com/vx/termage)
+Safe, idiomatic Rust bindings for the [termage](https://github.com/nathansandev/termage)
 terminal image library. Wraps the frozen C ABI with RAII (`Drop`),
 `Result`-based errors, and a placement builder.
+
+Add the crate to your application's `Cargo.toml`:
+
+```toml
+[dependencies]
+termage = { git = "https://github.com/nathansandev/termage.git" }
+```
 
 ```rust
 use termage::{Config, Context, Placement, Protocol};

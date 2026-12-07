@@ -42116,20 +42116,12 @@ static bool KittyGraphics_AllowsFileTransport(void)
 
 static struct timespec KittyGraphics_FileModificationTime(const struct stat *fileStat)
 {
-#if defined(__APPLE__)
-    return fileStat->st_mtimespec;
-#else
     return fileStat->st_mtim;
-#endif
 }
 
 static struct timespec KittyGraphics_FileChangeTime(const struct stat *fileStat)
 {
-#if defined(__APPLE__)
-    return fileStat->st_ctimespec;
-#else
     return fileStat->st_ctim;
-#endif
 }
 
 static bool KittyGraphics_TimestampsMatch(const struct timespec *actual,
@@ -54030,7 +54022,7 @@ termage_status Animation_Stop(Animation *animation)
 
 /* RFC 4648 base64 encoder (no line breaks). Appends to out. */
 
-static const char s_base64Alphabet[64] =
+static const char s_base64Alphabet[65] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 bool Base64_Encode(Buffer *out, const uint8_t *data, size_t size)
@@ -61281,7 +61273,10 @@ termage_status termage_probe_read_passthrough(termage_context *context, void *da
 }
 
 /* ---- src/detect/probe.c ---- */
+#if !defined(_POSIX_C_SOURCE) && !defined(_GNU_SOURCE) && \
+    !defined(_DEFAULT_SOURCE)
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 
 

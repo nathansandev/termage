@@ -15,6 +15,19 @@ pkg-config, or `LD_LIBRARY_PATH` is needed.
 CGO and a working C compiler are required. The package uses Unix build
 constraints and does not support Windows or a pure-Go build.
 
+## Add from GitHub
+
+Run this from your application's Go module:
+
+```sh
+go get github.com/nathansandev/termage/bindings/go@main
+```
+
+For a specific revision, replace `main` with a commit SHA. If access requires
+authentication, configure Git credentials and set
+`GOPRIVATE=github.com/nathansandev/termage` for the fetch. For a local
+`replace` example, see the [Go quickstart](../../docs/bindings.md#go).
+
 ## Build
 
 ```sh
@@ -46,6 +59,3 @@ Refresh the committed amalgamation from the repository root with:
 ```sh
 make go-amalgamation-sync
 ```
-
-The Go module is an in-tree and local-replacement dependency. It is not
-published through a module proxy.

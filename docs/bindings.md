@@ -1,8 +1,7 @@
 # Use Termage from C, C++, Rust, and Go
 
-Termage provides a C library and bindings for C++, Rust, and Go on Unix. For C,
-C++, or Rust, start with the release bundle. For Go, follow the
-[module setup](#go). For a shared or static system installation, see
+Termage provides a C library and bindings for C++, Rust, and Go on Unix. For C and C++, start with the release bundle. Rust and Go can fetch their
+bindings from GitHub. For a shared or static system installation, see
 [Build, install, and package Termage](build-install-package.md).
 
 ## Prepare the release bundle
@@ -10,22 +9,15 @@ C++, or Rust, start with the release bundle. For Go, follow the
 C, C++, and Rust all start from the same release bundle placed at
 `thirdparty/termage/` inside your project. There are two ways to get it:
 
-**Generate the bundle folder (recommended)**
+Download `termage-<version>-bundle.tar.gz` from
+[GitHub Releases](https://github.com/nathansandev/termage/releases), extract it,
+and move the extracted `termage-<version>-bundle` directory to
+`thirdparty/termage`. From a source checkout, you can instead run `make bundle`
+and copy `dist/bundle` to `thirdparty/termage`.
 
-```sh
-make bundle
-```
-
-This writes the plain folder `dist/bundle/`. Copy the folder into your project
-as `thirdparty/termage`:
-
-```sh
-mkdir -p thirdparty
-cp -a dist/bundle thirdparty/termage
-```
-
-The bundle can also be extracted from the release archive. It contains one
-top-level folder named `termage-<version>-bundle`:
+For the quickstarts below, copy a sample from the matching source release or
+checkout into your application and use any local PNG as input. Run the viewer in
+an interactive terminal.
 
 ```text
 thirdparty/termage/
@@ -65,24 +57,18 @@ can instead be added to a consumer project with
 `add_subdirectory(thirdparty/termage)`, then linked using
 `target_link_libraries(app PRIVATE termage::termage)`.
 
-## C++
+## C++ quickstart
 
-The bundle includes a header-only C++20 wrapper at `<termage/termage.hpp>`. This
-self-contained example compiles the C source as C17, compiles the C++
-application as C++20, and runs without output:
+The bundle includes a header-only C++20 wrapper. Save
+[`samples/cpp/showpng.cpp`](../samples/cpp/showpng.cpp) as `showpng.cpp` in
+your project root. Compile the library as C17 and the viewer as C++20:
 
 ```sh
-cat > app.cpp <<'EOF'
-#include <termage/termage.hpp>
-int main() { return 0; }
-EOF
 cc -std=c17 -Ithirdparty/termage -c thirdparty/termage/termage.c -o termage.o
 c++ -std=c++20 -Ithirdparty/termage/cpp/include -Ithirdparty/termage \
-    app.cpp termage.o -lm -o app
-./app
+    showpng.cpp termage.o -lm -o showpng
+./showpng image.png
 ```
-
-The `-lm` link requirement is the same as in the C example.
 
 The C++ `Config` wrapper exposes the cell-renderer options with
 `CellResolution`, `CellDither`, `BlockfitGrid`, and `BlockfitGlyphs`. Its
@@ -92,11 +78,29 @@ the option values and behavior.
 
 ## Rust
 
-The bundle provides local Rust crates under `thirdparty/termage/rust/`. Add
-`termage = { path = "thirdparty/termage/rust" }` as a local dependency. The
-bundled crate compiles `thirdparty/termage/termage.c` during `cargo build`, so a
-working C compiler is required. The crates are marked `publish = false` and are
-not published to a registry. See the
+Add the Git dependency to your project's `Cargo.toml`:
+
+```toml
+[dependencies]
+termage = { git = "https://github.com/nathansandev/termage.git" }
+```
+
+Cargo fetches the repository and builds the C library from source. You can
+pin a revision with `rev = "COMMIT_SHA"`. For a local bundle instead, place
+it at `thirdparty/termage` and use this dependency entry:
+
+```toml
+termage = { path = "thirdparty/termage/rust" }
+```
+
+Save [`samples/rust/showpng.rs`](../samples/rust/showpng.rs) as `src/main.rs`
+and run:
+
+```sh
+cargo run -- image.png
+```
+
+Both setups require a working C compiler. The Git build also uses a POSIX shell. See the
 [Rust binding guide](../bindings/rust/README.md) for API details.
 
 Rust `Config` supports per-context cell-renderer options through the
@@ -105,13 +109,35 @@ builders. See [Cell renderers](renderers.md) for option values and behavior.
 
 ## Go
 
-The Go package is a Unix-only cgo module imported as
-`github.com/nathansandev/termage/bindings/go`. Its default mode compiles the
-module's committed amalgamation and requires CGO and a C compiler. A local
-replacement can point to the module in a termage checkout. The optional
-`termage_system` build tag links an installed library through pkg-config. The
-release bundle covers C, C++, and Rust, not Go. See the
-[Go binding guide](../bindings/go/README.md) for module setup.
+From your project's Go module, fetch the Unix cgo binding:
+
+```sh
+go get github.com/nathansandev/termage/bindings/go@main
+```
+
+Import `github.com/nathansandev/termage/bindings/go` in your code. The
+`@main` query resolves to a version recorded in your `go.mod`. You can use a
+specific commit in place of `main`. If the repository requires authentication,
+configure Git credentials and set `GOPRIVATE=github.com/nathansandev/termage`
+for the fetch.
+
+To run the sample with a local checkout instead, download and extract
+`termage-<version>-source.tar.gz` from GitHub Releases or clone the repository.
+From that source tree, run the existing viewer with Go 1.22 or newer and a C
+compiler:
+
+```sh
+cd samples/go/showpng
+CGO_ENABLED=1 go run . ../../data/gradient.png
+```
+
+To use the same setup in your own Go project, require
+`github.com/nathansandev/termage/bindings/go` at `v0.0.0` and add a
+`replace` pointing to `bindings/go` in your extracted source tree or checkout.
+The [sample go.mod](../samples/go/showpng/go.mod) shows both directives. The
+default build compiles the module's bundled C source. The optional
+`termage_system` build tag uses an installed library through pkg-config.
+See the [Go binding guide](../bindings/go/README.md) for details.
 
 Go `Config` supports per-context cell-renderer options through its
 `CellResolution`, `CellDither`, `BlockfitGrid`, and `BlockfitGlyphs` fields. See

@@ -4,7 +4,19 @@ The workspace contains `termage-sys` (raw ABI declarations) and `termage` (safe,
 ownership-aware wrappers). The default `static` feature compiles the Unix C
 sources and pinned vendored codecs, so a system `libtermage` is not required.
 
-## Install from a checkout
+## Add from GitHub
+
+Add this to your application's `Cargo.toml`:
+
+```toml
+[dependencies]
+termage = { git = "https://github.com/nathansandev/termage.git" }
+```
+
+Cargo builds the C sources from the checkout using a C compiler and a POSIX
+shell. To pin a revision, add `rev = "COMMIT_SHA"`.
+
+## Use from a local checkout or bundle
 
 ```sh
 cargo add --path bindings/rust/termage
@@ -21,9 +33,8 @@ termage = { path = "thirdparty/termage/rust" }
 
 The bundled Rust crates use a child path for `termage-sys`, set
 `publish = false`, and compile the bundled C source with the `cc` crate. A C
-compiler is required. Rust consumption is local only, with no system install or
-pkg-config workflow, and the crates are not published to crates.io or another
-registry.
+compiler is required. Use the Git dependency or a local path to obtain the
+crate.
 
 Animation values borrow their creating `Context` in the safe API, which makes
 the required destroy-before-context ordering explicit. The raw crate mirrors

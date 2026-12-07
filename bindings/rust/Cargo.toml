@@ -10,5 +10,5 @@ default-members = ["termage-sys", "termage"]
 version = "0.0.0-dev"
 edition = "2021"
 license = "Apache-2.0"
-repository = "https://github.com/vx/termage"
+repository = "https://github.com/nathansandev/termage"
 authors = ["Davidson Nathan"]

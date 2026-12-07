@@ -4,27 +4,45 @@
 decoding common image formats, and rendering images in terminal applications. It
 provides a C ABI with C++, Rust, and Go bindings.
 
-## Quickstart
+## Get started
 
-For application developers, the recommended integration is to vendor termage's
-bundle and compile its amalgamated source with the application. The bundle
-provides `termage.c` and `termage.h`; see
-[Bindings and consumer integration](docs/bindings.md) for how to obtain and use
-it.
+- **Embed in your application.** Download `termage-<version>-bundle.tar.gz`
+  from [GitHub Releases](https://github.com/nathansandev/termage/releases) for
+  C, C++, or Rust. Go uses the cgo module, which builds its bundled C source.
+  Follow the [C++](docs/bindings.md#c-quickstart), [Go](docs/bindings.md#go), or
+  [Rust](docs/bindings.md#rust) quickstart to display a PNG in your terminal.
+- **Install as a system library.** Download `termage-<version>-source.tar.gz`
+  from the same release or clone this repository. Build and install with
+  CMake, then use `pkg-config` to link your application.
+  See [Install and link Termage](docs/build-install-package.md#install-and-link-termage).
 
-For distro packaging or system integration, configure and build the library with
-CMake:
-
-`cmake -S . -B build`\
-`cmake --build build -j`
-
-See [Build, install, and package Termage](docs/build-install-package.md) for the
-CMake install workflow. Demo images are in `samples/data/`, with language
-samples under `samples/`.
+Demo images are in `samples/data/`, with language samples under `samples/`.
 
 Run the 4+2 gallery in an interactive terminal with `./scripts/gallery.sh`. The
 gallery detects terminal cell size when the terminal reports it. Use
 `./scripts/gallery.sh --help` for layout options and renderer names.
+
+### Add from GitHub
+
+The C++20 wrapper is header-only and links against the C library. See the
+[C++ quickstart](docs/bindings.md#c-quickstart) for the bundle and build commands.
+
+For Rust, add this to your project's `Cargo.toml`:
+
+```toml
+[dependencies]
+termage = { git = "https://github.com/nathansandev/termage.git" }
+```
+
+For Go, run this from your Go module:
+
+```sh
+go get github.com/nathansandev/termage/bindings/go@main
+```
+
+Both builds compile the C library for you on Unix. Install a C compiler, and
+enable cgo for Go. See the [Rust](docs/bindings.md#rust) and
+[Go](docs/bindings.md#go) quickstarts for runnable examples and local setup.
 
 ## Load and display an image
 

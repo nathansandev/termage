@@ -104,8 +104,7 @@ if [[ "${TERMAGE_SOURCE_TAR:-0}" == "1" ]]; then
   rm -rf "$src_stage"
   mkdir -p "$src_stage"
   # Copy the public source surface (no build trees, no generated dist/).
-  for path in CMakeLists.txt LICENSE README.md termage.pc.in \
-              termage.map termage.exports Makefile \
+  for path in CMakeLists.txt LICENSE README.md Makefile cmake pkgconfig \
               include src vendor tools scripts docs samples tests \
               bindings .clang-format; do
     if [[ -e "$ROOT/$path" ]]; then

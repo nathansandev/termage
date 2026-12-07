@@ -378,10 +378,10 @@ set_target_properties(termage_shared PROPERTIES
 # and static consumers retain their normal link semantics.
 if(UNIX AND NOT APPLE)
     target_link_options(termage_shared PRIVATE
-        "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/termage.map")
+        "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cmake/termage.map")
 elseif(APPLE)
     target_link_options(termage_shared PRIVATE
-        "LINKER:-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/termage.exports")
+        "LINKER:-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/cmake/termage.exports")
 endif()
 
 if(TERMAGE_VENDOR_SOURCES)
@@ -413,7 +413,7 @@ install(FILES "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage_version.h"
 # file is fully relocatable: `cmake --install --prefix` staging and DESTDIR
 # packaging both resolve correctly through PKG_CONFIG_PATH.
 configure_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/termage.pc.in"
+    "${CMAKE_CURRENT_SOURCE_DIR}/pkgconfig/termage.pc.in"
     "${CMAKE_CURRENT_BINARY_DIR}/termage.pc"
     @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/termage.pc"

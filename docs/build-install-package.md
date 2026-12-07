@@ -5,6 +5,33 @@ dependencies, or prepare release archives. To compile Termage into an
 application from the release bundle, see
 [C, C++, Rust, and Go integration](bindings.md).
 
+## Install and link Termage
+
+Download `termage-<version>-source.tar.gz` from
+[GitHub Releases](https://github.com/nathansandev/termage/releases) and extract
+it, or clone this repository. From the source directory, run the following with
+CMake, a POSIX shell, and a C23-capable compiler:
+
+```sh
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/usr/local -DTERMAGE_BUILD_TESTS=OFF
+cmake --build build -j
+sudo cmake --install build
+```
+
+Use `sudo` if your install prefix requires elevated permissions. For a
+user-owned install, configure with a prefix such as `"$HOME/.local"` and run
+`cmake --install build` directly.
+
+Include `<termage.h>` in your C program and compile it with:
+
+```sh
+cc main.c -o myapp $(pkg-config --cflags --libs termage)
+```
+
+If pkg-config cannot find Termage, add the directory containing the installed
+`termage.pc` to `PKG_CONFIG_PATH`. For a custom prefix, your system may also
+need the installed library directory on its runtime library search path.
+
 ## Build and stage an installation
 
 The source CMake build requires a POSIX shell and a C23-capable compiler. The

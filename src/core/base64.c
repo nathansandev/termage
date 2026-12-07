@@ -2,7 +2,7 @@
 
 /* RFC 4648 base64 encoder (no line breaks). Appends to out. */
 
-static const char s_base64Alphabet[64] =
+static const char s_base64Alphabet[65] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 bool Base64_Encode(Buffer *out, const uint8_t *data, size_t size)

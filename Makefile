@@ -14,12 +14,29 @@ IMG  ?= samples/data/chicky_512.png
 COLS ?= 40
 GO   ?= go
 
-.PHONY: lib c-sample-build c-sample-run c-gallery-build c-gallery-run c-gallery-matrix cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync go-version go-sample-build go-sample-run bundle release help
+.PHONY: lib ci c-sample-build c-sample-run c-gallery-build c-gallery-run c-gallery-matrix cpp-sample-build cpp-sample-run cpp-test-build cpp-test-run rust-sample-build rust-sample-run go-amalgamation-sync go-version go-sample-build go-sample-run bundle release help
 
 # Refresh version metadata and build libtermage.a via CMake.
 lib:
 	cmake -B build
 	cmake --build build -j
+
+# Run the main Linux CI gate locally before committing.
+ci:
+	cmake -B build/ci -G Ninja -DCMAKE_C_COMPILER=clang -DTERMAGE_WARNINGS_AS_ERRORS=ON
+	cmake --build build/ci -j
+	ctest --test-dir build/ci --output-on-failure
+	scripts/abi-check.sh build/ci/libtermage.so
+	python3 tools/check_docs.py
+	python3 tools/check_snippets.py
+	bash scripts/check-go-amalgamation.sh
+	g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include bindings/cpp/tests/api.cpp build/ci/libtermage.a -lm -o build/ci/termage_cpp_api
+	build/ci/termage_cpp_api
+	cd bindings/rust && cargo build --workspace && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings
+	$(MAKE) go-version
+	cd bindings/go && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false go vet -tags termage_version_generated ./...
+	cd bindings/go && env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false go test -tags termage_version_generated ./...
+	bash tests/golden/crosslang/run.sh build/ci
 
 # Build the C showpng sample -> build/showpng_c
 c-sample-build: lib
@@ -133,6 +150,7 @@ release:
 # List all targets
 help:
 	@echo "Targets:"
+	@echo "  ci           - run the main Linux CI build, tests, ABI, docs, and generated-Go checks"
 	@echo "  lib          - refresh version metadata and build libtermage.a via CMake"
 	@echo "  c-sample-build - build the C showpng sample -> build/showpng_c"
 	@echo "  c-sample-run   - run the C sample: build/showpng_c \$$(IMG) \$$(COLS)"
