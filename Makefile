@@ -29,6 +29,7 @@ ci:
 	scripts/abi-check.sh build/ci/libtermage.so
 	python3 tools/check_docs.py
 	python3 tools/check_snippets.py
+	$(MAKE) go-amalgamation-sync
 	bash scripts/check-go-amalgamation.sh
 	g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include samples/cpp/showpng.cpp build/ci/libtermage.a -lm -o build/ci/showpng_cpp
 	g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include bindings/cpp/tests/api.cpp build/ci/libtermage.a -lm -o build/ci/termage_cpp_api

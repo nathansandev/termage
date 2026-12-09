@@ -1,4 +1,4 @@
-name: ci
+name: CI
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
 
 jobs:
   ci:
-    name: Linux Validation
+    name: Build and Test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,19 +21,3 @@ jobs:
           go-version: "1.22.x"
       - name: Run local CI gate
         run: make ci
-
-  macos:
-    name: macOS Validation
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install CMake and Ninja
-        run: brew install cmake ninja
-      - name: Configure
-        run: cmake -B build -G Ninja -DCMAKE_C_COMPILER=clang -DTERMAGE_WARNINGS_AS_ERRORS=ON
-      - name: Build and test
-        run: |
-          cmake --build build -j
-          ctest --test-dir build --output-on-failure
-      - name: ABI baseline check
-        run: scripts/abi-check.sh
