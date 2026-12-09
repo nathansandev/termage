@@ -15,6 +15,7 @@ version="$(sh "$ROOT/scripts/version.sh" full)"
 out="$ROOT/dist/release"
 
 for artifact in \
+    "install.sh" \
     "termage-${version}-amalgamation.tar.gz" \
     "termage-${version}-amalgamation.tar.gz.sha256" \
     "termage-${version}-bundle.tar.gz" \

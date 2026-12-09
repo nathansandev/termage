@@ -58,7 +58,8 @@ jobs:
               "termage-${version}-bundle.tar.gz" \
               "termage-${version}-bundle.tar.gz.sha256" \
               "termage-${version}-source.tar.gz" \
-              "termage-${version}-source.tar.gz.sha256"; do
+              "termage-${version}-source.tar.gz.sha256" \
+              "install.sh"; do
             if [[ ! -s "$out/$artifact" ]]; then
               echo "error: release build did not produce $artifact" >&2
               exit 1
@@ -82,3 +83,4 @@ jobs:
             dist/release/termage-${{ steps.release-version.outputs.version }}-bundle.tar.gz.sha256
             dist/release/termage-${{ steps.release-version.outputs.version }}-source.tar.gz
             dist/release/termage-${{ steps.release-version.outputs.version }}-source.tar.gz.sha256
+            dist/release/install.sh

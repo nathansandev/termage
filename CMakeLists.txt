@@ -408,6 +408,9 @@ install(FILES "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage.h"
 install(FILES "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage_version.h"
               "${TERMAGE_PUBLIC_INCLUDE_DIR}/termage_version_generated.h"
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bindings/cpp/include/termage"
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+        FILES_MATCHING PATTERN "*.hpp")
 
 # pkg-config derives prefix from the .pc file location (${pcfiledir}), so the
 # file is fully relocatable: `cmake --install --prefix` staging and DESTDIR

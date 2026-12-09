@@ -1,6 +1,6 @@
 # termage
 
-[![Linux CI](https://github.com/nathansandev/termage/actions/workflows/ci.yml/badge.svg)](https://github.com/nathansandev/termage/actions/workflows/ci.yml)
+![Bindings: C++, Rust, Go](https://img.shields.io/badge/Bindings-C%2B%2B%20%7C%20Rust%20%7C%20Go-blue)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
 **termage** is a Unix-only C library for detecting terminal image protocols,
@@ -29,6 +29,24 @@ The gallery uses the terminal's cell size when the terminal reports it. Run
 `./scripts/gallery.sh --help` for layout options and renderer names.
 
 ## Get started
+
+### Install
+
+Install the latest C library and its C and C++ headers under `~/.local`:
+
+```sh
+curl -fsSL https://github.com/nathansandev/termage/releases/latest/download/install.sh | sh
+```
+
+To choose a release or install prefix, pass installer options:
+
+```sh
+curl -fsSL https://github.com/nathansandev/termage/releases/latest/download/install.sh \
+  | sh -s -- --version 0.2.0 --prefix "$HOME/.local"
+```
+
+See the [installation guide](docs/build-install-package.md#install-and-link-termage)
+for prerequisites and system-wide installation.
 
 ### C
 

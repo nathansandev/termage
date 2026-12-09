@@ -8,6 +8,7 @@
 #   termage-<ver>-bundle.tar.gz.sha256
 #   termage-<ver>-source.tar.gz          (optional git archive)
 #   termage-<ver>-source.tar.gz.sha256
+#   install.sh
 #
 # Dry-run friendly: does not upload or sign unless TERMAGE_SIGN=1 and a key
 # is available.
@@ -119,6 +120,9 @@ if [[ "${TERMAGE_SOURCE_TAR:-0}" == "1" ]]; then
 else
   echo "==> skip source tarball (set TERMAGE_SOURCE_TAR=1 to enable)"
 fi
+
+cp "$ROOT/scripts/install.sh" "$out/install.sh"
+echo "==> wrote $out/install.sh"
 
 if [[ "${TERMAGE_SIGN:-0}" == "1" ]] && command -v gpg >/dev/null 2>&1; then
   gpg --detach-sign --armor "$out/$amalg_tar" || true

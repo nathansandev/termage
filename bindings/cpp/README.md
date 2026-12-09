@@ -17,11 +17,13 @@ That header pulls in focused modules under `bindings/cpp/include/termage/`
 ## Installed library
 
 ```sh
-cmake --install build --prefix "$HOME/.local"
-c++ -std=c++20 -I"$HOME/.local/include" \
-    -Ibindings/cpp/include app.cpp \
+c++ -std=c++20 -I"$HOME/.local/include" app.cpp \
     -L"$HOME/.local/lib" -ltermage -lm -o app
 ```
+
+The source project's CMake install places both the C headers and this
+header-only C++ wrapper under the prefix's `include/` directory. To install a
+release quickly, use the [installer](../../docs/build-install-package.md#install-and-link-termage).
 
 ## Vendored directory build
 

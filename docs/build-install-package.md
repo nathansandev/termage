@@ -7,6 +7,35 @@ application from the release bundle, see
 
 ## Install and link Termage
 
+For a quick user-local install of the latest release on Unix, run:
+
+```sh
+curl -fsSL https://github.com/nathansandev/termage/releases/latest/download/install.sh | sh
+```
+
+The installer downloads the versioned source release, checks its SHA-256
+checksum, builds Termage with the bundled JPEG and WebP codecs, and installs
+the static and shared C libraries, C headers, C++ wrapper headers, and
+pkg-config file under `~/.local`. It requires `curl`, `tar`, CMake, a C23
+compiler, and `sha256sum` or `shasum`.
+
+Choose a version or installation prefix with:
+
+```sh
+curl -fsSL https://github.com/nathansandev/termage/releases/latest/download/install.sh \
+  | sh -s -- --version 0.2.0 --prefix "$HOME/.local"
+```
+
+For a system-wide installation, use a privileged shell and an explicit prefix:
+
+```sh
+curl -fsSL https://github.com/nathansandev/termage/releases/latest/download/install.sh \
+  | sudo sh -s -- --prefix /usr/local
+```
+
+You can also download `install.sh` from a specific GitHub Release and inspect
+it before running it. The source archives remain available for manual builds.
+
 Download `termage-<version>-source.tar.gz` from
 [GitHub Releases](https://github.com/nathansandev/termage/releases) and extract
 it, or clone this repository. From the source directory, run the following with
@@ -37,8 +66,8 @@ need the installed library directory on its runtime library search path.
 The source CMake build requires a POSIX shell and a C23-capable compiler. The
 shared resolver uses Git metadata when available, and generates the version
 header beside its committed fallback during configuration. Its install provides
-static and shared libraries, public headers, and pkg-config metadata. It does
-not install a CMake package config or exported `termage::termage` target.
+static and shared libraries, C and C++ public headers, and pkg-config metadata.
+It does not install a CMake package config or exported `termage::termage` target.
 
 For a staged install, configure and build with:
 
@@ -50,9 +79,9 @@ DESTDIR=/tmp/termage-destdir cmake --install build
 ```
 
 Installing directly under `/usr` instead of staging requires appropriate
-permissions. CMake installs `termage.h` under the include directory, static and
-shared libraries under the library directory, and `termage.pc` under
-`pkgconfig/` in the library directory. The shared library `VERSION` is the
+permissions. CMake installs the C headers and `termage/` C++ wrapper headers
+under the include directory, static and shared libraries under the library
+directory, and `termage.pc` under `pkgconfig/` in the library directory. The shared library `VERSION` is the
 Git-derived release version. CMake sets the ABI series independently through
 `SOVERSION`. The current Linux SONAME is `libtermage.so.2`.
 

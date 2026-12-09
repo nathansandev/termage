@@ -1,8 +1,7 @@
-# Track the contributor guides while keeping local plans and notes ignored.
+# Keep contributor docs, plans, and notes local.
 !/dev/
 /dev/*
-!/dev/docs/
-/dev/docs/decisions.md
+/dev/docs/
 tmp/
 
 # Rust binding build artifacts
