@@ -1,50 +1,36 @@
 # termage
 
+[![Linux CI](https://github.com/nathansandev/termage/actions/workflows/ci.yml/badge.svg)](https://github.com/nathansandev/termage/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
 **termage** is a Unix-only C library for detecting terminal image protocols,
 decoding common image formats, and rendering images in terminal applications. It
 provides a C ABI with C++, Rust, and Go bindings.
 
-## Get started
+Termage supports six renderers, automatic terminal detection, common still-image
+formats and GIF/WebP animation, and reusable bindings for C++, Rust, and Go.
+Choose Kitty graphics, iTerm2, or SIXEL for pixel output, or use Halfblock,
+Dot-cell, and BlockFit when terminal graphics are unavailable.
 
-- **Embed in your application.** Download `termage-<version>-bundle.tar.gz`
-  from [GitHub Releases](https://github.com/nathansandev/termage/releases) for
-  C, C++, or Rust. Go uses the cgo module, which builds its bundled C source.
-  Follow the [C++](docs/bindings.md#c-quickstart), [Go](docs/bindings.md#go), or
-  [Rust](docs/bindings.md#rust) quickstart to display a PNG in your terminal.
-- **Install as a system library.** Download `termage-<version>-source.tar.gz`
-  from the same release or clone this repository. Build and install with
-  CMake, then use `pkg-config` to link your application.
-  See [Install and link Termage](docs/build-install-package.md#install-and-link-termage).
+## Gallery
 
-Demo images are in `samples/data/`, with language samples under `samples/`.
+Compare Kitty graphics, iTerm2, SIXEL, Halfblock, Dot-cell, and BlockFit on the
+same six sample images.
 
-Run the 4+2 gallery in an interactive terminal with `./scripts/gallery.sh`. The
-gallery detects terminal cell size when the terminal reports it. Use
-`./scripts/gallery.sh --help` for layout options and renderer names.
+![Six Termage renderer panels, each showing the same six sample images](docs/images/renderer-gallery.png)
 
-### Add from GitHub
-
-The C++20 wrapper is header-only and links against the C library. See the
-[C++ quickstart](docs/bindings.md#c-quickstart) for the bundle and build commands.
-
-For Rust, add this to your project's `Cargo.toml`:
-
-```toml
-[dependencies]
-termage = { git = "https://github.com/nathansandev/termage.git" }
-```
-
-For Go, run this from your Go module:
+To run the gallery, open an interactive terminal at the repository root:
 
 ```sh
-go get github.com/nathansandev/termage/bindings/go@main
+./scripts/gallery.sh
 ```
 
-Both builds compile the C library for you on Unix. Install a C compiler, and
-enable cgo for Go. See the [Rust](docs/bindings.md#rust) and
-[Go](docs/bindings.md#go) quickstarts for runnable examples and local setup.
+The gallery uses the terminal's cell size when the terminal reports it. Run
+`./scripts/gallery.sh --help` for layout options and renderer names.
 
-## Load and display an image
+## Get started
+
+### C
 
 This complete program loads the image path passed on the command line and
 displays it in the terminal:
@@ -94,6 +80,39 @@ cc -Iinclude show-image.c build/libtermage.a -lm -o show-image
 ./show-image samples/data/building.jpg
 ```
 
+To install Termage as a system library and link with `pkg-config`, see
+[Install and link Termage](docs/build-install-package.md#install-and-link-termage).
+
+### C++
+
+The C++20 wrapper is header-only and links against the C library. Download
+`termage-<version>-bundle.tar.gz` from [GitHub Releases](https://github.com/nathansandev/termage/releases),
+then follow the [C++ quickstart](docs/bindings.md#c-quickstart) to build an
+example that displays a PNG.
+
+### Rust
+
+Add Termage to your project's `Cargo.toml`:
+
+```toml
+[dependencies]
+termage = { git = "https://github.com/nathansandev/termage.git" }
+```
+
+The crate builds the bundled C library and requires a C compiler. Follow the
+[Rust quickstart](docs/bindings.md#rust) for a runnable example.
+
+### Go
+
+Run this from your Go module:
+
+```sh
+go get github.com/nathansandev/termage/bindings/go@latest
+```
+
+The module builds the bundled C library. Install a C compiler and enable cgo,
+then follow the [Go quickstart](docs/bindings.md#go) for a runnable example.
+
 ## Documentation
 
 ### Display images
@@ -124,8 +143,3 @@ Static SVG decoding is optional. Enable it in the source CMake build with
 Language-specific details are available in the [Go](bindings/go/README.md),
 [Rust](bindings/rust/README.md), and [C++](bindings/cpp/README.md) binding
 guides.
-
-## License
-
-Apache-2.0. See `LICENSE`. Vendored codecs ship their own licenses under
-`vendor/*/LICENSE`.

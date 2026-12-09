@@ -20,11 +20,11 @@ constraints and does not support Windows or a pure-Go build.
 Run this from your application's Go module:
 
 ```sh
-go get github.com/nathansandev/termage/bindings/go@main
+go get github.com/nathansandev/termage/bindings/go@latest
 ```
 
-For a specific revision, replace `main` with a commit SHA. If access requires
-authentication, configure Git credentials and set
+For a specific revision, replace `latest` with a version or commit SHA. If
+access requires authentication, configure Git credentials and set
 `GOPRIVATE=github.com/nathansandev/termage` for the fetch. For a local
 `replace` example, see the [Go quickstart](../../docs/bindings.md#go).
 

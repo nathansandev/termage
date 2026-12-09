@@ -61,10 +61,10 @@ Git-derived release version. CMake sets the ABI series independently through
 `TERMAGE_JPEG` and `TERMAGE_WEBP` are CMake cache strings, default to `vendor`,
 and accept `vendor` or `system`:
 
-| CMake option | `vendor` | `system` | | --- | --- | --- | | `TERMAGE_JPEG` |
-Pinned stb_image JPEG decoder | `find_package(JPEG)` | | `TERMAGE_WEBP` | Pinned
-libwebp v1.4.0 decoder and demux subset | pkg-config modules `libwebp>=1.2` and
-`libwebpdemux>=1.2` |
+| CMake option | `vendor` | `system` |
+| --- | --- | --- |
+| `TERMAGE_JPEG` | Pinned stb_image JPEG decoder | `find_package(JPEG)` |
+| `TERMAGE_WEBP` | Pinned libwebp v1.4.0 decoder and demux subset | pkg-config modules `libwebp>=1.2` and `libwebpdemux>=1.2` |
 
 For example, select system libraries with:
 

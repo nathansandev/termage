@@ -112,14 +112,14 @@ builders. See [Cell renderers](renderers.md) for option values and behavior.
 From your project's Go module, fetch the Unix cgo binding:
 
 ```sh
-go get github.com/nathansandev/termage/bindings/go@main
+go get github.com/nathansandev/termage/bindings/go@v0.2.0
 ```
 
 Import `github.com/nathansandev/termage/bindings/go` in your code. The
-`@main` query resolves to a version recorded in your `go.mod`. You can use a
-specific commit in place of `main`. If the repository requires authentication,
-configure Git credentials and set `GOPRIVATE=github.com/nathansandev/termage`
-for the fetch.
+`@v0.2.0` query pins the dependency to that release in your `go.mod`. To use a
+different release, replace `v0.2.0` with its version. If the repository requires
+authentication, configure Git credentials and set
+`GOPRIVATE=github.com/nathansandev/termage` for the fetch.
 
 To run the sample with a local checkout instead, download and extract
 `termage-<version>-source.tar.gz` from GitHub Releases or clone the repository.

@@ -26,20 +26,19 @@ Sets `TERMAGE_KITTY_GRAPHICS_VERBOSE=1` for the process (backend `q=0`) and adds
 
 ## Feature flags and supported hosts
 
-| Feature | kitty | ghostty | wezTerm | notes | | --- | --- | --- | --- | --- |
-| `t=d` RGB/RGBA chunked | yes | yes | yes | default direct path | | `f=100`
-PNG-wrapped | yes | yes | yes | when smaller than raw | | `t=f` local file | yes
-| varies | varies | local regular PNG path only; never over SSH; **not used for
-animation** | | `t=s` shared memory | off | n/a | n/a | capability flag kept
-off; never emitted | | `z` z-index | yes | yes | yes | placement passthrough | |
-`U=1` placeholders | yes | yes | partial | default under tmux wrap | | `q=2`
-quiet / `q=0` verbose | yes | yes | yes | verbose via env / probecap | |
-animation `a=f` / `a=a` | yes | yes | varies | gated by the independent
-animation probe, not the still-image probe | | `o=z` zlib | yes | yes | varies |
-only when compressed + `,o=z` overhead is strictly smaller | | `p=` placement
-ids | yes | yes | varies | stable per-slot ids for the double-buffer fallback |
-| `a=c` composition | yes | yes | varies | capability declared; partial frames
-use `X=1` overwrite instead |
+| Feature | kitty | ghostty | wezTerm | notes |
+| --- | --- | --- | --- | --- |
+| `t=d` RGB/RGBA chunked | yes | yes | yes | default direct path |
+| `f=100` PNG-wrapped | yes | yes | yes | when smaller than raw |
+| `t=f` local file | yes | varies | varies | local regular PNG path only; never over SSH; **not used for animation** |
+| `t=s` shared memory | off | n/a | n/a | capability flag kept off; never emitted |
+| `z` z-index | yes | yes | yes | placement passthrough |
+| `U=1` placeholders | yes | yes | partial | default under tmux wrap |
+| `q=2` quiet / `q=0` verbose | yes | yes | yes | verbose via env / probecap |
+| animation `a=f` / `a=a` | yes | yes | varies | gated by the independent animation probe, not the still-image probe |
+| `o=z` zlib | yes | yes | varies | only when compressed + `,o=z` overhead is strictly smaller |
+| `p=` placement ids | yes | yes | varies | stable per-slot ids for the double-buffer fallback |
+| `a=c` composition | yes | yes | varies | capability declared; partial frames use `X=1` overwrite instead |
 
 ## Text overlays
 

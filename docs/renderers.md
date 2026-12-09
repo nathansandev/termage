@@ -7,16 +7,14 @@ characters. Let Termage detect the renderer automatically or set
 
 ## Available renderers
 
-| Renderer | Selector | Output | | --- | --- | --- | |
-[Kitty graphics](protocols/kitty-graphics.md) | `kitty` | Bitmap graphics with
-image IDs, placement, and animation capabilities. | |
-[iTerm2](protocols/iterm2.md) | `iterm2` | Inline bitmap graphics sent through
-OSC 1337. | | [SIXEL](protocols/sixel.md) | `sixel` | Palette-based bitmap
-graphics encoded in six-pixel bands. | | BlockFit | `blockfit` | Fits a block or
-shade glyph and two colors to each terminal cell. | | Dot-cell | `dot-cell` |
-Uses a 2×4 Braille pattern and two colors per cell. | | Halfblock | `halfblock`
-| Uses an upper-half-block glyph to display two stacked color regions per cell.
-|
+| Renderer | Selector | Output |
+| --- | --- | --- |
+| [Kitty graphics](protocols/kitty-graphics.md) | `kitty` | Bitmap graphics with image IDs, placement, and animation capabilities. |
+| [iTerm2](protocols/iterm2.md) | `iterm2` | Inline bitmap graphics sent through OSC 1337. |
+| [SIXEL](protocols/sixel.md) | `sixel` | Palette-based bitmap graphics encoded in six-pixel bands. |
+| BlockFit | `blockfit` | Fits a block or shade glyph and two colors to each terminal cell. |
+| Dot-cell | `dot-cell` | Uses a 2×4 Braille pattern and two colors per cell. |
+| Halfblock | `halfblock` | Uses an upper-half-block glyph to display two stacked color regions per cell. |
 
 See [Terminal compatibility](terminals.md) for supported hosts and settings.
 
@@ -92,23 +90,23 @@ explicit `termage_config` value takes precedence over the corresponding
 environment setting. Zero/inherit values leave the setting available to
 environment configuration.
 
-| Variable | Accepted values | Effect | | --- | --- | --- | | `TERMAGE_RES` |
-`low`, `medium`, `high`, `extra` | Selects the cell sampling preset. Defaults to
-`high`. | | `TERMAGE_DITHER` | `off`, `fs` | Disables or enables Floyd-Steinberg
-dithering for cell renderers. The default is off except where a preset supplies
-another default. | | `TERMAGE_DEPTH` | `16`, `256`, `24` | Selects VGA 16-color,
-xterm-256, or truecolor output for cell renderers. Defaults to 24. | |
-`TERMAGE_BLOCKFIT_GRID` | `2`, `4`, `8` | Sets BlockFit source samples per cell
-dimension. Defaults to 8. | | `TERMAGE_BLOCKFIT_GLYPHS` | `minimal`, `standard`,
-`full` | Selects BlockFit's glyph candidate set. Defaults to `standard`. | |
-`TERMAGE_CELL` | `<width>x<height>` | Supplies explicit cell dimensions in
-pixels and skips the cell-size query. |
+| Variable | Accepted values | Effect |
+| --- | --- | --- |
+| `TERMAGE_RES` | `low`, `medium`, `high`, `extra` | Selects the cell sampling preset. Defaults to `high`. |
+| `TERMAGE_DITHER` | `off`, `fs` | Disables or enables Floyd-Steinberg dithering for cell renderers. The default is off except where a preset supplies another default. |
+| `TERMAGE_DEPTH` | `16`, `256`, `24` | Selects VGA 16-color, xterm-256, or truecolor output for cell renderers. Defaults to 24. |
+| `TERMAGE_BLOCKFIT_GRID` | `2`, `4`, `8` | Sets BlockFit source samples per cell dimension. Defaults to 8. |
+| `TERMAGE_BLOCKFIT_GLYPHS` | `minimal`, `standard`, `full` | Selects BlockFit's glyph candidate set. Defaults to `standard`. |
+| `TERMAGE_CELL` | `<width>x<height>` | Supplies explicit cell dimensions in pixels and skips the cell-size query. |
 
 The presets set these inherited values:
 
-| Preset | Grid | BlockFit glyphs | Dithering | | --- | --- | --- | --- | |
-`low` | 2×2 | minimal | off | | `medium` | 4×4 | standard | off | | `high` | 8×8
-| standard | off | | `extra` | 8×8 | full | Floyd-Steinberg |
+| Preset | Grid | BlockFit glyphs | Dithering |
+| --- | --- | --- | --- |
+| `low` | 2×2 | minimal | off |
+| `medium` | 4×4 | standard | off |
+| `high` | 8×8 | standard | off |
+| `extra` | 8×8 | full | Floyd-Steinberg |
 
 Explicit `TERMAGE_BLOCKFIT_GRID`, `TERMAGE_BLOCKFIT_GLYPHS`, and
 `TERMAGE_DITHER` values override the corresponding preset defaults. A
@@ -124,16 +122,11 @@ and terminal font can change that order. Dot-cell can show fine, high-contrast
 lines when the font renders Braille clearly. Halfblock's solid color regions can
 look smoother on gradients.
 
-| Renderer | Quality controls | | --- | --- | | Halfblock | Adjust color depth,
-dithering, and output size. Each cell always represents two vertical color
-regions. The resolution preset affects only the inherited dithering setting. | |
-Dot-cell | Adjust the shared controls and use `TERMAGE_RES` to change source
-sampling. `low` uses 2×2 samples per cell, `medium` uses 4×4, and `high` and
-`extra` both use 8×8. The output uses a 2×4 Braille pattern at every preset. | |
-BlockFit | Offers the most controls. Use the shared controls and `TERMAGE_RES`,
-or set `TERMAGE_BLOCKFIT_GRID` and `TERMAGE_BLOCKFIT_GLYPHS` independently.
-Larger grids give the fitter more source samples, and larger glyph sets give it
-more shapes to choose from. |
+| Renderer | Quality controls |
+| --- | --- |
+| Halfblock | Adjust color depth, dithering, and output size. Each cell always represents two vertical color regions. The resolution preset affects only the inherited dithering setting. |
+| Dot-cell | Adjust the shared controls and use `TERMAGE_RES` to change source sampling. `low` uses 2×2 samples per cell, `medium` uses 4×4, and `high` and `extra` both use 8×8. The output uses a 2×4 Braille pattern at every preset. |
+| BlockFit | Offers the most controls. Use the shared controls and `TERMAGE_RES`, or set `TERMAGE_BLOCKFIT_GRID` and `TERMAGE_BLOCKFIT_GLYPHS` independently. Larger grids give the fitter more source samples, and larger glyph sets give it more shapes to choose from. |
 
 - Increase the output size in terminal columns and rows to give the renderer
   more cells for detail. Use `TERMAGE_CELL` with the measured cell dimensions if

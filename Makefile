@@ -30,6 +30,7 @@ ci:
 	python3 tools/check_docs.py
 	python3 tools/check_snippets.py
 	bash scripts/check-go-amalgamation.sh
+	g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include samples/cpp/showpng.cpp build/ci/libtermage.a -lm -o build/ci/showpng_cpp
 	g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include bindings/cpp/tests/api.cpp build/ci/libtermage.a -lm -o build/ci/termage_cpp_api
 	build/ci/termage_cpp_api
 	cd bindings/rust && cargo build --workspace && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings
@@ -94,7 +95,7 @@ c-gallery-matrix: c-gallery-build
 
 # Build the C++ showpng sample -> build/showpng_cpp
 cpp-sample-build: lib
-	g++ -std=c++20 -Wall -Iinclude -Ibindings/cpp/include samples/cpp/showpng.cpp build/libtermage.a -lm -o build/showpng_cpp
+	g++ -std=c++20 -Wall -Wextra -Wpedantic -Werror -Iinclude -Ibindings/cpp/include samples/cpp/showpng.cpp build/libtermage.a -lm -o build/showpng_cpp
 
 # Run the C++ sample: build/showpng_cpp $(IMG) $(COLS)
 cpp-sample-run: cpp-sample-build

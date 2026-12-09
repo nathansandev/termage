@@ -265,11 +265,11 @@ contract; names match the safe `termage` crate (`Config::write_fn`,
 
 ## Manage raw mode
 
-| Actor | What it touches | | --- | --- | | `termage_detect` | Temporarily sets
-the tty raw/non-canonical for probing; always restores on return (including
-error paths) | | `termage_probe_*` | Does **not** change termios; host must
-already be able to read responses | | Draw / animation | Emits bytes only; no
-termios |
+| Actor | What it touches |
+| --- | --- |
+| `termage_detect` | Temporarily sets the tty raw/non-canonical for probing; always restores on return (including error paths) |
+| `termage_probe_*` | Does **not** change termios; host must already be able to read responses |
+| Draw / animation | Emits bytes only; no termios |
 
 Host checklist when you own raw mode:
 
@@ -296,10 +296,10 @@ sequence (including a lone `ESC`).
 
 ## Handle signals
 
-| Signal | Action | | --- | --- | | `SIGWINCH` | Re-query metrics
-(`termage_detect` or ioctl + manual metrics if you skip probes) | | `SIGINT` /
-`SIGTERM` | Run the restore checklist; avoid calling non-async-signal-safe APIs
-from the handler itself — set a flag |
+| Signal | Action |
+| --- | --- |
+| `SIGWINCH` | Re-query metrics (`termage_detect` or ioctl + manual metrics if you skip probes) |
+| `SIGINT` / `SIGTERM` | Run the restore checklist; avoid calling non-async-signal-safe APIs from the handler itself — set a flag |
 
 ## tmux nesting
 

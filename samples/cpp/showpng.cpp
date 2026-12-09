@@ -30,6 +30,10 @@ static const char *ProtocolName(termage::Protocol protocol)
         return "sixel";
     case termage::Protocol::Halfblock:
         return "halfblock";
+    case termage::Protocol::Blockfit:
+        return "blockfit";
+    case termage::Protocol::DotCell:
+        return "dot-cell";
     case termage::Protocol::None:
         return "none";
     }

@@ -7,20 +7,14 @@ play every frame of a GIF or animated WebP.
 
 ## Supported formats and loader selection
 
-| Format | Still loader | Animation | Notes | | --- | --- | --- | --- | | PNG |
-`termage_image_load_png` | — | In-tree parser/inflate path over vendored miniz;
-supports the PNG color types used by the decoder, including interlace. | | JPEG
-| `termage_image_load_jpeg` | — | Vendored stb_image JPEG (baseline +
-progressive) by default, or system libjpeg/libjpeg-turbo. Output is RGBA8. | |
-WebP | `termage_image_load_webp` | `termage_animation_load_webp` | Lossy,
-lossless, alpha, and the first frame of an animated file; libwebp decoder +
-demux, vendored by default or selected system libraries. | | GIF |
-`termage_image_load_gif` | `termage_animation_load_gif` | GIF87a/GIF89a; still
-loads return the first composited canvas. | | QOI | `termage_image_load` | — |
-Decoded through the sniffing loader; there is no separate public QOI entry
-point. | | Static SVG | `termage_image_load` / `termage_image_load_file` when
-`TERMAGE_SVG=ON` | — | Optional runtime `librsvg` + cairo front end; see
-[SVG](#svg). |
+| Format | Still loader | Animation | Notes |
+| --- | --- | --- | --- |
+| PNG | `termage_image_load_png` | — | In-tree parser/inflate path over vendored miniz; supports the PNG color types used by the decoder, including interlace. |
+| JPEG | `termage_image_load_jpeg` | — | Vendored stb_image JPEG (baseline + progressive) by default, or system libjpeg/libjpeg-turbo. Output is RGBA8. |
+| WebP | `termage_image_load_webp` | `termage_animation_load_webp` | Lossy, lossless, alpha, and the first frame of an animated file; libwebp decoder + demux, vendored by default or selected system libraries. |
+| GIF | `termage_image_load_gif` | `termage_animation_load_gif` | GIF87a/GIF89a; still loads return the first composited canvas. |
+| QOI | `termage_image_load` | — | Decoded through the sniffing loader; there is no separate public QOI entry point. |
+| Static SVG | `termage_image_load` / `termage_image_load_file` when `TERMAGE_SVG=ON` | — | Optional runtime `librsvg` + cairo front end; see [SVG](#svg). |
 
 Malformed or over-limit input returns `TERMAGE_STATUS_DECODE`; it does not fall
 through to another codec. `TERMAGE_STATUS_UNSUPPORTED` is reserved for a
@@ -36,11 +30,13 @@ loaders also copy the source path.
 
 ## Decode and input limits
 
-| Limit | Value | Applies to | | --- | ---: | --- | | Maximum width or height |
-16384 px | Every decoded image/frame | | Maximum canvas pixels | 67108864 (64
-MP) | Every decoded image/frame | | Maximum input buffer/file | 512 MiB | Still
-and animation loaders | | Maximum animation frames | 4096 | GIF and animated
-WebP | | Maximum PNG inflate + RGBA working set | 256 MiB | PNG decoder |
+| Limit | Value | Applies to |
+| --- | ---: | --- |
+| Maximum width or height | 16384 px | Every decoded image/frame |
+| Maximum canvas pixels | 67108864 (64 MP) | Every decoded image/frame |
+| Maximum input buffer/file | 512 MiB | Still and animation loaders |
+| Maximum animation frames | 4096 | GIF and animated WebP |
+| Maximum PNG inflate + RGBA working set | 256 MiB | PNG decoder |
 
 Over-limit values are rejected before the corresponding large output buffer is
 allocated.
@@ -50,11 +46,14 @@ allocated.
 `termage_image_load` and `termage_image_load_file` use this ordered magic-byte
 table. The order is stable and there is no extension-based dispatch:
 
-| Order | Prefix | Result | | ---: | --- | --- | | 1 | `89 50 4E 47 0D 0A 1A 0A`
-| PNG | | 2 | `FF D8 FF` | JPEG | | 3 | `RIFF` + little-endian RIFF size +
-`WEBP` | WebP | | 4 | `qoif` | QOI | | 5 | `GIF8` (the decoder then requires
-`GIF87a` or `GIF89a`) | GIF | | 6 | UTF-8 BOM/whitespace/XML prologue followed
-by `<svg` within 1 KiB | Static SVG |
+| Order | Prefix | Result |
+| ---: | --- | --- |
+| 1 | `89 50 4E 47 0D 0A 1A 0A` | PNG |
+| 2 | `FF D8 FF` | JPEG |
+| 3 | `RIFF` + little-endian RIFF size + `WEBP` | WebP |
+| 4 | `qoif` | QOI |
+| 5 | `GIF8` (the decoder then requires `GIF87a` or `GIF89a`) | GIF |
+| 6 | UTF-8 BOM/whitespace/XML prologue followed by `<svg` within 1 KiB | Static SVG |
 
 The WebP candidate is accepted only when the declared RIFF size is at least the
 four-byte form type and does not extend beyond the supplied buffer. Trailing

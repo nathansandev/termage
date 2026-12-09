@@ -180,12 +180,20 @@ static bool KittyGraphics_AllowsFileTransport(void)
 
 static struct timespec KittyGraphics_FileModificationTime(const struct stat *fileStat)
 {
+#if defined(__APPLE__)
+    return fileStat->st_mtimespec;
+#else
     return fileStat->st_mtim;
+#endif
 }
 
 static struct timespec KittyGraphics_FileChangeTime(const struct stat *fileStat)
 {
+#if defined(__APPLE__)
+    return fileStat->st_ctimespec;
+#else
     return fileStat->st_ctim;
+#endif
 }
 
 static bool KittyGraphics_TimestampsMatch(const struct timespec *actual,
