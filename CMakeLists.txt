@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.21)
 
 # Out-of-source builds only: never write objects/binaries into the source
 # tree. Configure with `cmake -B build` (see the Makefile wrapper).
@@ -412,9 +412,24 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bindings/cpp/include/termage"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
         FILES_MATCHING PATTERN "*.hpp")
 
-# pkg-config derives prefix from the .pc file location (${pcfiledir}), so the
-# file is fully relocatable: `cmake --install --prefix` staging and DESTDIR
-# packaging both resolve correctly through PKG_CONFIG_PATH.
+set(TERMAGE_LICENSE_DIR "${CMAKE_INSTALL_DATADIR}/licenses/termage")
+install(FILES LICENSE THIRD_PARTY_LICENSES.txt DESTINATION "${TERMAGE_LICENSE_DIR}")
+
+set(TERMAGE_PC_PREFIX "${CMAKE_INSTALL_PREFIX}")
+set(TERMAGE_PC_LIBDIR "${CMAKE_INSTALL_LIBDIR}")
+set(TERMAGE_PC_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}")
+if(NOT IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+    file(RELATIVE_PATH TERMAGE_PC_PREFIX
+         "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+         "${CMAKE_INSTALL_PREFIX}")
+    set(TERMAGE_PC_PREFIX "\${pcfiledir}/${TERMAGE_PC_PREFIX}")
+    set(TERMAGE_PC_LIBDIR "\${pcfiledir}/..")
+endif()
+if(NOT IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
+    set(TERMAGE_PC_INCLUDEDIR "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
+endif()
+
+# Relative library directories make the .pc file relocatable through pcfiledir.
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/pkgconfig/termage.pc.in"
     "${CMAKE_CURRENT_BINARY_DIR}/termage.pc"

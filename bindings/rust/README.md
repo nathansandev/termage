@@ -13,8 +13,9 @@ Add this to your application's `Cargo.toml`:
 termage = { git = "https://github.com/nathansandev/termage.git" }
 ```
 
-Cargo builds the C sources from the checkout using a C compiler and a POSIX
-shell. To pin a revision, add `rev = "COMMIT_SHA"`.
+Cargo resolves the default branch and builds the C sources using a C compiler
+and a POSIX shell. To refresh an existing lockfile, run
+`cargo update -p termage`. To pin a commit, add `rev = "COMMIT_SHA"`.
 
 ## Use from a local checkout or bundle
 

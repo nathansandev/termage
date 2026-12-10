@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/termage-go-amalgamation.XXXXXX")
@@ -17,6 +17,8 @@ for file in termage.c termage.h; do
         exit 1
     fi
 done
+
+cmp THIRD_PARTY_LICENSES.txt bindings/go/THIRD_PARTY_LICENSES.txt
 
 header_value() {
     local name=$1

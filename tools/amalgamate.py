@@ -479,12 +479,10 @@ def dedupe_internal_c_text(
 
 
 def diagnostic_push() -> list[str]:
-    # Ignore unknown warning groups so the same block works on clang and gcc.
     return [
         "#if defined(__clang__) || defined(__GNUC__)\n",
         "#pragma GCC diagnostic push\n",
         '#pragma GCC diagnostic ignored "-Wunknown-pragmas"\n',
-        '#pragma GCC diagnostic ignored "-Wunknown-warning-option"\n',
         '#pragma GCC diagnostic ignored "-Wall"\n',
         '#pragma GCC diagnostic ignored "-Wextra"\n',
         '#pragma GCC diagnostic ignored "-Wpedantic"\n',
@@ -497,9 +495,12 @@ def diagnostic_push() -> list[str]:
         '#pragma GCC diagnostic ignored "-Wshadow"\n',
         '#pragma GCC diagnostic ignored "-Wcast-align"\n',
         '#pragma GCC diagnostic ignored "-Wcast-qual"\n',
-        '#pragma GCC diagnostic ignored "-Wpragma-messages"\n',
-        '#pragma GCC diagnostic ignored "-Wnewline-eof"\n',
-        '#pragma GCC diagnostic ignored "-Wpragma-once-outside-header"\n',
+        "#ifdef __clang__\n",
+        '#pragma clang diagnostic ignored "-Wunknown-warning-option"\n',
+        '#pragma clang diagnostic ignored "-Wpragma-messages"\n',
+        '#pragma clang diagnostic ignored "-Wnewline-eof"\n',
+        '#pragma clang diagnostic ignored "-Wpragma-once-outside-header"\n',
+        "#endif\n",
         "#endif\n",
         "\n",
     ]

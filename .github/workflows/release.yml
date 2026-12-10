@@ -1,4 +1,4 @@
-name: release
+name: Release
 
 on:
   push:
@@ -13,7 +13,7 @@ on:
 
 jobs:
   release:
-    name: Build and publish release
+    name: Build and Publish Release
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -40,9 +40,13 @@ jobs:
       - name: Install packaging toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang python3
-      - name: Refresh Go amalgamation
-        run: bash scripts/sync-go-amalgamation.sh
+          sudo apt-get install -y clang cmake g++ python3
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tests/integration/go/go.mod
+          cache: false
+      - name: Set up Rust
+        run: rustup default stable
       - name: Build release artifacts
         run: TERMAGE_SOURCE_TAR=1 TERMAGE_SIGN=0 bash scripts/make-release.sh
       - name: Verify release artifacts
@@ -58,8 +62,7 @@ jobs:
               "termage-${version}-bundle.tar.gz" \
               "termage-${version}-bundle.tar.gz.sha256" \
               "termage-${version}-source.tar.gz" \
-              "termage-${version}-source.tar.gz.sha256" \
-              "install.sh"; do
+              "termage-${version}-source.tar.gz.sha256"; do
             if [[ ! -s "$out/$artifact" ]]; then
               echo "error: release build did not produce $artifact" >&2
               exit 1
@@ -71,10 +74,31 @@ jobs:
             "termage-${version}-amalgamation.tar.gz.sha256" \
             "termage-${version}-bundle.tar.gz.sha256" \
             "termage-${version}-source.tar.gz.sha256"
+      - name: Run integration tests
+        env:
+          RELEASE_VERSION: ${{ steps.release-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          bundle="termage-${RELEASE_VERSION}-bundle"
+          tar -xzf "dist/release/$bundle.tar.gz" -C "$work"
+          bash tests/integration/test.sh "$work/$bundle"
       - name: Attach artifacts to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release-version.outputs.tag }}
+          name: ${{ steps.release-version.outputs.tag }}
+          body: |
+            ### Downloads
+
+            - **Source archive** - Build and install Termage with CMake.
+            - **Bundle archive** - Embed Termage in a C, C++, or Rust project.
+            - **Amalgamation archive** - Use Termage as a standalone C source file and header.
+
+            Verify your download with its matching SHA-256 checksum file.
+
+            See the [installation guide](https://github.com/${{ github.repository }}/blob/${{ steps.release-version.outputs.tag }}/docs/build-install-package.md) and [bindings guide](https://github.com/${{ github.repository }}/blob/${{ steps.release-version.outputs.tag }}/docs/bindings.md).
           fail_on_unmatched_files: true
           files: |
             dist/release/termage-${{ steps.release-version.outputs.version }}-amalgamation.tar.gz
@@ -83,4 +107,3 @@ jobs:
             dist/release/termage-${{ steps.release-version.outputs.version }}-bundle.tar.gz.sha256
             dist/release/termage-${{ steps.release-version.outputs.version }}-source.tar.gz
             dist/release/termage-${{ steps.release-version.outputs.version }}-source.tar.gz.sha256
-            dist/release/install.sh

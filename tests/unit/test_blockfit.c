@@ -28,7 +28,7 @@ static int GoldenEquals(const char *name, const uint8_t *actual, size_t actualSi
     long size;
     uint8_t bytes[4096];
 
-    if (snprintf(path, sizeof path, "tests/golden/blockfit/%s", name) < 0)
+    if (snprintf(path, sizeof path, "tests/fixtures/blockfit/%s", name) < 0)
         return 0;
     file = fopen(path, "rb");
     if (file == NULL)

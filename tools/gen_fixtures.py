@@ -7,9 +7,9 @@ expected SGR layouts or decoder color-type cases:
     python3 tools/gen_fixtures.py
 
 Outputs:
-  - tests/golden/png/*           decoder color-type / Adam7 goldens
-  - tests/golden/halfblock/*     exact halfblock SGR streams + quad PNG
-  - tests/golden/dot_cell/*      exact Dot-cell renderer streams
+  - tests/fixtures/png/*           decoder color-type / Adam7 goldens
+  - tests/fixtures/halfblock/*     exact halfblock SGR streams + quad PNG
+  - tests/fixtures/dot_cell/*      exact Dot-cell renderer streams
 
 Half-block streams must stay byte-identical to the string constants in
 tests/unit/test_halfblock.c (truecolor / 256 / 16 for the 2x2 quad).

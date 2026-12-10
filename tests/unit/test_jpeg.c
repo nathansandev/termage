@@ -25,9 +25,9 @@ typedef enum TestPixelKind
 static const uint8_t k_onePixel[] = {17, 34, 50, 255};
 
 static const char *const k_fixturePrefixes[] = {
-    "tests/golden/jpeg/",
-    "../tests/golden/jpeg/",
-    "../../tests/golden/jpeg/",
+    "tests/fixtures/jpeg/",
+    "../tests/fixtures/jpeg/",
+    "../../tests/fixtures/jpeg/",
 };
 
 static const char *const k_fixtureNames[] = {

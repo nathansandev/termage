@@ -8,7 +8,6 @@
 #   termage-<ver>-bundle.tar.gz.sha256
 #   termage-<ver>-source.tar.gz          (optional git archive)
 #   termage-<ver>-source.tar.gz.sha256
-#   install.sh
 #
 # Dry-run friendly: does not upload or sign unless TERMAGE_SIGN=1 and a key
 # is available.
@@ -56,11 +55,7 @@ rm -f "$out/termage-selftest"
 echo "==> packing amalgamation tarball"
 cp "$ROOT/dist/termage.c" "$stage/termage.c"
 cp "$ROOT/dist/termage.h" "$stage/termage.h"
-cp "$ROOT/LICENSE" "$stage/LICENSE"
-mkdir -p "$stage/vendor-licenses"
-cp "$ROOT/vendor/miniz/LICENSE" "$stage/vendor-licenses/miniz.LICENSE"
-cp "$ROOT/vendor/jpeg/LICENSE" "$stage/vendor-licenses/stb_image.LICENSE"
-cp "$ROOT/vendor/webp/LICENSE" "$stage/vendor-licenses/libwebp.LICENSE"
+cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_LICENSES.txt" "$stage/"
 # Optional README for the tarball
 cat >"$stage/README.txt" <<EOF
 termage ${version} amalgamation
@@ -77,7 +72,7 @@ Build as a library object (no main):
   clang -std=c17 -c termage.c -o termage.o
   # link with -lm
 
-Licenses: Apache-2.0 (LICENSE) plus vendor-licenses/.
+Licenses: Apache-2.0 (LICENSE) plus THIRD_PARTY_LICENSES.txt.
 EOF
 
 amalg_tar="termage-${version}-amalgamation.tar.gz"
@@ -105,7 +100,7 @@ if [[ "${TERMAGE_SOURCE_TAR:-0}" == "1" ]]; then
   rm -rf "$src_stage"
   mkdir -p "$src_stage"
   # Copy the public source surface (no build trees, no generated dist/).
-  for path in CMakeLists.txt LICENSE README.md Makefile cmake pkgconfig \
+  for path in CMakeLists.txt LICENSE THIRD_PARTY_LICENSES.txt README.md Makefile cmake pkgconfig \
               include src vendor tools scripts docs samples tests \
               bindings .clang-format; do
     if [[ -e "$ROOT/$path" ]]; then
@@ -120,9 +115,6 @@ if [[ "${TERMAGE_SOURCE_TAR:-0}" == "1" ]]; then
 else
   echo "==> skip source tarball (set TERMAGE_SOURCE_TAR=1 to enable)"
 fi
-
-cp "$ROOT/scripts/install.sh" "$out/install.sh"
-echo "==> wrote $out/install.sh"
 
 if [[ "${TERMAGE_SIGN:-0}" == "1" ]] && command -v gpg >/dev/null 2>&1; then
   gpg --detach-sign --armor "$out/$amalg_tar" || true

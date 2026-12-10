@@ -23,16 +23,43 @@ package termage
 import "C"
 
 import (
+	"fmt"
 	"runtime/cgo"
+	"runtime/debug"
+	"strings"
 	"unsafe"
 )
 
 var (
-	VersionString = Version()
-	VersionMajor  = int(C.TERMAGE_VERSION_MAJOR)
-	VersionMinor  = int(C.TERMAGE_VERSION_MINOR)
-	VersionPatch  = int(C.TERMAGE_VERSION_PATCH)
+	versionString, VersionMajor, VersionMinor, VersionPatch = linkedVersion()
+	VersionString                                           = versionString
 )
+
+func linkedVersion() (string, int, int, int) {
+	native := C.GoString(C.termage_version())
+	if vendoredLibrary && native == "0.0.0-dev" {
+		if info, ok := debug.ReadBuildInfo(); ok {
+			for _, dependency := range info.Deps {
+				if dependency.Path != "github.com/nathansandev/termage/bindings/go" {
+					continue
+				}
+				if dependency.Replace != nil {
+					dependency = dependency.Replace
+				}
+				if dependency.Path == "github.com/nathansandev/termage/bindings/go" {
+					if version, tagged := strings.CutPrefix(dependency.Version, "v"); tagged {
+						var major, minor, patch int
+						if _, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); err == nil {
+							return version, major, minor, patch
+						}
+					}
+				}
+				break
+			}
+		}
+	}
+	return native, int(C.TERMAGE_VERSION_MAJOR), int(C.TERMAGE_VERSION_MINOR), int(C.TERMAGE_VERSION_PATCH)
+}
 
 const (
 	DefaultProbeTimeoutMs    = 200
@@ -43,9 +70,10 @@ const (
 	KittyGraphicsMaxChunkRaw = uint32(3072)
 )
 
-// Version returns the version reported by the linked C library.
+// Version returns the linked C library version. If the bundled C library has
+// fallback metadata, Version uses the Go module version when available.
 func Version() string {
-	return C.GoString(C.termage_version())
+	return versionString
 }
 
 // StatusString returns the C status name for debugging.

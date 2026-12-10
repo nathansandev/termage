@@ -2,7 +2,7 @@
 # Requires libFuzzer on ubuntu-latest (same hard gate as PR CI in ci.yml).
 # Local toolchains without libclang_rt.fuzzer may still use CMake's
 # compile-only fallback — that path is not a substitute for this soak.
-name: fuzz
+name: Fuzz
 
 on:
   schedule:

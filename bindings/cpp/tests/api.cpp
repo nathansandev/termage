@@ -184,7 +184,7 @@ void TestLoadJpegAndWebp()
     termage::Context context = std::move(ctxResult).Value();
 
     termage::Result<termage::Image> jpegResult =
-        context.LoadFile("tests/golden/jpeg/baseline_gradient.jpg");
+        context.LoadFile("tests/fixtures/jpeg/baseline_gradient.jpg");
     CHECK(jpegResult.Ok());
     termage::Image jpegImage = std::move(jpegResult).Value();
     CHECK(jpegImage.IsValid());
@@ -194,7 +194,7 @@ void TestLoadJpegAndWebp()
     CHECK(jpegSize.Value().height > 0U);
 
     termage::Result<termage::Image> webpResult =
-        context.LoadFile("tests/golden/webp/lossy_alpha.webp");
+        context.LoadFile("tests/fixtures/webp/lossy_alpha.webp");
     CHECK(webpResult.Ok());
     termage::Image webpImage = std::move(webpResult).Value();
     CHECK(webpImage.IsValid());
@@ -210,12 +210,12 @@ void TestLoadCorruptIsDecode()
     CHECK(ctxResult.Ok());
     termage::Context context = std::move(ctxResult).Value();
 
-    termage::Result<termage::Image> jpegCorrupt = context.LoadFile("tests/golden/jpeg/corrupt.jpg");
+    termage::Result<termage::Image> jpegCorrupt = context.LoadFile("tests/fixtures/jpeg/corrupt.jpg");
     CHECK(!jpegCorrupt.Ok());
     CHECK(jpegCorrupt.GetStatus() == termage::Status::Decode);
 
     termage::Result<termage::Image> webpCorrupt =
-        context.LoadFile("tests/golden/webp/corrupt.webp");
+        context.LoadFile("tests/fixtures/webp/corrupt.webp");
     CHECK(!webpCorrupt.Ok());
     CHECK(webpCorrupt.GetStatus() == termage::Status::Decode);
 }

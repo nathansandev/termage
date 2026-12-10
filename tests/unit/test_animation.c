@@ -155,15 +155,15 @@ static termage_frame_view Test_ViewRgba2x2(uint8_t *pixels)
 }
 
 static const char *const k_gifPrefixes[] = {
-    "tests/golden/gif/",
-    "../tests/golden/gif/",
-    "../../tests/golden/gif/",
+    "tests/fixtures/gif/",
+    "../tests/fixtures/gif/",
+    "../../tests/fixtures/gif/",
 };
 
 static const char *const k_webpPrefixes[] = {
-    "tests/golden/webp/",
-    "../tests/golden/webp/",
-    "../../tests/golden/webp/",
+    "tests/fixtures/webp/",
+    "../tests/fixtures/webp/",
+    "../../tests/fixtures/webp/",
 };
 
 static termage_status Test_ReadPath(const char *const *prefixes, size_t n,

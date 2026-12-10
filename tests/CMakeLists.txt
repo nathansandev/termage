@@ -70,7 +70,7 @@ if(TERMAGE_BUILD_CONFORMANCE)
     endif()
 
     add_executable(termage_fake_terminal
-        "${CMAKE_CURRENT_SOURCE_DIR}/conformance/fake_terminal.c")
+        "${CMAKE_CURRENT_SOURCE_DIR}/terminal/fake_terminal.c")
     target_link_libraries(termage_fake_terminal PRIVATE termage_static m)
     if(TERMAGE_SYSTEM_CODEC_LIBRARIES)
         target_link_libraries(termage_fake_terminal PRIVATE

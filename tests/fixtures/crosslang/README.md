@@ -21,7 +21,7 @@ contract.
 Run from a Unix checkout after a CMake static build:
 
 ```sh
-bash tests/golden/crosslang/run.sh build
+bash tests/fixtures/crosslang/run.sh build
 ```
 
 The runner builds no Windows variant: the library and the Go binding are

@@ -21,10 +21,10 @@ typedef struct ParityFixture
 } ParityFixture;
 
 static const char *const k_fixturePrefixes[] = {
-    "tests/golden/",
-    "../tests/golden/",
-    "../../tests/golden/",
-    "../../../tests/golden/",
+    "tests/fixtures/",
+    "../tests/fixtures/",
+    "../../tests/fixtures/",
+    "../../../tests/fixtures/",
 };
 
 static const ParityFixture k_fixtures[] = {

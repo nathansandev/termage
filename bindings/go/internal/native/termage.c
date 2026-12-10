@@ -1798,7 +1798,6 @@ extern "C"
 #if defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunknown-pragmas"
-#pragma GCC diagnostic ignored "-Wunknown-warning-option"
 #pragma GCC diagnostic ignored "-Wall"
 #pragma GCC diagnostic ignored "-Wextra"
 #pragma GCC diagnostic ignored "-Wpedantic"
@@ -1811,9 +1810,12 @@ extern "C"
 #pragma GCC diagnostic ignored "-Wshadow"
 #pragma GCC diagnostic ignored "-Wcast-align"
 #pragma GCC diagnostic ignored "-Wcast-qual"
-#pragma GCC diagnostic ignored "-Wpragma-messages"
-#pragma GCC diagnostic ignored "-Wnewline-eof"
-#pragma GCC diagnostic ignored "-Wpragma-once-outside-header"
+#ifdef __clang__
+#pragma clang diagnostic ignored "-Wunknown-warning-option"
+#pragma clang diagnostic ignored "-Wpragma-messages"
+#pragma clang diagnostic ignored "-Wnewline-eof"
+#pragma clang diagnostic ignored "-Wpragma-once-outside-header"
+#endif
 #endif
 
 /* miniz — define feature knobs before the header. */
@@ -42116,12 +42118,20 @@ static bool KittyGraphics_AllowsFileTransport(void)
 
 static struct timespec KittyGraphics_FileModificationTime(const struct stat *fileStat)
 {
+#if defined(__APPLE__)
+    return fileStat->st_mtimespec;
+#else
     return fileStat->st_mtim;
+#endif
 }
 
 static struct timespec KittyGraphics_FileChangeTime(const struct stat *fileStat)
 {
+#if defined(__APPLE__)
+    return fileStat->st_ctimespec;
+#else
     return fileStat->st_ctim;
+#endif
 }
 
 static bool KittyGraphics_TimestampsMatch(const struct timespec *actual,

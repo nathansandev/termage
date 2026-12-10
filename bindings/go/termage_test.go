@@ -758,7 +758,7 @@ func findGoldenPNG(t *testing.T) string {
 	}
 	dir := filepath.Dir(file)
 	candidates := []string{
-		filepath.Join(dir, "../../tests/golden/png/rgb_gradient.png"),
+		filepath.Join(dir, "../../tests/fixtures/png/rgb_gradient.png"),
 	}
 	for _, c := range candidates {
 		if st, err := os.Stat(c); err == nil && !st.IsDir() {

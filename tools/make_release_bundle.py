@@ -246,27 +246,21 @@ termage = {{ path = "thirdparty/termage/rust" }}
 
 The Rust crate requires a C compiler and links the system math library. The
 Apache-2.0 license is in `LICENSE`; third-party notices are in
-`vendor-licenses/`.
+`THIRD_PARTY_LICENSES.txt`.
 
 ## Provenance
 
 The C amalgamation includes miniz 3.0.2, the JPEG portion of stb_image 2.30
 from commit `2c980bb59875b0d32144a71867fbdebb2f77cd20`, and the libwebp v1.4.0
 decode and demux sources. Their license notices are copied into
-`vendor-licenses/`.
+`THIRD_PARTY_LICENSES.txt`.
 """,
     )
 
 
 def write_licenses(repo_root: Path, out_dir: Path) -> None:
     copy_file(repo_root / "LICENSE", out_dir / "LICENSE")
-    licenses = {
-        "vendor/miniz/LICENSE": "vendor-licenses/miniz.LICENSE",
-        "vendor/jpeg/LICENSE": "vendor-licenses/stb_image.LICENSE",
-        "vendor/webp/LICENSE": "vendor-licenses/libwebp.LICENSE",
-    }
-    for source, destination in sorted(licenses.items()):
-        copy_file(repo_root / source, out_dir / destination)
+    copy_file(repo_root / "THIRD_PARTY_LICENSES.txt", out_dir / "THIRD_PARTY_LICENSES.txt")
 
 
 def write_wrappers(repo_root: Path, out_dir: Path, version: str) -> None:

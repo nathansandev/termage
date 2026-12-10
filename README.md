@@ -5,7 +5,7 @@
 
 **termage** is a Unix-only C library for detecting terminal image protocols,
 decoding common image formats, and rendering images in terminal applications. It
-provides a C ABI with C++, Rust, and Go bindings.
+provides a C ABI with C++, Rust, and Go bindings. Linux is covered by CI.
 
 Termage supports six renderers, automatic terminal detection, common still-image
 formats and GIF/WebP animation, and reusable bindings for C++, Rust, and Go.
@@ -32,21 +32,10 @@ The gallery uses the terminal's cell size when the terminal reports it. Run
 
 ### Install
 
-Install the latest C library and its C and C++ headers under `~/.local`:
-
-```sh
-curl -fsSL https://github.com/nathansandev/termage/releases/latest/download/install.sh | sh
-```
-
-To choose a release or install prefix, pass installer options:
-
-```sh
-curl -fsSL https://github.com/nathansandev/termage/releases/latest/download/install.sh \
-  | sh -s -- --version 0.2.0 --prefix "$HOME/.local"
-```
-
-See the [installation guide](docs/build-install-package.md#install-and-link-termage)
-for prerequisites and system-wide installation.
+Download the versioned source archive and SHA-256 sidecar from
+[GitHub Releases](https://github.com/nathansandev/termage/releases). Follow the
+[installation guide](docs/build-install-package.md#install-and-link-termage)
+to verify the download, build the C library, and install the C and C++ headers.
 
 ### C
 
@@ -117,8 +106,10 @@ Add Termage to your project's `Cargo.toml`:
 termage = { git = "https://github.com/nathansandev/termage.git" }
 ```
 
-The crate builds the bundled C library and requires a C compiler. Follow the
-[Rust quickstart](docs/bindings.md#rust) for a runnable example.
+Cargo resolves the repository’s default branch. Run `cargo update -p termage`
+to refresh an existing lockfile. The crate builds the bundled C library and
+requires a C compiler. See the [Rust quickstart](docs/bindings.md#rust) for a
+runnable example.
 
 ### Go
 

@@ -70,9 +70,9 @@ static termage_status Png_ReadFixture(const char *name, uint8_t **data,
                                       size_t *size)
 {
     static const char *kPrefixes[] = {
-        "tests/golden/png/",
-        "../tests/golden/png/",
-        "../../tests/golden/png/",
+        "tests/fixtures/png/",
+        "../tests/fixtures/png/",
+        "../../tests/fixtures/png/",
     };
     char path[256];
     size_t index;

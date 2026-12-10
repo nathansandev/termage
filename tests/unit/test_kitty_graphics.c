@@ -546,9 +546,9 @@ static int SetupCtx(termage_context **context, Capture *capture)
 static int ReadGoldenPng(uint8_t **data, size_t *size)
 {
     static const char *const k_paths[] = {
-        "tests/golden/png/rgb_gradient.png",
-        "../tests/golden/png/rgb_gradient.png",
-        "../../tests/golden/png/rgb_gradient.png"};
+        "tests/fixtures/png/rgb_gradient.png",
+        "../tests/fixtures/png/rgb_gradient.png",
+        "../../tests/fixtures/png/rgb_gradient.png"};
     size_t index;
 
     for (index = 0U; index < sizeof k_paths / sizeof k_paths[0]; ++index)

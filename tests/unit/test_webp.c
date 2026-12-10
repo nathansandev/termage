@@ -40,9 +40,9 @@ static const uint8_t k_losslessExact[] = {
 static const uint8_t k_onePixel[] = {12, 34, 56, 255};
 
 static const char *const k_fixturePrefixes[] = {
-    "tests/golden/webp/",
-    "../tests/golden/webp/",
-    "../../tests/golden/webp/",
+    "tests/fixtures/webp/",
+    "../tests/fixtures/webp/",
+    "../../tests/fixtures/webp/",
 };
 
 static const char *const k_fixtureNames[] = {

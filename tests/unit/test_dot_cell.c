@@ -93,8 +93,8 @@ static int DrawPixels(const uint8_t pixels[8U * 8U * 4U], int depth,
 
 static int CheckGolden(const Capture *capture, const char *name)
 {
-    static const char *prefixes[] = {"tests/golden/dot_cell/", "../tests/golden/dot_cell/",
-                                     "../../tests/golden/dot_cell/"};
+    static const char *prefixes[] = {"tests/fixtures/dot_cell/", "../tests/fixtures/dot_cell/",
+                                     "../../tests/fixtures/dot_cell/"};
     char path[256];
     FILE *file = NULL;
     uint8_t expected[512];

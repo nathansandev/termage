@@ -10,3 +10,5 @@ package termage
 #cgo CFLAGS: -std=c17 -D_POSIX_C_SOURCE=200809L
 */
 import "C"
+
+const vendoredLibrary = false

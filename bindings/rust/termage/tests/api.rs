@@ -1,6 +1,6 @@
 //! Integration tests for the safe termage crate.
 //!
-//! Fixtures live in the repo-root `tests/golden/` tree. Backend tests force a
+//! Fixtures live in the repo-root `tests/fixtures/` tree. Backend tests force a
 //! protocol via `Config::protocol_override` and capture emitted sequences
 //! through a write callback.
 
@@ -14,7 +14,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn golden(rel: &str) -> PathBuf {
-    repo_root().join("tests/golden").join(rel)
+    repo_root().join("tests/fixtures").join(rel)
 }
 
 fn capture_config(protocol: Protocol) -> (Config, Arc<Mutex<Vec<u8>>>) {

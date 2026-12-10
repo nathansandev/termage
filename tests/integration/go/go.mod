@@ -1,4 +1,4 @@
-module termage-go-consumer
+module termage-go-integration
 
 go 1.22
 

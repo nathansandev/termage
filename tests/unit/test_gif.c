@@ -64,9 +64,9 @@ static const uint8_t k_transparentRgba[] = {
 };
 
 static const char *const k_fixturePrefixes[] = {
-    "tests/golden/gif/",
-    "../tests/golden/gif/",
-    "../../tests/golden/gif/",
+    "tests/fixtures/gif/",
+    "../tests/fixtures/gif/",
+    "../../tests/fixtures/gif/",
 };
 
 static const char *const k_fixtureNames[] = {

@@ -19,7 +19,7 @@
 static int ReadFixture(const char *name, uint8_t **data, size_t *size)
 {
     static const char *const kPrefixes[] = {
-        "tests/golden/", "../tests/golden/", "../../tests/golden/"};
+        "tests/fixtures/", "../tests/fixtures/", "../../tests/fixtures/"};
     char path[256];
     size_t index;
 

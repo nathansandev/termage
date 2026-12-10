@@ -123,7 +123,7 @@ cleanup:
     termage_context_destroy(context);
     if (result != 0)
     {
-        fputs("release C consumer failed\n", stderr);
+        fputs("C integration failed\n", stderr);
     }
     return result;
 }

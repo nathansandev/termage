@@ -7,49 +7,30 @@ application from the release bundle, see
 
 ## Install and link Termage
 
-For a quick user-local install of the latest release on Unix, run:
+Download the source archive and its checksum from
+[GitHub Releases](https://github.com/nathansandev/termage/releases).
+The source build requires CMake 3.21 or newer, a POSIX shell, and a C23-capable
+compiler. The commands below install under `~/.local` with the bundled JPEG
+and WebP codecs.
 
 ```sh
-curl -fsSL https://github.com/nathansandev/termage/releases/latest/download/install.sh | sh
+version=0.1.0
+archive="termage-$version-source.tar.gz"
+release="https://github.com/nathansandev/termage/releases/download/v$version"
+curl -fLO "$release/$archive" &&
+  curl -fLO "$release/$archive.sha256" &&
+  sha256sum -c "$archive.sha256" &&
+  tar -xzf "$archive" &&
+  cd "termage-$version-source" &&
+  cmake -S . -B build -DCMAKE_INSTALL_PREFIX="$HOME/.local" -DTERMAGE_BUILD_TESTS=OFF &&
+  cmake --build build --parallel &&
+  cmake --install build
 ```
 
-The installer downloads the versioned source release, checks its SHA-256
-checksum, builds Termage with the bundled JPEG and WebP codecs, and installs
-the static and shared C libraries, C headers, C++ wrapper headers, and
-pkg-config file under `~/.local`. It requires `curl`, `tar`, CMake, a C23
-compiler, and `sha256sum` or `shasum`.
-
-Choose a version or installation prefix with:
-
-```sh
-curl -fsSL https://github.com/nathansandev/termage/releases/latest/download/install.sh \
-  | sh -s -- --version 0.2.0 --prefix "$HOME/.local"
-```
-
-For a system-wide installation, use a privileged shell and an explicit prefix:
-
-```sh
-curl -fsSL https://github.com/nathansandev/termage/releases/latest/download/install.sh \
-  | sudo sh -s -- --prefix /usr/local
-```
-
-You can also download `install.sh` from a specific GitHub Release and inspect
-it before running it. The source archives remain available for manual builds.
-
-Download `termage-<version>-source.tar.gz` from
-[GitHub Releases](https://github.com/nathansandev/termage/releases) and extract
-it, or clone this repository. From the source directory, run the following with
-CMake, a POSIX shell, and a C23-capable compiler:
-
-```sh
-cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/usr/local -DTERMAGE_BUILD_TESTS=OFF
-cmake --build build -j
-sudo cmake --install build
-```
-
-Use `sudo` if your install prefix requires elevated permissions. For a
-user-owned install, configure with a prefix such as `"$HOME/.local"` and run
-`cmake --install build` directly.
+If your system provides `shasum`, use `shasum -a 256 -c "$archive.sha256"` for
+the checksum step. You can also build from a Git checkout. For a system-wide
+install, configure with `-DCMAKE_INSTALL_PREFIX=/usr/local` and use elevated
+permissions for `cmake --install build` if required.
 
 Include `<termage.h>` in your C program and compile it with:
 
@@ -63,7 +44,7 @@ need the installed library directory on its runtime library search path.
 
 ## Build and stage an installation
 
-The source CMake build requires a POSIX shell and a C23-capable compiler. The
+The source CMake build requires CMake 3.21 or newer, a POSIX shell, and a C23-capable compiler. The
 shared resolver uses Git metadata when available, and generates the version
 header beside its committed fallback during configuration. Its install provides
 static and shared libraries, C and C++ public headers, and pkg-config metadata.
@@ -136,6 +117,15 @@ selected. Use `pkg-config --static` to obtain this private dependency closure.
 archive under `dist/release/`, each with a SHA-256 sidecar. The source archive
 is included by this target; the release script can omit it when
 `TERMAGE_SOURCE_TAR` is disabled. The amalgamation archive contains the
-standalone C source and header, the project and vendored license files, and a
+standalone C source and header, `LICENSE`, `THIRD_PARTY_LICENSES.txt`, and a
 `README.txt`. The bundle archive contains `termage-<version>-bundle/` as its
 top-level directory.
+
+## Publish a GitHub release
+
+Push a release tag such as `v0.1.0` to start the **release** workflow.
+It builds and verifies the archives, runs the bundle consumer tests, and
+publishes the GitHub release with all three archives and their SHA-256 sidecars.
+
+For a Go module release, also push the matching subdirectory tag, such as
+`bindings/go/v0.1.0`, on the same commit.

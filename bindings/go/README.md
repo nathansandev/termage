@@ -37,9 +37,11 @@ env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false \
   go test -tags termage_version_generated ./...
 ```
 
-The generated Go adapter is ignored by Git. A clean checkout can build with the
-committed `0.0.0-dev` fallback; the command above generates the checkout's
-resolved version and passes it to the bundled C compilation.
+The generated Go adapter is ignored by Git. The commands above pass the
+resolved checkout version to the bundled C build. For normal vendored
+dependency builds, `Version()` uses the Go module version from build metadata
+when the C library reports its development fallback. Local builds without
+module version metadata report `0.0.0-dev`.
 
 The system-library mode is an explicit opt-in. It uses the installed C library
 through pkg-config:

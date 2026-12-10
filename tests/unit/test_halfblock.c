@@ -746,9 +746,9 @@ static int TestPreparedSessionSchedulingRates(void)
 static int LoadGoldenFile(const char *name, uint8_t **outData, size_t *outSize)
 {
     static const char *kPrefixes[] = {
-        "tests/golden/halfblock/",
-        "../tests/golden/halfblock/",
-        "../../tests/golden/halfblock/",
+        "tests/fixtures/halfblock/",
+        "../tests/fixtures/halfblock/",
+        "../../tests/fixtures/halfblock/",
     };
     char path[256];
     size_t index;
@@ -851,8 +851,8 @@ static int TestGoldenFilesMatch(void)
 static termage_status ReadPngFixture(const char *name, uint8_t **data, size_t *size)
 {
     static const char *kPrefixes[] = {
-        "tests/golden/png/",       "../tests/golden/png/",       "../../tests/golden/png/",
-        "tests/golden/halfblock/", "../tests/golden/halfblock/", "../../tests/golden/halfblock/",
+        "tests/fixtures/png/",       "../tests/fixtures/png/",       "../../tests/fixtures/png/",
+        "tests/fixtures/halfblock/", "../tests/fixtures/halfblock/", "../../tests/fixtures/halfblock/",
     };
     char path[256];
     size_t index;

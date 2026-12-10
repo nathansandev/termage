@@ -19,10 +19,10 @@
     } while (0)
 
 static const char *const k_fixturePrefixes[] = {
-    "tests/golden/jpeg/",
-    "../tests/golden/jpeg/",
-    "../../tests/golden/jpeg/",
-    "../../../tests/golden/jpeg/",
+    "tests/fixtures/jpeg/",
+    "../tests/fixtures/jpeg/",
+    "../../tests/fixtures/jpeg/",
+    "../../../tests/fixtures/jpeg/",
 };
 
 /* Build a header-only JPEG with a single IFD0 Orientation SHORT. The SOS

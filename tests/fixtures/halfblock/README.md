@@ -15,6 +15,6 @@ Regenerate (deterministic; no network):
 python3 tools/gen_fixtures.py
 ```
 
-The generator also writes PNG decoder goldens under `tests/golden/png/`. Do not
+The generator also writes PNG decoder goldens under `tests/fixtures/png/`. Do not
 hand-edit the `.bin` files; change `tools/gen_fixtures.py` and re-run so unit
 goldens stay in lockstep with the script.

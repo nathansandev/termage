@@ -18,26 +18,26 @@ fi
 
 "${CC:-cc}" -std=c17 -Wall -Wextra -Wpedantic -Werror \
     -I"$ROOT/include" \
-    "$ROOT/tests/golden/crosslang/c/main.c" "$LIB" -lm \
+    "$ROOT/tests/fixtures/crosslang/c/main.c" "$LIB" -lm \
     -o "$WORK/crosslang-c"
 
 "${CXX:-c++}" -std=c++20 -Wall -Wextra -Wpedantic -Werror \
     -I"$ROOT/include" -I"$ROOT/bindings/cpp/include" \
-    "$ROOT/tests/golden/crosslang/cpp/main.cpp" "$LIB" -lm \
+    "$ROOT/tests/fixtures/crosslang/cpp/main.cpp" "$LIB" -lm \
     -o "$WORK/crosslang-cpp"
 
 "$WORK/crosslang-c" >"$WORK/c.out"
 "$WORK/crosslang-cpp" >"$WORK/cpp.out"
 
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$WORK/cargo}" cargo run --quiet --manifest-path \
-    "$ROOT/tests/golden/crosslang/rust/Cargo.toml" >"$WORK/rust.out"
+    "$ROOT/tests/fixtures/crosslang/rust/Cargo.toml" >"$WORK/rust.out"
 
 # The Go binding compiles its committed amalgamation without system discovery.
-(cd "$ROOT/tests/golden/crosslang/go" && \
+(cd "$ROOT/tests/fixtures/crosslang/go" && \
     env -u PKG_CONFIG_PATH -u LD_LIBRARY_PATH PKG_CONFIG=/bin/false \
     go run .) >"$WORK/go.out"
 
-python3 "$ROOT/tests/golden/crosslang/compare.py" \
-    --golden "$ROOT/tests/golden/crosslang/golden.hashes" \
+python3 "$ROOT/tests/fixtures/crosslang/compare.py" \
+    --golden "$ROOT/tests/fixtures/crosslang/golden.hashes" \
     "c=$WORK/c.out" "cpp=$WORK/cpp.out" \
     "rust=$WORK/rust.out" "go=$WORK/go.out"

@@ -12,9 +12,12 @@ with the `samples/*/showpng` demos and the C++ binding tests.
 
 ## Files
 
-| File | Dimensions | Notes | |------|-----------|-------| | fruits.jpg |
-512x480 | still life | | baboon.jpg | 512x512 | classic test photo | |
-butterfly.jpg | 493x356 | photo | | building.jpg | 868x600 | photo | | home.jpg
-| 512x384 | photo | | chicky_512.png | 512x512 RGBA | PNG photo (used by
-bindings/cpp/tests and showpng) | | gradient.png | 300x300 RGBA | OpenCV's own
-gradient PNG |
+| File | Dimensions | Notes |
+| --- | --- | --- |
+| fruits.jpg | 512x480 | Still life |
+| baboon.jpg | 512x512 | Classic test photo |
+| butterfly.jpg | 493x356 | Photo |
+| building.jpg | 868x600 | Photo |
+| home.jpg | 512x384 | Photo |
+| chicky_512.png | 512x512 RGBA | PNG photo used by the C++ binding tests and showpng |
+| gradient.png | 300x300 RGBA | OpenCV gradient PNG |

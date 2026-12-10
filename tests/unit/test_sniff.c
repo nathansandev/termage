@@ -30,9 +30,9 @@ static const uint8_t k_qoi2x2[] = {
 };
 
 static const char *const k_fixturePrefixes[] = {
-    "tests/golden/",
-    "../tests/golden/",
-    "../../tests/golden/",
+    "tests/fixtures/",
+    "../tests/fixtures/",
+    "../../tests/fixtures/",
 };
 
 static const char *const k_fixtureNames[] = {

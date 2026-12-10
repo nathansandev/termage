@@ -219,8 +219,8 @@ static int B64Decode(const uint8_t *in, size_t inSize, uint8_t **outData, size_t
 
 static int ReadGolden(const char *name, uint8_t **data, size_t *size)
 {
-    static const char *const k_prefixes[] = {"tests/golden/", "../tests/golden/",
-                                             "../../tests/golden/"};
+    static const char *const k_prefixes[] = {"tests/fixtures/", "../tests/fixtures/",
+                                             "../../tests/fixtures/"};
     char path[256];
     size_t index;
 

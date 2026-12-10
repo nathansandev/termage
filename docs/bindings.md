@@ -26,7 +26,7 @@ thirdparty/termage/
   CMakeLists.txt         optional CMake entry point
   cpp/include/termage/   header-only C++ wrapper
   rust/                  the Rust crate and its low-level sys crate
-  vendor-licenses/       vendored dependency licenses
+  THIRD_PARTY_LICENSES.txt  vendored dependency licenses
 ```
 
 The bundle's CMake entry point defines a static target. It is not the source
@@ -86,7 +86,7 @@ termage = { git = "https://github.com/nathansandev/termage.git" }
 ```
 
 Cargo fetches the repository and builds the C library from source. You can
-pin a revision with `rev = "COMMIT_SHA"`. For a local bundle instead, place
+pin a commit by adding `rev = "COMMIT_SHA"`. For a local bundle instead, place
 it at `thirdparty/termage` and use this dependency entry:
 
 ```toml
@@ -112,13 +112,13 @@ builders. See [Cell renderers](renderers.md) for option values and behavior.
 From your project's Go module, fetch the Unix cgo binding:
 
 ```sh
-go get github.com/nathansandev/termage/bindings/go@v0.2.0
+go get github.com/nathansandev/termage/bindings/go@latest
 ```
 
-Import `github.com/nathansandev/termage/bindings/go` in your code. The
-`@v0.2.0` query pins the dependency to that release in your `go.mod`. To use a
-different release, replace `v0.2.0` with its version. If the repository requires
-authentication, configure Git credentials and set
+Import `github.com/nathansandev/termage/bindings/go` in your code. Go resolves
+`@latest` and records the selected version in `go.mod`. To select a specific
+version or commit, replace `latest` with the version or commit SHA. If the
+repository requires authentication, configure Git credentials and set
 `GOPRIVATE=github.com/nathansandev/termage` for the fetch.
 
 To run the sample with a local checkout instead, download and extract

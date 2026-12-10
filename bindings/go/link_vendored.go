@@ -11,3 +11,5 @@ package termage
 #include "internal/native/termage.c"
 */
 import "C"
+
+const vendoredLibrary = true
