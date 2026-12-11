@@ -84,6 +84,30 @@ jobs:
           bundle="termage-${RELEASE_VERSION}-bundle"
           tar -xzf "dist/release/$bundle.tar.gz" -C "$work"
           bash tests/integration/test.sh "$work/$bundle"
+      - name: Publish Go module tag
+        env:
+          RELEASE_TAG: ${{ steps.release-version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          go_tag="bindings/go/$RELEASE_TAG"
+          tag_ref="refs/tags/$go_tag"
+          release_commit="$(git rev-parse HEAD)"
+          remote_refs="$(git ls-remote --tags origin "$tag_ref" "${tag_ref}^{}")"
+          remote_commit="$(awk 'NR == 1 || $2 ~ /\^\{\}$/ { commit = $1 } END { print commit }' <<< "$remote_refs")"
+
+          if [[ -n "$remote_commit" ]]; then
+            if [[ "$remote_commit" != "$release_commit" ]]; then
+              echo "error: $go_tag points to $remote_commit, expected $release_commit" >&2
+              exit 1
+            fi
+            echo "$go_tag already points to $release_commit"
+          else
+            git -c user.name=github-actions[bot] \
+                -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+                tag --annotate --no-sign --message "Release Termage Go bindings $RELEASE_TAG" \
+                "$go_tag" "$release_commit"
+            git push origin "$tag_ref"
+          fi
       - name: Attach artifacts to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -107,3 +131,9 @@ jobs:
             dist/release/termage-${{ steps.release-version.outputs.version }}-bundle.tar.gz.sha256
             dist/release/termage-${{ steps.release-version.outputs.version }}-source.tar.gz
             dist/release/termage-${{ steps.release-version.outputs.version }}-source.tar.gz.sha256
+      - name: Warm the Go module proxy
+        continue-on-error: true
+        env:
+          RELEASE_TAG: ${{ steps.release-version.outputs.tag }}
+          GOPROXY: https://proxy.golang.org
+        run: go mod download "github.com/nathansandev/termage/bindings/go@${RELEASE_TAG}"
