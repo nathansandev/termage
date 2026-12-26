@@ -100,7 +100,9 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     needs: release-libraries
     runs-on: ubuntu-24.04
-    environment: release-approval
+    environment:
+      name: release-approval
+      deployment: false
     permissions: {}
     steps:
       - run: echo "Approved $GITHUB_REF_NAME"
@@ -290,7 +292,9 @@ jobs:
   npm:
     if: github.event_name != 'workflow_dispatch'
     needs: release
-    environment: npm
+    environment:
+      name: npm
+      deployment: false
     runs-on: ubuntu-24.04
     permissions:
       contents: read
