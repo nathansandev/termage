@@ -2,6 +2,24 @@
 
 Release notes for Termage are listed in reverse chronological order.
 
+## [0.3.1] — 2026-12-26
+
+### Added
+
+- Add C animation and Go video playback examples.
+- Add a guide for animation playback, video rendering and terminal surfaces.
+
+### Changed
+
+- Update the Go module path to `github.com/davidson-nathan/termage/bindings/go`.
+- Install from GitHub source archives.
+- Standardize native SDK and npm release asset names.
+
+### Fixed
+
+- Correct Go module paths and version detection for the new repository.
+- Update package repository references for Python, Node.js and Rust.
+
 ## [0.3.0] — 2026-12-23
 
 ### Added
