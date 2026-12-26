@@ -142,15 +142,14 @@ The `.pc` file lists `-lm` in `Libs.private`. System codec dependencies appear
 in `Requires.private` only when their corresponding `system` options are
 selected. Use `pkg-config --static` to obtain this private dependency closure.
 
-## Build and verify release archives
+## Release archives
 
 The source tree keeps third-party notices in
 `licenses/THIRD_PARTY_LICENSES.txt`. Installed and bundled copies retain the
 filename `THIRD_PARTY_LICENSES.txt`.
 
-`make release` creates the amalgamation and bundle archives under
-`dist/release/`. The GitHub workflow adds the npm package and four SDKs.
-Each of these downloads has a matching `.sha256` file.
+GitHub Releases provides the following downloads. Each has a matching
+`.sha256` file.
 
 | Download | Filename |
 | --- | --- |
@@ -166,33 +165,3 @@ The amalgamation archive contains the
 standalone C source and header, `LICENSE`, `THIRD_PARTY_LICENSES.txt`, and a
 `README.txt`. The bundle archive contains `termage-<version>-bundle/` as its
 top-level directory.
-
-## Publish a GitHub release
-
-Push a release tag such as `v0.3.1` to start the **Release** workflow.
-Before tagging, verify that the Python, npm, and Rust package versions match
-the intended release.
-
-```sh
-python3 scripts/check-release-versions.py 0.3.1
-```
-
-The release workflow also checks these versions when a tag is pushed. The
-workflow builds and verifies the archives, runs compatibility tests, and
-waits for the `release-approval` environment before publishing the GitHub
-release. It also creates the matching Go subdirectory tag and publishes the
-tested npm package through the `npm` environment. Python packages can be
-installed from the Git tag as described in the [installation guide](installation.md).
-
-To include reviewed release notes, create an annotated tag on the eligible
-main commit with the notes in a file, then push only that tag. For example,
-after preparing version 0.3.1:
-
-```sh
-git tag --annotate --file release-notes.md v0.3.1 "$(git rev-parse HEAD)"
-git push origin refs/tags/v0.3.1
-```
-
-Use the repository's configured signing policy. The workflow appends download
-instructions to the tag message. Lightweight tags retain the download
-instructions alone.

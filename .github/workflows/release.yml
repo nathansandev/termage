@@ -51,6 +51,15 @@ jobs:
           [[ "$version" =~ $version_pattern ]]
           TERMAGE_RELEASE_VERSION="$version" sh scripts/version.sh full > /dev/null
           python3 scripts/check-release-versions.py "$version"
+          go_tag="refs/tags/bindings/go/$GITHUB_REF_NAME"
+          go_commit=$(git rev-parse --verify "$go_tag^{commit}") || {
+            echo "error: missing $go_tag; publish the matching Go tag with the release tag" >&2
+            exit 1
+          }
+          if [[ "$go_commit" != "$(git rev-parse HEAD)" ]]; then
+            echo "error: $go_tag must point to the release commit" >&2
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   package:
@@ -124,6 +133,7 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.ref }}
+          persist-credentials: false
       - name: Validate release tag and derive version
         id: release-version
         env:
@@ -186,31 +196,6 @@ jobs:
           bundle="termage-${RELEASE_VERSION}-bundle"
           tar -xzf "dist/release/$bundle.tar.gz" -C "$work"
           bash tests/integration/test.sh "$work/$bundle"
-      - name: Publish Go module tag
-        if: ${{ github.event_name != 'workflow_dispatch' }}
-        env:
-          RELEASE_TAG: ${{ steps.release-version.outputs.tag }}
-        run: |
-          set -euo pipefail
-          go_tag="bindings/go/$RELEASE_TAG"
-          tag_ref="refs/tags/$go_tag"
-          release_commit="$(git rev-parse HEAD)"
-          remote_refs="$(git ls-remote --tags origin "$tag_ref" "${tag_ref}^{}")"
-          remote_commit="$(awk 'NR == 1 || $2 ~ /\^\{\}$/ { commit = $1 } END { print commit }' <<< "$remote_refs")"
-
-          if [[ -n "$remote_commit" ]]; then
-            if [[ "$remote_commit" != "$release_commit" ]]; then
-              echo "error: $go_tag points to $remote_commit, expected $release_commit" >&2
-              exit 1
-            fi
-            echo "$go_tag already points to $release_commit"
-          else
-            git -c user.name=github-actions[bot] \
-                -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
-                tag --annotate --no-sign --message "Release Termage Go bindings $RELEASE_TAG" \
-                "$go_tag" "$release_commit"
-            git push origin "$tag_ref"
-          fi
       - name: Verify published Go module with the standalone sample
         if: ${{ github.event_name != 'workflow_dispatch' }}
         env:
