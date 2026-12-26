@@ -116,12 +116,11 @@ For caller-paced output in a reserved terminal rectangle, see the
 From your project's Go module, fetch the Unix cgo binding:
 
 ```sh
-go get github.com/davidson-nathan/termage/bindings/go@latest
+go get github.com/davidson-nathan/termage/bindings/go
 ```
 
 Import `github.com/davidson-nathan/termage/bindings/go` in your code. Go records
-the selected version in `go.mod`. The current module path is available starting
-with the `v0.3.1` Go binding release.
+the selected version in `go.mod`.
 
 To run the sample with a local checkout instead, download and extract
 GitHub’s **Source code (tar.gz)** for the release or clone the repository.

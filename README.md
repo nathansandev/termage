@@ -59,11 +59,8 @@ cargo add termage --git https://github.com/davidson-nathan/termage.git --tag v0.
 #### Go
 
 ```sh
-go get github.com/davidson-nathan/termage/bindings/go@latest
+go get github.com/davidson-nathan/termage/bindings/go
 ```
-
-The current module path is available starting with the `v0.3.1` Go binding
-release.
 
 #### Python
 

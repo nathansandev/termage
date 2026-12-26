@@ -120,11 +120,10 @@ From your Go module, fetch the binding. The Unix binding requires cgo and a
 C compiler.
 
 ```sh
-CGO_ENABLED=1 go get github.com/davidson-nathan/termage/bindings/go@latest
+CGO_ENABLED=1 go get github.com/davidson-nathan/termage/bindings/go
 ```
 
-The current module path is available starting with the `v0.3.1` Go binding
-release. Go records the selected version in your project's `go.mod`.
+Go records the selected version in your project's `go.mod`.
 
 ## Python
 

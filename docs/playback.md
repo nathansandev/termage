@@ -31,13 +31,12 @@ example_dir="$(mktemp -d)"
 cp docs/examples/video/main.go "$example_dir/"
 cd "$example_dir"
 go mod init example.com/video
-go get github.com/davidson-nathan/termage/bindings/go@latest
+go get github.com/davidson-nathan/termage/bindings/go
 go build -o video .
 ./video /path/to/video.mp4
 ```
 
-The current module path requires the `v0.3.1` release. Run in an interactive
-terminal. Press Ctrl+C to stop. The example reserves
+Run in an interactive terminal. Press Ctrl+C to stop. The example reserves
 40 columns by 12 rows at the top left. Adjust the surface options to fit your
 layout.
 

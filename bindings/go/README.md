@@ -11,11 +11,10 @@ C library, so you can use Termage without installing `libtermage` or pkg-config.
 Run this command in your application's Go module.
 
 ```sh
-go get github.com/davidson-nathan/termage/bindings/go@latest
+go get github.com/davidson-nathan/termage/bindings/go
 ```
 
-Go records the selected version in your application's `go.mod`. The current
-module path is available starting with the `v0.3.1` Go binding release.
+Go records the selected version in your application's `go.mod`.
 
 The standalone sample uses the published module. The integration tests have a
 separate `tests/integration/go/go.work` that selects the local binding.

@@ -335,10 +335,8 @@ Create a Go module and fetch the dependencies.
 ```sh
 go mod init example.com/tui
 go get charm.land/bubbletea/v2@v2.0.9
-go get github.com/davidson-nathan/termage/bindings/go@latest
+go get github.com/davidson-nathan/termage/bindings/go
 ```
-
-The current Termage module path requires the `v0.3.1` release.
 
 ```go
 package main
